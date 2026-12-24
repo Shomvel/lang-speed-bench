@@ -1,0 +1,95 @@
+namespace bench.mini_wasm
+
+fn emit_word(mut output: Vec<u8>, bits: u64, size: u64) {
+    for i in 0u64 .. size {
+        output.push(((bits >> (8 * i))).to_u8())
+    }
+}
+
+fn script_run(src: [u8], mut s: Store, mut c: Checker, mut vm: Machine, mut output: Vec<u8>, strict: bool) -> bool {
+    let rd: Reader = Reader { p: 0, limit: src.len(), bad: false }
+    if fixed(src, mut rd, 4) != 0x31574d {
+        return false
+    }
+    let serial: u64 = 0
+    while rd.p < rd.limit {
+        let tag: u64 = next_byte(src, mut rd)
+        let status: u64 = 0
+        let value: Value = Value { ty: 0, bits: 0 }
+        if tag == 0 {
+            reset_store(mut s)
+            serial = 0
+            continue
+        }
+        if tag == 1 {
+            let length: u64 = fixed(src, mut rd, 4)
+            let record: Reader = section(mut rd, length)
+            if rd.bad {
+                return false
+            }
+            let exports_start: u64 = s.exports.len()
+            status = instantiate(src, mut record, mut s, mut c, mut vm, serial)
+            if status != 0 {
+                s.exports.truncate(exports_start)
+            }
+            serial += 1
+        } else {
+            let mod_id: u64 = fixed(src, mut rd, 4)
+            let key_name: Name = read_name(src, mut rd, true)
+            if (rd.bad || mod_id >= serial) {
+                return false
+            }
+            if tag == 2 {
+                s.bindings.push(Binding { record: mod_id, reg_name: key_name })
+                continue
+            }
+            let idx: u64 = find_export(src, s, mod_id, key_name)
+            if idx == s.exports.len() {
+                return false
+            }
+            let item: Export = s.exports[idx]
+            if ((tag == 3 || tag == 6) && item.kind == 0) {
+                let argc: u64 = fixed(src, mut rd, 4)
+                let sig: Signature = s.signatures[s.funcs[item.address].signature]
+                if argc != sig.argc {
+                    return false
+                }
+                vm.stack.clear()
+                for i in 0u64 .. argc {
+                    let ty: u64 = next_byte(src, mut rd)
+                    let bits: u64 = fixed(src, mut rd, 8)
+                    if (ty != s.params[(sig.params + i)] || ((ty == 125 || ty == 127) && bits > 0xffffffffu64)) {
+                        return false
+                    }
+                    vm.stack.push(bits)
+                }
+                if rd.bad {
+                    return false
+                }
+                status = wasm_execute(mut s, mut vm, item.address)
+                if (tag == 3 && status == 0) {
+                    value = vm.result
+                }
+            } else if (tag == 4 && item.kind == 3) {
+                let glob: GlobalSlot = s.globals[item.address]
+                value = Value { ty: glob.ty, bits: glob.bits }
+            } else if (tag == 5 && item.kind == 2) {
+                let mem: Region = s.memories[(item.address - 1)]
+                emit_word(mut output, (mem.size * 0x10000), 4)
+                for i in 0u64 .. (mem.size * 0x10000) {
+                    output.push(s.bytes[(mem.offset + i)])
+                }
+                continue
+            } else {
+                return false
+            }
+        }
+        if (strict && status != 0) {
+            return false
+        }
+        output.push((status).to_u8())
+        output.push((value.ty).to_u8())
+        emit_word(mut output, value.bits, 8)
+    }
+    return complete(rd)
+}

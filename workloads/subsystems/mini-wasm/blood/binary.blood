@@ -1,0 +1,173 @@
+namespace bench.mini_wasm
+
+fn next_byte(src: [u8], mut rd: Reader) -> u64 {
+    if rd.p >= rd.limit {
+        rd.bad = true
+        return 0
+    }
+    let v: u64 = (src[rd.p]).to_u64()
+    rd.p += 1
+    return v
+}
+
+fn fixed(src: [u8], mut rd: Reader, size: u64) -> u64 {
+    let bits: u64 = 0
+    for i in 0u64 .. size {
+        bits = bits | (next_byte(src, mut rd) << (8 * i))
+    }
+    return bits
+}
+
+fn section(mut rd: Reader, size: u64) -> Reader {
+    if size > (rd.limit - rd.p) {
+        rd.bad = true
+        return Reader { p: rd.p, limit: rd.p, bad: true }
+    }
+    let part: Reader = Reader { p: rd.p, limit: (rd.p + size), bad: rd.bad }
+    rd.p += size
+    return part
+}
+
+fn complete(rd: Reader) -> bool {
+    return (!rd.bad && rd.p == rd.limit)
+}
+
+fn leb(src: [u8], mut rd: Reader, width: u64, signed_leb: bool) -> u64 {
+    // Non-minimal LEB is legal. The unused high bits of the final byte must be sign or zero extension.
+    let value: u64 = 0
+    let shift: u64 = 0
+    while shift < width {
+        let octet: u64 = next_byte(src, mut rd)
+        let part: u64 = (octet & 127)
+        let remaining: u64 = (width - shift)
+        if remaining < 7 {
+            let top: u64 = (1u64 << (remaining - 1))
+            if ((signed_leb && part >= top && part < (128 - top)) || (!signed_leb && part >= (top * 2))) {
+                rd.bad = true
+                return 0
+            }
+        }
+        value = value | (part << shift)
+        shift += 7
+        if octet < 128 {
+            if (signed_leb && (part & 64) != 0 && shift < width) {
+                value = value | (0xffffffffffffffffu64 << shift)
+            }
+            if width == 32 {
+                value = value & 0xffffffffu64
+            }
+            return value
+        }
+    }
+    rd.bad = true
+    return 0
+}
+
+fn index32(src: [u8], mut rd: Reader) -> u64 {
+    return leb(src, mut rd, 32, false)
+}
+
+fn valid_utf8(src: [u8], key_name: Name) -> bool {
+    let i: u64 = key_name.offset
+    let end_pos: u64 = (i + key_name.size)
+    while i < end_pos {
+        let lead: u64 = (src[i]).to_u64()
+        i += 1
+        if lead < 128 {
+            continue
+        }
+        if (lead < 194 || lead > 244) {
+            return false
+        }
+        let rest: u64 = (if lead < 224 { 1 } else { (if lead < 240 { 2 } else { 3 }) })
+        if rest > (end_pos - i) {
+            return false
+        }
+        let head: u64 = (src[i]).to_u64()
+        if ((lead == 224 && head < 160) || (lead == 237 && head >= 160)) {
+            return false
+        }
+        if ((lead == 240 && head < 144) || (lead == 244 && head >= 144)) {
+            return false
+        }
+        for _ in 0u64 .. rest {
+            if ((src[i]).to_u64() & 192) != 128 {
+                return false
+            }
+            i += 1
+        }
+    }
+    return true
+}
+
+fn read_name(src: [u8], mut rd: Reader, script: bool) -> Name {
+    let n: u64 = (if script { fixed(src, mut rd, 4) } else { index32(src, mut rd) })
+    let part: Reader = section(mut rd, n)
+    let key: Name = Name { offset: part.p, size: (part.limit - part.p) }
+    if !valid_utf8(src, key) {
+        rd.bad = true
+    }
+    return key
+}
+
+fn equal_name(src: [u8], a: Name, b: Name) -> bool {
+    if a.size != b.size {
+        return false
+    }
+    for i in 0u64 .. a.size {
+        if src[(a.offset + i)] != src[(b.offset + i)] {
+            return false
+        }
+    }
+    return true
+}
+
+fn literal(src: [u8], mut rd: Reader, opcode: u64) -> u64 {
+    if opcode == 65 {
+        return leb(src, mut rd, 32, true)
+    }
+    if opcode == 66 {
+        return leb(src, mut rd, 64, true)
+    }
+    return fixed(src, mut rd, (if opcode == 67 { 4 } else { 8 }))
+}
+
+fn scalar(ty: u64) -> bool {
+    return (ty >= 124 && ty <= 127)
+}
+
+fn same_type(s: Store, left: u64, right: u64) -> bool {
+    let a: Signature = s.signatures[left]
+    let b: Signature = s.signatures[right]
+    if (a.argc != b.argc || a.result != b.result) {
+        return false
+    }
+    for i in 0u64 .. a.argc {
+        if s.params[(a.params + i)] != s.params[(b.params + i)] {
+            return false
+        }
+    }
+    return true
+}
+
+fn find_export(src: [u8], s: Store, mod_id: u64, key_name: Name) -> u64 {
+    for i in 0u64 .. s.exports.len() {
+        let item: Export = s.exports[i]
+        if (item.record == mod_id && equal_name(src, item.key_name, key_name)) {
+            return i
+        }
+    }
+    return s.exports.len()
+}
+
+fn resolve(src: [u8], s: Store, owner: Name, key_name: Name) -> u64 {
+    let n: u64 = s.bindings.len()
+    while n > 0 {
+        n -= 1
+        let entry: Binding = s.bindings[n]
+        if equal_name(src, entry.reg_name, owner) {
+            return find_export(src, s, entry.record, key_name)
+        }
+    }
+    return s.exports.len()
+}

@@ -1,0 +1,345 @@
+namespace bench.mini_wasm
+
+fn read_type(src: [u8], mut rd: Reader, mut s: Store) -> bool {
+    if next_byte(src, mut rd) != 96 {
+        return false
+    }
+    let start: u64 = s.params.len()
+    let n: u64 = index32(src, mut rd)
+    if (n > 0x10000 || n > (rd.limit - rd.p)) {
+        return false
+    }
+    for _ in 0u64 .. n {
+        let ty: u64 = next_byte(src, mut rd)
+        if !scalar(ty) {
+            return false
+        }
+        s.params.push(ty)
+    }
+    let arity: u64 = index32(src, mut rd)
+    let out_ty: u64 = 0
+    if arity == 1 {
+        out_ty = next_byte(src, mut rd)
+        if !scalar(out_ty) {
+            return false
+        }
+    } else if arity != 0 {
+        return false
+    }
+    s.signatures.push(Signature { params: start, argc: n, result: out_ty })
+    return !rd.bad
+}
+
+fn initializer(src: [u8], mut rd: Reader, s: Store, m: Module, ty: u64) -> u64 {
+    let opcode: u64 = next_byte(src, mut rd)
+    let bits: u64 = 0
+    if opcode == 35 {
+        let idx: u64 = index32(src, mut rd)
+        if idx >= m.imported_globals {
+            rd.bad = true
+            return 0
+        }
+        let glob: GlobalSlot = s.globals[s.glmap[(m.first_global + idx)]]
+        if (glob.ty != ty || glob.writable != 0) {
+            rd.bad = true
+        }
+        bits = glob.bits
+    } else if opcode == (192 - ty) {
+        bits = literal(src, mut rd, opcode)
+    } else {
+        rd.bad = true
+    }
+    if next_byte(src, mut rd) != 11 {
+        rd.bad = true
+    }
+    return bits
+}
+
+fn read_region(src: [u8], mut rd: Reader, mut s: Store, mut m: Module, kind: u64, importing: bool, address: u64) -> u64 {
+    // Memory and table handles are one-based, leaving zero for absence.
+    let is_mem: bool = kind == 2
+    if ((is_mem && m.mem != 0) || (!is_mem && m.table != 0)) {
+        return 1
+    }
+    if (!is_mem && next_byte(src, mut rd) != 112) {
+        return 1
+    }
+    let flag: u64 = next_byte(src, mut rd)
+    let low: u64 = index32(src, mut rd)
+    let high: u64 = (if flag == 1 { index32(src, mut rd) } else { 0x100000000u64 })
+    if (rd.bad || flag > 1 || low > high || (is_mem && (low > 0x10000 || (flag == 1 && high > 0x10000)))) {
+        return 1
+    }
+    if (importing && address == 0) {
+        m.unlinked = true
+        if is_mem {
+            s.memories.push(Region { offset: 0, size: low, maximum: high })
+            m.mem = s.memories.len()
+        } else {
+            s.tables.push(Region { offset: 0, size: low, maximum: high })
+            m.table = s.tables.len()
+        }
+    } else if importing {
+        let reg: Region = (if is_mem { s.memories[(address - 1)] } else { s.tables[(address - 1)] })
+        if (reg.size < low || reg.maximum > high) {
+            m.unlinked = true
+        }
+        if is_mem {
+            m.mem = address
+        } else {
+            m.table = address
+        }
+    } else if is_mem {
+        if (s.bytes.len() + (low * 0x10000)) > 0x10000000 {
+            return 4
+        }
+        let first: u64 = s.bytes.len()
+        s.memories.push(Region { offset: first, size: low, maximum: high })
+        s.bytes.resize_u8((first + (low * 0x10000)), 0)
+        m.mem = s.memories.len()
+    } else {
+        if (s.elements.len() + low) > 0x100000 {
+            return 4
+        }
+        let first: u64 = s.elements.len()
+        s.tables.push(Region { offset: first, size: low, maximum: high })
+        for _ in 0u64 .. low {
+            s.elements.push(0)
+        }
+        m.table = s.tables.len()
+    }
+    return 0
+}
+
+fn read_import(src: [u8], mut rd: Reader, mut s: Store, mut m: Module) -> u64 {
+    let owner: Name = read_name(src, mut rd, false)
+    let key_name: Name = read_name(src, mut rd, false)
+    let kind: u64 = next_byte(src, mut rd)
+    if (rd.bad || kind > 3) {
+        return 1
+    }
+    let idx: u64 = resolve(src, s, owner, key_name)
+    // An unresolved import still has a declared type. Validate the whole module before reporting link errors.
+    let found: bool = (idx < s.exports.len() && s.exports[idx].kind == kind)
+    let address: u64 = (if found { s.exports[idx].address } else { 0 })
+    if kind == 0 {
+        let signature: u64 = (m.first_sig + index32(src, mut rd))
+        if signature >= s.signatures.len() {
+            return 1
+        }
+        if (!found || !same_type(s, signature, s.funcs[address].signature)) {
+            m.unlinked = true
+            address = s.funcs.len()
+            s.funcs.push(Function { signature, entry: 0, nlocals: 0, mem: 0, table: 0 })
+        }
+        s.fnmap.push(address)
+        m.imported_funcs += 1
+    } else if kind == 3 {
+        let ty: u64 = next_byte(src, mut rd)
+        let writable: u64 = next_byte(src, mut rd)
+        if (!scalar(ty) || writable > 1) {
+            return 1
+        }
+        if (!found || ty != s.globals[address].ty || writable != s.globals[address].writable) {
+            m.unlinked = true
+            address = s.globals.len()
+            s.globals.push(GlobalSlot { ty, writable, bits: 0 })
+        }
+        s.glmap.push(address)
+        m.imported_globals += 1
+    } else {
+        return read_region(src, mut rd, mut s, mut m, kind, true, address)
+    }
+    return 0
+}
+
+fn read_export(src: [u8], mut rd: Reader, mut s: Store, m: Module) -> bool {
+    let key: Name = read_name(src, mut rd, false)
+    let kind: u64 = next_byte(src, mut rd)
+    let idx: u64 = index32(src, mut rd)
+    for i in m.first_export .. s.exports.len() {
+        if equal_name(src, key, s.exports[i].key_name) {
+            return false
+        }
+    }
+    let address: u64 = 0
+    if (kind == 0 && (m.first_func + idx) < s.fnmap.len()) {
+        address = s.fnmap[(m.first_func + idx)]
+    } else if (kind == 3 && (m.first_global + idx) < s.glmap.len()) {
+        address = s.glmap[(m.first_global + idx)]
+    } else if (kind == 1 && idx == 0 && m.table != 0) {
+        address = m.table
+    } else if (kind == 2 && idx == 0 && m.mem != 0) {
+        address = m.mem
+    } else {
+        return false
+    }
+    s.exports.push(Export { record: m.id, key_name: key, kind, address })
+    return !rd.bad
+}
+
+fn read_segment(src: [u8], mut rd: Reader, mut s: Store, mut m: Module, kind: u64) -> u64 {
+    if (index32(src, mut rd) != 0 || (kind == 9 && m.table == 0) || (kind == 11 && m.mem == 0)) {
+        return 1
+    }
+    let offset: u64 = initializer(src, mut rd, s, m, 127)
+    let n: u64 = index32(src, mut rd)
+    if (rd.bad || n > (rd.limit - rd.p)) {
+        return 1
+    }
+    if kind == 9 {
+        let first: u64 = s.init_elems.len()
+        for _ in 0u64 .. n {
+            let j: u64 = (m.first_func + index32(src, mut rd))
+            if j >= s.fnmap.len() {
+                return 1
+            }
+            s.init_elems.push((s.fnmap[j] + 1))
+        }
+        let tab: Region = s.tables[(m.table - 1)]
+        if (offset + n) > tab.size {
+            m.unlinked = true
+        }
+        s.chunks.push(Chunk { kind: 9, offset: (tab.offset + offset), source: first, size: n })
+    } else {
+        let mem: Region = s.memories[(m.mem - 1)]
+        if (offset + n) > (mem.size * 0x10000) {
+            m.unlinked = true
+        }
+        s.chunks.push(Chunk { kind: 11, offset: (mem.offset + offset), source: rd.p, size: n })
+        rd.p += n
+    }
+    return 0
+}
+
+fn read_section(src: [u8], mut rd: Reader, mut s: Store, mut c: Checker, mut m: Module, kind: u64) -> u64 {
+    if kind == 0 {
+        let _ = read_name(src, mut rd, false)
+        rd.p = rd.limit
+        return 0
+    }
+    if kind == 8 {
+        let idx: u64 = (m.first_func + index32(src, mut rd))
+        if idx >= s.fnmap.len() {
+            return 1
+        }
+        let fid: u64 = s.fnmap[idx]
+        let sig: Signature = s.signatures[s.funcs[fid].signature]
+        if (sig.argc != 0 || sig.result != 0) {
+            return 1
+        }
+        m.start = (fid + 1)
+        return 0
+    }
+    let entries: u64 = index32(src, mut rd)
+    if (entries > (rd.limit - rd.p) || (kind == 10 && entries != m.defined)) {
+        return 1
+    }
+    for _ in 0u64 .. entries {
+        if kind == 1 {
+            if !read_type(src, mut rd, mut s) {
+                return 1
+            }
+        } else if kind == 2 {
+            let status: u64 = read_import(src, mut rd, mut s, mut m)
+            if status != 0 {
+                return status
+            }
+        } else if kind == 3 {
+            let signature: u64 = (m.first_sig + index32(src, mut rd))
+            if signature >= s.signatures.len() {
+                return 1
+            }
+            s.fnmap.push(s.funcs.len())
+            s.funcs.push(Function { signature, entry: 0, nlocals: 0, mem: 0, table: 0 })
+            m.defined += 1
+        } else if (kind == 4 || kind == 5) {
+            let status: u64 = read_region(src, mut rd, mut s, mut m, (kind - 3), false, 0)
+            if status != 0 {
+                return status
+            }
+        } else if kind == 6 {
+            let ty: u64 = next_byte(src, mut rd)
+            let writable: u64 = next_byte(src, mut rd)
+            if (writable > 1 || !scalar(ty)) {
+                return 1
+            }
+            let bits: u64 = initializer(src, mut rd, s, m, ty)
+            s.glmap.push(s.globals.len())
+            s.globals.push(GlobalSlot { ty, writable, bits })
+        } else if kind == 7 {
+            if !read_export(src, mut rd, mut s, m) {
+                return 1
+            }
+        } else if (kind == 9 || kind == 11) {
+            let status: u64 = read_segment(src, mut rd, mut s, mut m, kind)
+            if status != 0 {
+                return status
+            }
+        } else if kind == 10 {
+            let size: u64 = index32(src, mut rd)
+            let body: Reader = section(mut rd, size)
+            let fid: u64 = s.fnmap[((m.first_func + m.imported_funcs) + m.bodies)]
+            s.funcs[fid].mem = m.mem
+            s.funcs[fid].table = m.table
+            if !lower_body(src, mut body, mut s, mut c, m, fid) {
+                return 1
+            }
+            m.bodies += 1
+        }
+        if rd.bad {
+            return 1
+        }
+    }
+    return 0
+}
+
+fn instantiate(src: [u8], mut rd: Reader, mut s: Store, mut c: Checker, mut vm: Machine, mod_id: u64) -> u64 {
+    if (fixed(src, mut rd, 4) != 0x6d736100 || fixed(src, mut rd, 4) != 1) {
+        return 1
+    }
+    let m: Module = Module { id: mod_id, first_sig: s.signatures.len(), first_func: s.fnmap.len(), first_global: s.glmap.len(), first_export: s.exports.len(), imported_funcs: 0, imported_globals: 0, mem: 0, table: 0, start: 0, defined: 0, bodies: 0, unlinked: false }
+    s.init_elems.clear()
+    s.chunks.clear()
+    let last: u64 = 0
+    while rd.p < rd.limit {
+        let kind: u64 = next_byte(src, mut rd)
+        let size: u64 = index32(src, mut rd)
+        let part: Reader = section(mut rd, size)
+        if (rd.bad || kind > 11 || (kind != 0 && kind <= last)) {
+            return 1
+        }
+        if kind != 0 {
+            last = kind
+        }
+        let status: u64 = read_section(src, mut part, mut s, mut c, mut m, kind)
+        if status != 0 {
+            return status
+        }
+        if !complete(part) {
+            return 1
+        }
+    }
+    if (!complete(rd) || m.defined != m.bodies) {
+        return 1
+    }
+    if m.unlinked {
+        return 2
+    }
+    // Check all active segments before touching a shared imported table or memory.
+    for i in 0u64 .. s.chunks.len() {
+        let chunk: Chunk = s.chunks[i]
+        for k in 0u64 .. chunk.size {
+            if chunk.kind == 9 {
+                s.elements[(chunk.offset + k)] = s.init_elems[(chunk.source + k)]
+            } else {
+                s.bytes[(chunk.offset + k)] = src[(chunk.source + k)]
+            }
+        }
+    }
+    if m.start != 0 {
+        vm.stack.clear()
+        return wasm_execute(mut s, mut vm, (m.start - 1))
+    }
+    return 0
+}

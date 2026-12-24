@@ -1,0 +1,15 @@
+namespace bench.mini_uv
+
+pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {
+    if mode != "resolve" { return false }
+    let db = Index {}
+    if !parse_index(input, mut db) { return false }
+    for i in 0..db.projects.len() {
+        let project = db.projects[i]
+        let s = Solver { trail: new_trail(db), heads: Vec.filled(db.packages.len(), NONE) }
+        let possible = true
+        if !solve(db, mut s, project, mut possible) { return false }
+        if !write_lock(db, input, project, s.trail, possible, mut output) { return false }
+    }
+    true
+}

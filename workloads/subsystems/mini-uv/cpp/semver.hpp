@@ -1,0 +1,95 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+
+namespace mini_uv {
+using std::size_t;
+using std::string_view;
+
+struct Version {
+    std::array<uint32_t, 3> parts{};
+    auto operator<=>(const Version &) const = default;
+
+    // Components are unsigned; this projection has at most eight digits each.
+    bool parse(string_view text, size_t &n) {
+        n = 0;
+        parts = {};
+        for (;;) {
+            size_t i = text.find('.');
+            auto field = text.substr(0, i);
+            if (n == 3 || field.empty() || field.size() > 8 ||
+                (field.size() > 1 && field[0] == '0'))
+                return false;
+            for (char c : field) {
+                if (c < '0' || c > '9')
+                    return false;
+                parts[n] = parts[n] * 10 + uint32_t(c - '0');
+            }
+            ++n;
+            if (i == string_view::npos)
+                return true;
+            text.remove_prefix(i + 1);
+        }
+    }
+    bool release(string_view text) {
+        size_t n;
+        return parse(text, n) && n == 3;
+    }
+    Version after(size_t i) const {
+        Version v = *this;
+        ++v.parts[i];
+        while (++i < 3)
+            v.parts[i] = 0;
+        return v;
+    }
+};
+
+struct Interval {
+    Version lo{}, hi{{100000000, 0, 0}};
+    bool contains(Version v) const { return v >= lo && v < hi; }
+
+    // Intersect each comparator with the running half-open interval.
+    bool parse(string_view req) {
+        if (req == "*")
+            return true;
+        for (;;) {
+            auto i = req.find(',');
+            auto part = req.substr(0, i);
+            auto split = part.find_first_of("0123456789");
+            if (split == string_view::npos)
+                return false;
+            auto op = part.substr(0, split);
+            Version v;
+            size_t n;
+            if (!v.parse(part.substr(split), n))
+                return false;
+            if (op.empty() || op == "^") {
+                size_t stable = v.parts[0] || n == 1 ? 0 : v.parts[1] || n == 2 ? 1 : 2;
+                lo = std::max(lo, v);
+                hi = std::min(hi, v.after(stable));
+            } else if (op == "~") {
+                lo = std::max(lo, v);
+                hi = std::min(hi, v.after(n == 1 ? 0 : 1));
+            } else if (op == "=") {
+                lo = std::max(lo, v);
+                hi = std::min(hi, v.after(n - 1));
+            } else if (op == ">=")
+                lo = std::max(lo, v);
+            else if (op == ">")
+                lo = std::max(lo, v.after(n - 1));
+            else if (op == "<=")
+                hi = std::min(hi, v.after(n - 1));
+            else if (op == "<")
+                hi = std::min(hi, v);
+            else
+                return false;
+            if (i == string_view::npos)
+                return true;
+            req.remove_prefix(i + 1);
+        }
+    }
+};
+} // namespace mini_uv

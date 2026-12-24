@@ -1,0 +1,206 @@
+namespace bench.mini_sql
+
+fn digit(c: u8) -> bool { c >= 48 && c <= 57 }
+fn alpha(c: u8) -> bool {
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+}
+
+struct Lexer { pos: u64, end: u64, token: Span = Span {}, valid: bool = true }
+
+fn Lexer.step(mut l: Lexer, src: [u8]) {
+    while l.pos < l.end {
+        let c = src[l.pos]
+        if c != 32 && c != 9 && c != 10 && c != 13 { break }
+        l.pos += 1
+    }
+    if l.pos == l.end { l.token = Span {}; return }
+    let start = l.pos
+    let c = src[l.pos]
+    l.pos += 1
+    if alpha(c) {
+        while l.pos < l.end && (alpha(src[l.pos]) || digit(src[l.pos])) { l.pos += 1 }
+    } else if digit(c) {
+        while l.pos < l.end && digit(src[l.pos]) { l.pos += 1 }
+    } else if c == 39 {
+        while l.pos < l.end && src[l.pos] != 39 { l.pos += 1 }
+        if l.pos == l.end { l.valid = false } else { l.pos += 1 }
+    } else if (c == 60 || c == 62) && l.pos < l.end && src[l.pos] == 61 {
+        l.pos += 1
+    }
+    l.token = Span { start, size: l.pos-start }
+}
+
+fn Lexer.eat(mut l: Lexer, src: [u8], token: str) -> bool {
+    if !l.token.matches(src, token) { return false }
+    l.step(src)
+    true
+}
+
+fn Lexer.name(mut l: Lexer, src: [u8]) -> Span {
+    let t = l.token
+    if t.size == 0 || !alpha(src[t.start]) { l.valid = false; return Span {} }
+    l.step(src)
+    t
+}
+
+fn Lexer.number(mut l: Lexer, src: [u8]) -> u64 {
+    let t = l.token
+    if t.size == 0 || !digit(src[t.start]) { l.valid = false; return 0 }
+    let v = 0u64
+    for i in 0..t.size {
+        v = v*10 + src[t.start+i].to_u64() - 48
+        if v > 4294967295 { l.valid = false; return 0 }
+    }
+    l.step(src)
+    v
+}
+
+@derive(Copy, Eq)
+enum Op { Column, Literal, Add, Sub, Mul, Quot }
+@derive(Copy, Eq)
+enum Agg { Key, Sum, Avg, Count }
+@derive(Copy, Eq)
+enum Test { Eq, Lt, Le, Gt, Ge, Contains }
+
+@derive(Copy)
+struct Node {
+    op: Op, name: Span = Span {}, value: u64 = 0,
+}
+
+struct Field {
+    label: Span = Span {},
+    agg: Agg = Agg.Key,
+    expr: Vec<Node> = Vec.new<Node>(),
+    text: bool = false,
+}
+
+@derive(Copy)
+struct Link {
+    name: Span, keys: u64 = 0,
+    lhs: [Span; 2] = [Span {}; 2], rhs: [Span; 2] = [Span {}; 2],
+}
+
+@derive(Copy)
+struct Predicate { name: Span, op: Test, literal: Span = Span {}, number: u64 = 0 }
+
+@derive(Copy)
+struct SortKey { label: Span, desc: bool }
+
+struct Query {
+    base: Span = Span {},
+    fields: Vec<Field> = Vec.new<Field>(),
+    joins: Vec<Link> = Vec.new<Link>(),
+    filters: Vec<Predicate> = Vec.new<Predicate>(),
+    groups: Vec<Span> = Vec.new<Span>(),
+    order: Vec<SortKey> = Vec.new<SortKey>(),
+    limit: u64 = 1000000,
+}
+
+fn Lexer.expression(mut l: Lexer, src: [u8], mut code: Vec<Node>, min_prec: u64, depth: u64) -> bool {
+    if depth >= 16 || code.len() >= 64 { return false }
+    if l.eat(src, "(") {
+        if !l.expression(src, mut code, 0, depth+1) || !l.eat(src, ")") { return false }
+    } else if l.token.size > 0 && digit(src[l.token.start]) {
+        code.push(Node { op: .Literal, value: l.number(src) })
+    } else {
+        code.push(Node { op: .Column, name: l.name(src) })
+    }
+    while l.token.size == 1 {
+        let c = src[l.token.start]
+        let prec = if c == 43 || c == 45 { 1u64 } else if c == 42 || c == 47 { 2u64 } else { 0u64 }
+        if prec <= min_prec { break }
+        let op: Op = if c == 43 { .Add } else if c == 45 { .Sub } else if c == 42 { .Mul } else { .Quot }
+        l.step(src)
+        if !l.expression(src, mut code, prec, depth+1) { return false }
+        code.push(Node { op })
+    }
+    l.valid && code.len() <= 64
+}
+
+fn Lexer.field(mut l: Lexer, src: [u8], mut f: Field) -> bool {
+    if l.eat(src, "sum") { f.agg = .Sum }
+    else if l.eat(src, "avg") { f.agg = .Avg }
+    else if l.eat(src, "count") { f.agg = .Count }
+    if f.agg != .Key && !l.eat(src, "(") { return false }
+    if f.agg == .Count {
+        if !l.eat(src, "*") { return false }
+    } else if !l.expression(src, mut f.expr, 0, 0) { return false }
+    if f.agg != .Key && !l.eat(src, ")") { return false }
+    if l.eat(src, "as") { f.label = l.name(src) }
+    else if f.agg == .Key && f.expr.len() == 1 { f.label = f.expr[0].name }
+    f.label.size > 0
+}
+
+fn Query.field_id(q: Query, src: [u8], name: Span) -> u64 {
+    for i in 0..q.fields.len() {
+        if equal_name(src, q.fields[i].label, name) { return i }
+    }
+    NONE
+}
+
+fn Query.parse(mut q: Query, src: [u8], sql: Span) -> bool {
+    let l = Lexer { pos: sql.start, end: sql.start+sql.size }
+    l.step(src)
+    if !l.eat(src, "select") { return false }
+    loop {
+        let field = Field {}
+        if q.fields.len() >= 16 || !l.field(src, mut field) { return false }
+        if q.field_id(src, field.label) != NONE { return false }
+        q.fields.push(move field)
+        if !l.eat(src, ",") { break }
+    }
+    if !l.eat(src, "from") { return false }
+    q.base = l.name(src)
+    while l.eat(src, "join") {
+        let link = Link { name: l.name(src) }
+        if !l.eat(src, "on") { return false }
+        loop {
+            if link.keys >= 2 { return false }
+            link.lhs[link.keys] = l.name(src)
+            if !l.eat(src, "=") { return false }
+            link.rhs[link.keys] = l.name(src)
+            link.keys += 1
+            if !l.eat(src, "and") { break }
+        }
+        q.joins.push(link)
+    }
+    if l.eat(src, "where") {
+        loop {
+            let name = l.name(src)
+            let op: Test = if l.eat(src, "=") { .Eq }
+                else if l.eat(src, "<") { .Lt }
+                else if l.eat(src, "<=") { .Le }
+                else if l.eat(src, ">") { .Gt }
+                else if l.eat(src, ">=") { .Ge }
+                else if l.eat(src, "like") { .Contains }
+                else { return false }
+            let pred = Predicate { name, op }
+            if l.token.size >= 2 && src[l.token.start] == 39 {
+                pred.literal = l.token
+                l.step(src)
+            } else { pred.number = l.number(src) }
+            q.filters.push(pred)
+            if !l.eat(src, "and") { break }
+        }
+    }
+    if l.eat(src, "group") {
+        if !l.eat(src, "by") { return false }
+        loop {
+            q.groups.push(l.name(src))
+            if !l.eat(src, ",") { break }
+        }
+    }
+    if l.eat(src, "order") {
+        if !l.eat(src, "by") { return false }
+        loop {
+            let label = l.name(src)
+            let desc = l.eat(src, "desc")
+            if !desc { let _ = l.eat(src, "asc") }
+            q.order.push(SortKey { label, desc })
+            if !l.eat(src, ",") { break }
+        }
+    }
+    if l.eat(src, "limit") { q.limit = l.number(src) }
+    let _ = l.eat(src, ";")
+    l.valid && l.token.size == 0
+}

@@ -1,0 +1,142 @@
+namespace bench.mini_sql
+
+struct Group {
+    hash: u32 = 0,
+    count: u32 = 0,
+    values: [i64; 16] = [0i64; 16],
+}
+
+struct Groups {
+    rows: Vec<Group> = Vec.new<Group>(),
+    slots: Vec<u32> = Vec.filled(16, 0u32),
+}
+
+fn Groups.grow(mut g: Groups) {
+    let n = g.slots.len()*2
+    g.slots = Vec.filled(n, 0u32)
+    let mask = n-1
+    for i in 0..g.rows.len() {
+        let pos = bucket(g.rows[i].hash, mask)
+        while g.slots[pos] != 0 { pos = (pos + 1) & mask }
+        g.slots[pos] = (i+1).to_u32()
+    }
+}
+
+fn Groups.lookup(mut g: Groups, p: Plan, b: Batch, i: u64) -> u64 {
+    if g.rows.len()*2 >= g.slots.len() { g.grow() }
+    let hash = 0u32
+    for j in 0..p.keys.len() {
+        hash = hash_next(hash, b.results[p.keys[j]*WIDTH+i].to_u32())
+    }
+    let mask = g.slots.len()-1
+    let pos = bucket(hash, mask)
+    while g.slots[pos] != 0 {
+        let index = g.slots[pos].to_u64()-1
+        let equal = true
+        for j in 0..p.keys.len() {
+            let k = p.keys[j]
+            if g.rows[index].values[k] != b.results[k*WIDTH+i] { equal = false; break }
+        }
+        if equal { return index }
+        pos = (pos+1) & mask
+    }
+    let row = Group { hash }
+    for j in 0..p.keys.len() {
+        let k = p.keys[j]
+        row.values[k] = b.results[k*WIDTH+i]
+    }
+    g.rows.push(move row)
+    g.slots[pos] = g.rows.len().to_u32()
+    g.rows.len()-1
+}
+
+fn sql_aggregate(mut g: Groups, p: Plan, q: Query, b: Batch) {
+    for i in 0..b.n {
+        let index = g.lookup(p, b, i)
+        g.rows[index].count += 1
+        for k in 0..q.fields.len() {
+            let agg = q.fields[k].agg
+            if agg == .Count {
+                g.rows[index].values[k] = g.rows[index].count.to_i64()
+            } else if agg != .Key {
+                g.rows[index].values[k] += b.results[k*WIDTH+i]
+            }
+        }
+    }
+}
+
+fn Groups.before(g: Groups, p: Plan, a: u32, b: u32) -> bool {
+    for i in 0..p.order.len() {
+        let k = p.order[i]
+        let x = g.rows[a.to_u64()].values[k.field]
+        let y = g.rows[b.to_u64()].values[k.field]
+        if x != y { return if k.desc { x > y } else { x < y } }
+    }
+    a < b
+}
+
+fn Groups.sift(g: Groups, p: Plan, mut heap: Vec<u32>, n: u64) {
+    let i = 0u64
+    while i*2+1 < n {
+        let k = i*2+1
+        if k+1 < n && g.before(p, heap[k], heap[k+1]) { k += 1 }
+        if !g.before(p, heap[i], heap[k]) { break }
+        heap.swap(i,k)
+        i = k
+    }
+}
+
+fn Groups.top_n(g: Groups, p: Plan, limit: u64) -> Vec<u32> {
+    let heap: Vec<u32> = Vec.new<u32>()
+    if limit == 0 { return heap }
+    for i in 0..g.rows.len() {
+        if heap.len() < limit {
+            let j = heap.len()
+            heap.push(i.to_u32())
+            while j > 0 && g.before(p, heap[(j-1)/2], heap[j]) {
+                heap.swap((j-1)/2, j)
+                j = (j-1)/2
+            }
+        } else if g.before(p, i.to_u32(), heap[0]) {
+            heap[0] = i.to_u32()
+            let n = heap.len()
+            g.sift(p, mut heap, n)
+        }
+    }
+    let n = heap.len()
+    while n > 1 {
+        n -= 1
+        heap.swap(0, n)
+        g.sift(p, mut heap, n)
+    }
+    heap
+}
+
+fn Groups.render(g: Groups, db: Catalog, src: [u8], p: Plan, q: Query, mut out: Vec<u8>) -> bool {
+    let heap = g.top_n(p, q.limit)
+    for i in 0..heap.len() {
+        let row = g.rows[heap[i].to_u64()]
+        for k in 0..q.fields.len() {
+            if k > 0 { out.push_byte(124) }
+            let f = q.fields[k]
+            let x = row.values[k]
+            if row.count == 0 && f.agg != .Count { out.push_str("NULL") }
+            else if f.text { out.push_bytes(db.dict[x.to_u64()].data(src)) }
+            else if f.agg == .Avg {
+                let scaled: f64 = x.to_f64()/row.count.to_f64()*10000.0 + 0.5
+                if x < 0 || scaled >= 9223372036854775808.0 { return false }
+                let v = scaled.to_u64()
+                out.push_u64(v/10000)
+                out.push_byte(46)
+                let divisor = 1000u64
+                while divisor > 0 {
+                    out.push_byte(((v/divisor)%10+48).to_u8())
+                    divisor = divisor/10
+                }
+            } else { out.push_i64(x) }
+        }
+        out.push_byte(10)
+    }
+    out.push_byte(10)
+    true
+}

@@ -1,0 +1,44 @@
+namespace bench.mini_sql
+
+fn sql_execute(db: Catalog, src: [u8], q: Query, mut p: Plan, mut out: Vec<u8>) -> bool {
+    let b = Batch {}
+    for i in 0..p.joins.len() {
+        let table = p.joins[i].table
+        if !sql_build(db, src, p.scans[table], mut p.joins[i], mut b) { return false }
+    }
+    let groups = Groups {}
+    if p.keys.len() == 0 {
+        groups.rows.push(Group {})
+        groups.slots[0] = 1
+    }
+    let scan = p.scans[p.base]
+    let i = scan.first
+    while i < scan.after {
+        sql_scan(db, src, scan, i, mut b)
+        i += WIDTH
+        for j in 0..p.joins.len() { sql_probe(db, p.joins[j], mut b) }
+        if b.n == 0 { continue }
+        for k in 0..q.fields.len() {
+            if !sql_evaluate(db, q.fields[k], k, mut b) { return false }
+        }
+        sql_aggregate(mut groups, p, q, b)
+    }
+    groups.render(db, src, p, q, mut out)
+}
+
+pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {
+    if mode != "query" { return false }
+    let reader = Reader {}
+    let db = Catalog {}
+    if !db.load(mut reader, input) { return false }
+    let n = reader.uint(input)
+    if n == 0 || n > 64 { return false }
+    for _ in 0..n {
+        let sql = reader.text(input)
+        let q = Query {}
+        if !reader.ok || !q.parse(input, sql) { return false }
+        let plan = Plan {}
+        if !plan.bind(db, input, mut q) || !sql_execute(db, input, q, mut plan, mut output) { return false }
+    }
+    reader.pos == input.len()
+}
