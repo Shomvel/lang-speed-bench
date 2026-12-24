@@ -50,7 +50,8 @@ the cases with the most variation and explain the complete-cycle check.
 
 ![Speed relative to C++ across 36 cases and five builds](charts/speed.svg)
 
-Teal means faster than C++, brown means slower. An asterisk marks ratios
+All bars start at zero and share one scale. The vertical line marks C++
+(1×). Longer bars mean higher speed. An asterisk marks ratios
 that crossed 1× between cycles. A dot marks relative MAD above 5%.
 Both use unrounded values. The table below includes the absolute medians.
 

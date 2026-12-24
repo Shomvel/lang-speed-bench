@@ -45,24 +45,44 @@ def canvas(env, summary, height, title, subtitle):
     return svg
 
 
-def tint(speed):
-    # Reciprocal changes (e.g. 0.67 and 1.5) get the same intensity.
-    t = min(1, abs(math.log2(speed)) / 0.8)
-    target = (10, 108, 101) if speed >= 1 else (152, 65, 23)
-    rgb = [round(a + (b-a)*t) for a, b in zip((241, 245, 248), target)]
-    return "#" + bytes(rgb).hex(), "#ffffff" if t >= 0.75 else "#051422"
+def speed_chart(env, summary, names, crossings):
+    cases = summary["results"]
+    colors = {"cpp": "#63788c", "rust": "#c15425", "blood": "#a13d73",
+              "zig-safe": "#2866ac", "zig-fast": "#008273"}
+    maximum = max(case["variants"][v]["speedup"] for case in cases.values() for v in names)
+    unit = 292 / max(1, math.ceil(maximum * 2) / 2)
+    panel = 53 + 23 * len(names)
+    svg = canvas(env, summary, 120 + panel * ((len(cases)+1)//2),
+                 "Speed relative to C++",
+                 "Line: C++ (1×). Higher is faster.   *  Crossed 1× between cycles.   •  MAD above 5% of median.")
+    for i, (case, result) in enumerate(cases.items()):
+        x, y = 26 + 506 * (i % 2), 108 + panel * (i // 2)
+        rect(svg, x, y, 482, 1, "#d5e1ea", 0)
+        text(svg, x, y+25, case, 19, weight=700)
+        start = x + 84
+        for j, name in enumerate(names):
+            row = result["variants"][name]
+            speed = row["speedup"]
+            metric = row[result["metric"]]
+            label = f"{speed:.2f}×"
+            if (case, name) in crossings:
+                label += " *"
+            if metric["mad"] > .05*metric["median"]:
+                label += " •"
+            top = y + 38 + 23*j
+            text(svg, x, top+13, LABELS.get(name, name), 16)
+            rect(svg, start, top, unit*speed, 14, colors.get(name, MUTED), 0)
+            text(svg, start+305, top+13, label, 17, weight=600)
+        rect(svg, start+unit-1, y+33, 2, 23*len(names), INK, 0)
+    return svg
 
 
-def matrix(env, summary, names, crossings, memory=False):
+def memory_chart(env, summary, names):
     cases = summary["results"]
     groups = [(name, list(rows)) for name, rows in groupby(cases, lambda k: k.split("/")[0])]
     height = 167 + 32*len(cases) + 10*len(groups)
-    if memory:
-        title = "Median peak memory  /  MiB"
-        subtitle = "Bars share a scale within each row. Worker peaks are summed before taking the median."
-    else:
-        title = "Speed relative to C++"
-        subtitle = "Higher is faster.   *  Cycle ratios fell on both sides of 1.00×.   •  MAD exceeded 5% of the median."
+    title = "Median peak memory  /  MiB"
+    subtitle = "Bars share a scale within each row. Worker peaks are summed before taking the median."
     svg = canvas(env, summary, height, title, subtitle)
     step = 694 / len(names)
     text(svg, 26, 125, "CASE", 15, MUTED, weight=700)
@@ -75,27 +95,13 @@ def matrix(env, summary, names, crossings, memory=False):
             result = cases[case]
             values = result["variants"]
             text(svg, 26, y+21, case, 17)
-            if memory:
-                peaks = {v: values[v]["peak_rss_kib"]["median"]/1024 for v in names}
-                ceiling = max(peaks.values()) or 1
+            peaks = {v: values[v]["peak_rss_kib"]["median"]/1024 for v in names}
+            ceiling = max(peaks.values()) or 1
             for i, name in enumerate(names):
                 x = 320 + i*step
-                row = values[name]
-                if memory:
-                    rect(svg, x, y, step-4, 29, "#f0f5f8")
-                    rect(svg, x, y, (step-4)*peaks[name]/ceiling, 29, "#afdbed")
-                    label, color = f"{peaks[name]:,.1f}", INK
-                else:
-                    speed = row["speedup"]
-                    fill, color = tint(speed)
-                    rect(svg, x, y, step-4, 29, fill)
-                    metric = row[result["metric"]]
-                    label = f"{speed:.2f}×"
-                    if (case, name) in crossings:
-                        label += " *"
-                    if metric["mad"] > .05*metric["median"]:
-                        label += " •"
-                text(svg, x+(step-4)/2, y+21, label, 17, color, "middle", 600)
+                rect(svg, x, y, step-4, 29, "#f0f5f8")
+                rect(svg, x, y, (step-4)*peaks[name]/ceiling, 29, "#afdbed")
+                text(svg, x+(step-4)/2, y+21, f"{peaks[name]:,.1f}", 17, INK, "middle", 600)
             y += 32
     return svg
 
@@ -135,8 +141,8 @@ def main():
     for r in rotations(summary, samples):
         ratios[r["case"], r["variant"]].append(r["speedup_vs_cpp"])
     crossings = {k for k, vals in ratios.items() if min(vals) < 1 < max(vals)}
-    figures = {"speed": matrix(env, summary, names, crossings),
-               "memory": matrix(env, summary, names, crossings, memory=True),
+    figures = {"speed": speed_chart(env, summary, names, crossings),
+               "memory": memory_chart(env, summary, names),
                "builds": builds(env, summary, names)}
     if not args.check:
         args.output.mkdir(parents=True, exist_ok=True)
