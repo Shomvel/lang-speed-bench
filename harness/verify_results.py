@@ -96,6 +96,7 @@ def verify(directory, revision=None, rounds=None, *, git=False):
         from harness import provenance
         provenance.check(env, record)
     print(f"verified {len(files)} artifacts, {len(samples)} samples, {len(env['checks'])} checks per build")
+    return env, summary
 
 
 if __name__ == "__main__":

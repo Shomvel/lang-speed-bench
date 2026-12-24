@@ -40,6 +40,33 @@ original commits in the clone; omit the flag for offline statistics replay
 from a standalone directory. These checks establish consistency, not
 independent attestation of a host.
 
+## Export for analysis
+
+Use one directory at a time. The exporter checks the original receipts
+before printing anything to stdout; diagnostic messages go to stderr.
+
+```sh
+run=results/20261224-linux-x86_64-v3-m4
+python3 -B harness/export.py --git "$run" > cases.csv
+python3 -B harness/export.py --table builds "$run" > builds.csv
+python3 -B harness/export.py --table symbols "$run" > symbols.csv
+```
+
+- `cases`: one row per case and build. The primary distribution is in seconds
+  (`wall_s`) or requests/second (`rps`). A ratio over one favors that build
+  over C++. HTTP p99 is in microseconds per batch, with the request count
+  alongside. Resource columns are medians. The peak memory column sums
+  worker peaks **within** each measurement before taking the median.
+- `profile_*` columns come from a separate invocation. For HTTP, divide by
+  that row's `profile_requests` for per-request counters. For other workloads
+  each count covers the entire command, including all shards. Blank cells
+  mean unavailable or inapplicable, never zero.
+- `builds`: one row per executable, including clean build, rebuild, size,
+  binary digest and observed allocator imports.
+- `symbols`: disassembly counts for up to eight matching emitted symbols per
+  workload and build. The compiler can inline code or move it out of line.
+  Do not use this table to estimate execution frequency.
+
 ## Pilot limitations
 
 Earlier pilots use the original polling sampler. Do not use them to compare
