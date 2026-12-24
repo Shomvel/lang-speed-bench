@@ -106,6 +106,10 @@ compare the implementations.** The speed probe changed gradually across
 rounds. No adjacent step in the central part of either sorted series
 reached 8%, yet the middle 60% of each series spanned almost 19%.
 
+![Silesia probe times decline around round 13. Sorted values bridge the gap in small steps.](../results/diagnostics/silesia.png)
+
+[Figure source](../results/diagnostics/plot_silesia.py) · [Raw samples](../results/20261224-linux-x86_64-v3-paired-v1/samples.jsonl)
+
 | Silesia probe series | Largest central step | P80 / P20 − 1 | IQR / median |
 |---|---:|---:|---:|
 | C++ | 6.32% | 18.73% | 16.55% |
