@@ -1,5 +1,5 @@
 """Pure schedule and aggregation logic; all outliers remain in the sample file."""
-from collections import Counter, defaultdict
+from collections import defaultdict
 import statistics as stats
 import math
 
@@ -25,13 +25,13 @@ def distribution(values):
 
 def summarize(samples, cases, names, rounds):
     groups = defaultdict(list)
-    slots = Counter()
+    slots = []
     for row in samples:
         groups[row["case"], row["variant"]].append(row)
-        slots[row["case"], row["round"], row["position"], row["variant"]] += 1
-    expected = Counter((c, i, pos, v) for c in cases
+        slots.append((row["case"], row["round"], row["position"], row["variant"]))
+    expected = [(c, i, pos, v) for c in cases
                        for i, order in enumerate(orders(names, rounds))
-                       for pos, v in enumerate(order))
+                       for pos, v in enumerate(order)]
     if slots != expected:
         raise ValueError("incomplete, duplicated or out-of-order samples")
     result = {}
@@ -51,7 +51,12 @@ def summarize(samples, cases, names, rounds):
     return dict(rounds=rounds, count=len(samples), results=result)
 
 def markdown(summary, env):
-    builds = env["builds"]
+    # JSON is serialized with sorted object keys, while a plugin can declare
+    # several builds in a deliberate order. Preserve that order explicitly.
+    columns = env.get("columns", ["blood", "cpp", "rust", "zig-safe", "zig-fast"])
+    if sorted(columns) != sorted(env["builds"]):
+        raise ValueError("build list does not match report columns")
+    builds = {k: env["builds"][k] for k in columns}
     heading = " | ".join(f"{k} [{v['safety']}]" for k, v in builds.items())
     rows = ["# Aligned Native", "",
             f"Source: `{env['revision']}`. {summary['rounds']} measured rounds, "

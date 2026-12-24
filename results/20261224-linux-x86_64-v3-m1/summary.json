@@ -1,0 +1,676 @@
+{
+  "count": 150,
+  "results": {
+    "zlib/silesia": {
+      "metric": "wall_s",
+      "variants": {
+        "blood": {
+          "involuntary_switches": {
+            "iqr": 16.5,
+            "mad": 9,
+            "max": 55,
+            "median": 13,
+            "min": 3
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "maxrss_kib": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 443608,
+            "median": 443608,
+            "min": 443608
+          },
+          "minor_faults": {
+            "iqr": 5.5,
+            "mad": 2,
+            "max": 35233,
+            "median": 35227,
+            "min": 35222
+          },
+          "speedup": 0.99175091387421,
+          "system_s": {
+            "iqr": 0.010190999999999992,
+            "mad": 0.0043269999999999975,
+            "max": 0.127916,
+            "median": 0.095941,
+            "min": 0.084049
+          },
+          "user_s": {
+            "iqr": 0.028457500000000024,
+            "mad": 0.013241000000000058,
+            "max": 1.250239,
+            "median": 1.224561,
+            "min": 1.1873
+          },
+          "vmhwm_kib": {
+            "iqr": 124.0,
+            "mad": 52,
+            "max": 91988,
+            "median": 91844,
+            "min": 91792
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 6,
+            "median": 2,
+            "min": 1
+          },
+          "wall_s": {
+            "iqr": 0.02862903750000001,
+            "mad": 0.01585468599999995,
+            "max": 1.356910594,
+            "median": 1.328069538,
+            "min": 1.292549774
+          }
+        },
+        "cpp": {
+          "involuntary_switches": {
+            "iqr": 34.5,
+            "mad": 25,
+            "max": 57,
+            "median": 28,
+            "min": 2
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 0,
+            "min": 0
+          },
+          "maxrss_kib": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 443608,
+            "median": 443608,
+            "min": 443608
+          },
+          "minor_faults": {
+            "iqr": 5.5,
+            "mad": 3,
+            "max": 47988,
+            "median": 47983,
+            "min": 47976
+          },
+          "speedup": 1.0,
+          "system_s": {
+            "iqr": 0.011738499999999999,
+            "mad": 0.007530999999999996,
+            "max": 0.139873,
+            "median": 0.120268,
+            "min": 0.10380299999999999
+          },
+          "user_s": {
+            "iqr": 0.029951999999999757,
+            "mad": 0.009438999999999975,
+            "max": 1.217659,
+            "median": 1.196904,
+            "min": 1.154681
+          },
+          "vmhwm_kib": {
+            "iqr": 62.0,
+            "mad": 44,
+            "max": 72008,
+            "median": 71948,
+            "min": 71864
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 6,
+            "median": 2,
+            "min": 2
+          },
+          "wall_s": {
+            "iqr": 0.020991193500000005,
+            "mad": 0.009371271000000014,
+            "max": 1.332252479,
+            "median": 1.317114178,
+            "min": 1.282835548
+          }
+        },
+        "rust": {
+          "involuntary_switches": {
+            "iqr": 28.5,
+            "mad": 2,
+            "max": 53,
+            "median": 4,
+            "min": 2
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "maxrss_kib": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 443608,
+            "median": 443608,
+            "min": 443608
+          },
+          "minor_faults": {
+            "iqr": 3.5,
+            "mad": 1,
+            "max": 47933,
+            "median": 47930,
+            "min": 47926
+          },
+          "speedup": 0.9885182621998492,
+          "system_s": {
+            "iqr": 0.014017499999999988,
+            "mad": 0.007841,
+            "max": 0.128362,
+            "median": 0.095979,
+            "min": 0.071937
+          },
+          "user_s": {
+            "iqr": 0.039848500000000175,
+            "mad": 0.01731499999999997,
+            "max": 1.287304,
+            "median": 1.240735,
+            "min": 1.191217
+          },
+          "vmhwm_kib": {
+            "iqr": 76.0,
+            "mad": 20,
+            "max": 70820,
+            "median": 70752,
+            "min": 70704
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 1
+          },
+          "wall_s": {
+            "iqr": 0.04143200150000004,
+            "mad": 0.01972812200000007,
+            "max": 1.359557278,
+            "median": 1.33241259,
+            "min": 1.29146141
+          }
+        },
+        "zig-fast": {
+          "involuntary_switches": {
+            "iqr": 30.0,
+            "mad": 10,
+            "max": 53,
+            "median": 28,
+            "min": 3
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "maxrss_kib": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 443608,
+            "median": 443608,
+            "min": 443608
+          },
+          "minor_faults": {
+            "iqr": 2.0,
+            "mad": 1,
+            "max": 53300,
+            "median": 53293,
+            "min": 53289
+          },
+          "speedup": 0.985663657345159,
+          "system_s": {
+            "iqr": 0.019796000000000022,
+            "mad": 0.008195000000000008,
+            "max": 0.144207,
+            "median": 0.128077,
+            "min": 0.10410499999999999
+          },
+          "user_s": {
+            "iqr": 0.04115550000000012,
+            "mad": 0.025777999999999857,
+            "max": 1.257267,
+            "median": 1.209261,
+            "min": 1.156758
+          },
+          "vmhwm_kib": {
+            "iqr": 76.0,
+            "mad": 32,
+            "max": 76292,
+            "median": 76204,
+            "min": 76120
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 2
+          },
+          "wall_s": {
+            "iqr": 0.03769794500000012,
+            "mad": 0.016417713000000056,
+            "max": 1.365057427,
+            "median": 1.336271423,
+            "min": 1.285122261
+          }
+        },
+        "zig-safe": {
+          "involuntary_switches": {
+            "iqr": 24.5,
+            "mad": 15,
+            "max": 45,
+            "median": 20,
+            "min": 2
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "maxrss_kib": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 443608,
+            "median": 443608,
+            "min": 443608
+          },
+          "minor_faults": {
+            "iqr": 1.0,
+            "mad": 1,
+            "max": 56096,
+            "median": 56092,
+            "min": 56087
+          },
+          "speedup": 0.9228722509792057,
+          "system_s": {
+            "iqr": 0.010274499999999992,
+            "mad": 0.004369999999999999,
+            "max": 0.120222,
+            "median": 0.111914,
+            "min": 0.088229
+          },
+          "user_s": {
+            "iqr": 0.04943300000000006,
+            "mad": 0.025011000000000116,
+            "max": 1.365535,
+            "median": 1.308859,
+            "min": 1.279106
+          },
+          "vmhwm_kib": {
+            "iqr": 22.0,
+            "mad": 12,
+            "max": 79592,
+            "median": 79556,
+            "min": 79484
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 1
+          },
+          "wall_s": {
+            "iqr": 0.044296077500000086,
+            "mad": 0.025413388999999897,
+            "max": 1.468260849,
+            "median": 1.427190141,
+            "min": 1.3881027
+          }
+        }
+      }
+    },
+    "zlib/synthetic": {
+      "metric": "wall_s",
+      "variants": {
+        "blood": {
+          "involuntary_switches": {
+            "iqr": 1.0,
+            "mad": 1,
+            "max": 2,
+            "median": 1,
+            "min": 0
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "maxrss_kib": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 443608,
+            "median": 443608,
+            "min": 443608
+          },
+          "minor_faults": {
+            "iqr": 3.5,
+            "mad": 2,
+            "max": 1130,
+            "median": 1127,
+            "min": 1122
+          },
+          "speedup": 1.0688457529687638,
+          "system_s": {
+            "iqr": 0.0039059999999999997,
+            "mad": 0.0002409999999999999,
+            "max": 0.007612,
+            "median": 0.0038339999999999997,
+            "min": 0.0
+          },
+          "user_s": {
+            "iqr": 0.0036635,
+            "mad": 0.0009530000000000025,
+            "max": 0.026973,
+            "median": 0.023479999999999997,
+            "min": 0.019031
+          },
+          "vmhwm_kib": {
+            "iqr": 100.0,
+            "mad": 40,
+            "max": 5548,
+            "median": 5464,
+            "min": 5424
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 1
+          },
+          "wall_s": {
+            "iqr": 0.0004630959999999962,
+            "mad": 0.0001985379999999981,
+            "max": 0.028678642,
+            "median": 0.027104969,
+            "min": 0.026671368
+          }
+        },
+        "cpp": {
+          "involuntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 1,
+            "min": 0
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "maxrss_kib": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 443608,
+            "median": 443608,
+            "min": 443608
+          },
+          "minor_faults": {
+            "iqr": 4.0,
+            "mad": 2,
+            "max": 1195,
+            "median": 1191,
+            "min": 1187
+          },
+          "speedup": 1.0,
+          "system_s": {
+            "iqr": 0.0038205,
+            "mad": 0.0029709999999999997,
+            "max": 0.008339,
+            "median": 0.004112,
+            "min": 0.0
+          },
+          "user_s": {
+            "iqr": 0.0038165000000000004,
+            "mad": 0.0035150000000000008,
+            "max": 0.032711,
+            "median": 0.024766,
+            "min": 0.020399999999999998
+          },
+          "vmhwm_kib": {
+            "iqr": 86.0,
+            "mad": 60,
+            "max": 5392,
+            "median": 5304,
+            "min": 5200
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 1
+          },
+          "wall_s": {
+            "iqr": 0.0003389679999999985,
+            "mad": 0.00020505699999999807,
+            "max": 0.032890086,
+            "median": 0.028971031,
+            "min": 0.028480514
+          }
+        },
+        "rust": {
+          "involuntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 56,
+            "median": 1,
+            "min": 0
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "maxrss_kib": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 443608,
+            "median": 443608,
+            "min": 443608
+          },
+          "minor_faults": {
+            "iqr": 4.0,
+            "mad": 2,
+            "max": 1143,
+            "median": 1137,
+            "min": 1134
+          },
+          "speedup": 1.01337608833051,
+          "system_s": {
+            "iqr": 0.0040465,
+            "mad": 0.003859,
+            "max": 0.00819,
+            "median": 0.003859,
+            "min": 0.0
+          },
+          "user_s": {
+            "iqr": 0.004063500000000001,
+            "mad": 0.0031899999999999984,
+            "max": 0.033815,
+            "median": 0.027807,
+            "min": 0.020475
+          },
+          "vmhwm_kib": {
+            "iqr": 62.0,
+            "mad": 20,
+            "max": 4244,
+            "median": 4168,
+            "min": 4148
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 1
+          },
+          "wall_s": {
+            "iqr": 0.0005267405000000044,
+            "mad": 0.0002773759999999993,
+            "max": 0.037832357,
+            "median": 0.028588627,
+            "min": 0.027955716
+          }
+        },
+        "zig-fast": {
+          "involuntary_switches": {
+            "iqr": 1.0,
+            "mad": 1,
+            "max": 2,
+            "median": 1,
+            "min": 0
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "maxrss_kib": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 443608,
+            "median": 443608,
+            "min": 443608
+          },
+          "minor_faults": {
+            "iqr": 2.5,
+            "mad": 1,
+            "max": 1916,
+            "median": 1911,
+            "min": 1906
+          },
+          "speedup": 0.9402669685453432,
+          "system_s": {
+            "iqr": 0.0035759999999999993,
+            "mad": 0.0010539999999999994,
+            "max": 0.008624999999999999,
+            "median": 0.007571,
+            "min": 0.0
+          },
+          "user_s": {
+            "iqr": 0.004425999999999999,
+            "mad": 0.0016949999999999986,
+            "max": 0.030674,
+            "median": 0.023246,
+            "min": 0.021551
+          },
+          "vmhwm_kib": {
+            "iqr": 130.0,
+            "mad": 64,
+            "max": 5324,
+            "median": 5260,
+            "min": 5160
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 1
+          },
+          "wall_s": {
+            "iqr": 0.0007842379999999996,
+            "mad": 0.0004000599999999972,
+            "max": 0.032271837,
+            "median": 0.030811495,
+            "min": 0.030294067
+          }
+        },
+        "zig-safe": {
+          "involuntary_switches": {
+            "iqr": 1.0,
+            "mad": 0,
+            "max": 2,
+            "median": 1,
+            "min": 0
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "maxrss_kib": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 443608,
+            "median": 443608,
+            "min": 443608
+          },
+          "minor_faults": {
+            "iqr": 2.0,
+            "mad": 1,
+            "max": 2077,
+            "median": 2069,
+            "min": 2065
+          },
+          "speedup": 0.8965556714334787,
+          "system_s": {
+            "iqr": 0.0060135000000000015,
+            "mad": 0.003966000000000001,
+            "max": 0.012298,
+            "median": 0.004033999999999999,
+            "min": 0.0
+          },
+          "user_s": {
+            "iqr": 0.006838999999999998,
+            "mad": 0.003987000000000001,
+            "max": 0.032258999999999996,
+            "median": 0.028099,
+            "min": 0.020498
+          },
+          "vmhwm_kib": {
+            "iqr": 32.0,
+            "mad": 16,
+            "max": 5616,
+            "median": 5596,
+            "min": 5500
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 1
+          },
+          "wall_s": {
+            "iqr": 0.0003049575000000082,
+            "mad": 0.0001481620000000003,
+            "max": 0.034370839,
+            "median": 0.0323137,
+            "min": 0.031403844
+          }
+        }
+      }
+    }
+  },
+  "rounds": 15
+}

@@ -71,6 +71,7 @@ def execute(args):
     with tempfile.TemporaryDirectory(prefix="aligned-") as tmp:
         scratch = Path(tmp)
         bins, env["builds"] = build.build_all(scratch / "build", src, HOT)
+        env["columns"] = list(bins)
         print("Running independent oracles", flush=True)
         cases = []
 
