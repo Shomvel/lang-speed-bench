@@ -281,11 +281,12 @@ pub fn serve(port: []const u8) !void {
             if (!client.service()) {
                 posix.close(client.fd);
                 client.fd = -1;
-                if (client.stop) return;
+                if (client.stop and client.queued == 0) return;
                 client.used = 0;
                 client.scan = 0;
                 client.queued = 0;
                 client.sent = 0;
+                client.stop = false;
                 client.close = false;
                 client.writing = false;
             } else if (writing != client.writing) {

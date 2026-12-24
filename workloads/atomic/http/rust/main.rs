@@ -325,12 +325,13 @@ fn event_loop(port: u16) -> io::Result<()> {
             let writing = c.writing;
             if !c.service() {
                 c.peer = None;
-                if c.stop {
+                if c.stop && c.queued == 0 {
                     return Ok(());
                 }
                 c.used = 0;
                 c.scan = 0;
                 c.sent = 0;
+                c.stop = false;
                 c.close = false;
                 c.writing = false;
                 c.queued = 0;

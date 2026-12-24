@@ -8,7 +8,8 @@ def prepare(work: Path, workloads, variant):
     dispatch = []
     for slug, path in workloads.items():
         for file in sorted((path / "blood").glob("*.blood")):
-            shutil.copyfile(file, work / (slug.replace("-", "_") + "_" + file.name))
+            if file.is_file():
+                shutil.copyfile(file, work / (slug.replace("-", "_") + "_" + file.name))
         if slug != "http":
             name = slug.replace("-", "_")
             dispatch.append(f'if op == "{slug}" {{ return bench.{name}.run(mode, data, mut output) }}')

@@ -1,192 +1,167 @@
+const std = @import("std");
 const same_type = @import("binary.zig").same_type;
 const wasm_numeric = @import("numeric.zig").wasm_numeric;
-const Function = @import("model.zig").Function;
-const Region = @import("model.zig").Region;
 const Instruction = @import("model.zig").Instruction;
-const Label = @import("model.zig").Label;
-const Frame = @import("model.zig").Frame;
-const Value = @import("model.zig").Value;
 const Store = @import("model.zig").Store;
 const Machine = @import("model.zig").Machine;
 const grow_bytes = @import("model.zig").grow_bytes;
+const Stack = std.ArrayList(usize);
 
-pub fn grow_memory(s: *Store, address: usize, delta: usize) usize {
-    const reg: Region = s.memories.items[address];
-    if (delta == 0) {
-        return reg.size;
-    }
-    if (((reg.size + delta) > reg.maximum or (reg.size + delta) > 0x10000)) {
-        return 0xffffffff;
-    }
-    const size: usize = (reg.size * 0x10000);
-    const base: usize = (if ((reg.offset + size) == s.bytes.items.len) @as(usize, reg.offset) else s.bytes.items.len);
-    const end_pos: usize = ((base + size) + (delta * 0x10000));
-    if (end_pos > 0x10000000) {
-        return 0xffffffff;
-    }
-    grow_bytes(&s.bytes, end_pos);
+fn push(stack: *Stack, value: usize) void {
+    stack.append(value) catch @panic("allocation failed");
+}
+
+fn grow_memory(s: *Store, address: usize, delta: usize) usize {
+    const reg = s.memories.items[address];
+    if (delta == 0) return reg.size;
+    const pages = reg.size + delta;
+    if (pages > reg.maximum or pages > 0x10000) return 0xffffffff;
+
+    const size = reg.size * 0x10000;
+    const base = if (reg.offset + size == s.bytes.items.len) reg.offset else s.bytes.items.len;
+    const end = base + pages * 0x10000;
+    if (end > 0x10000000) return 0xffffffff;
+
+    grow_bytes(&s.bytes, end);
     if (base != reg.offset) {
-        for (0..size) |i| {
-            s.bytes.items[(base + i)] = s.bytes.items[(reg.offset + i)];
-        }
+        // Only non-tail regions move, always to the old end of the arena.
+        @memcpy(s.bytes.items[base..][0..size], s.bytes.items[reg.offset..][0..size]);
     }
-    s.memories.items[address] = Region{ .offset = base, .size = (reg.size + delta), .maximum = reg.maximum };
+    s.memories.items[address] = .{ .offset = base, .size = pages, .maximum = reg.maximum };
     return reg.size;
 }
 
-pub fn access_memory(s: *Store, vm: *Machine, address: usize, ins: Instruction) bool {
-    const mem: Region = s.memories.items[address];
-    const writing: bool = ins.opcode >= 54;
-    const width: usize = (@as(usize, 1) << @intCast((ins.aux & 3)));
-    var value: usize = (if (writing) @as(usize, vm.stack.pop().?) else 0);
-    const offset: usize = ((vm.stack.pop().? & 0xffffffff) + ins.arg);
-    if ((offset + width) > (mem.size * 0x10000)) {
-        return false;
-    }
-    const p: usize = (mem.offset + offset);
-    if (writing) {
-        for (0..width) |i| {
-            s.bytes.items[(p + i)] = @as(u8, @truncate((value >> @intCast((i * 8)))));
-        }
-    } else {
-        for (0..width) |i| {
-            value |= (@as(usize, s.bytes.items[(p + i)]) << @intCast((i * 8)));
-        }
-        if (((ins.aux & 4) != 0 and (value & (@as(usize, 1) << @intCast(((width * 8) - 1)))) != 0)) {
-            value |= (@as(usize, 0xffffffffffffffff) << @intCast((width * 8)));
-            if ((ins.aux >> 8) == 127) {
-                value &= 0xffffffff;
+fn access_memory(s: *Store, stack: *Stack, address: usize, ins: Instruction) bool {
+    const mem = s.memories.items[address];
+    const writing = ins.opcode >= 54;
+    const width = @as(usize, 1) << @intCast(ins.aux & 3);
+    const value = if (writing) stack.pop().? else 0;
+    const offset = (stack.pop().? & 0xffffffff) + ins.arg;
+    if (offset + width > mem.size * 0x10000) return false;
+
+    const start = mem.offset + offset;
+    var loaded: usize = switch (width) {
+        inline 1, 2, 4, 8 => |n| blk: {
+            const Int = std.meta.Int(.unsigned, n * 8);
+            const bytes = s.bytes.items[start..][0..n];
+            if (writing) {
+                std.mem.writeInt(Int, bytes, @truncate(value), .little);
+                return true;
             }
-        }
-        vm.stack.append(value) catch @panic("allocation failed");
+            break :blk std.mem.readInt(Int, bytes, .little);
+        },
+        else => unreachable,
+    };
+    if (ins.aux & 4 != 0 and loaded & (@as(usize, 1) << @intCast(width * 8 - 1)) != 0) {
+        loaded |= @as(usize, std.math.maxInt(usize)) << @intCast(width * 8);
+        if (ins.aux >> 8 == 127) loaded &= 0xffffffff;
     }
+    push(stack, loaded);
     return true;
 }
 
-pub fn enter_function(s: *const Store, vm: *Machine, fid: usize) bool {
-    const f: Function = s.funcs.items[fid];
-    const argc: usize = s.signatures.items[f.signature].argc;
-    const base: usize = (vm.stack.items.len - argc);
-    if ((vm.frames.items.len >= 0x400 or (base + f.nlocals) > 0x40000)) {
-        return false;
-    }
-    vm.frames.append(Frame{ .pc = f.entry, .base = base, .fid = fid }) catch @panic("allocation failed");
-    for (argc..f.nlocals) |_| {
-        vm.stack.append(0) catch @panic("allocation failed");
-    }
+fn enter_function(s: *const Store, vm: *Machine, fid: usize) bool {
+    const f = s.funcs.items[fid];
+    const argc = s.signatures.items[f.signature].argc;
+    const base = vm.stack.items.len - argc;
+    if (vm.frames.items.len >= 0x400 or base + f.nlocals > 0x40000) return false;
+    vm.frames.append(.{ .pc = f.entry, .base = base, .fid = fid }) catch @panic("allocation failed");
+    const locals = vm.stack.addManyAsSlice(f.nlocals - argc) catch @panic("allocation failed");
+    @memset(locals, 0);
     return true;
 }
 
 pub fn wasm_execute(s: *Store, vm: *Machine, entry: usize) usize {
-    // Each call frame names its locals in the same flat array as its operand stack.
     vm.frames.clearRetainingCapacity();
-    vm.result = Value{ .ty = 0, .bits = 0 };
-    if (!enter_function(s, vm, entry)) {
-        return 4;
-    }
-    var fuel: usize = 0x1dcd6500;
-    while (vm.frames.items.len > 0) {
-        if ((fuel == 0 or vm.stack.items.len > 0x40000)) {
-            return 4;
-        }
+    vm.result = .{ .ty = 0, .bits = 0 };
+    if (!enter_function(s, vm, entry)) return 4;
+
+    const stack = &vm.stack;
+    var fuel: usize = 500_000_000;
+    while (vm.frames.items.len != 0) {
+        if (fuel == 0 or stack.items.len > 0x40000) return 4;
         fuel -= 1;
-        const depth: usize = (vm.frames.items.len - 1);
-        const frame: Frame = vm.frames.items[depth];
-        const ins: Instruction = s.code.items[frame.pc];
-        vm.frames.items[depth].pc += 1;
-        const opcode: usize = ins.opcode;
-        var arg: usize = ins.arg;
-        if (opcode == 0) {
-            return 3;
-        } else if ((opcode == 4 or opcode == 5)) {
-            if ((opcode == 5 or vm.stack.pop().? == 0)) {
-                vm.frames.items[depth].pc = arg;
-            }
-        } else if ((opcode >= 12 and opcode <= 14)) {
-            if ((opcode == 13 and vm.stack.pop().? == 0)) {
-                continue;
-            }
-            if (opcode == 14) {
-                const selector: usize = vm.stack.pop().?;
-                arg = s.jumps.items[(arg + (if (selector < ins.aux) @as(usize, selector) else ins.aux))];
-            }
-            const label_id: Label = s.labels.items[arg];
-            const keep: usize = (if (label_id.result != 0) @as(usize, vm.stack.pop().?) else 0);
-            vm.stack.shrinkRetainingCapacity(((frame.base + s.funcs.items[frame.fid].nlocals) + label_id.height));
-            if (label_id.result != 0) {
-                vm.stack.append(keep) catch @panic("allocation failed");
-            }
-            vm.frames.items[depth].pc = label_id.dest;
-        } else if (opcode == 15) {
-            const ty: usize = s.signatures.items[s.funcs.items[frame.fid].signature].result;
-            const result: usize = (if (ty != 0) @as(usize, vm.stack.pop().?) else 0);
-            vm.stack.shrinkRetainingCapacity(frame.base);
-            vm.frames.shrinkRetainingCapacity(depth);
-            if (depth == 0) {
-                vm.result = Value{ .ty = ty, .bits = result };
-                return 0;
-            }
-            if (ty != 0) {
-                vm.stack.append(result) catch @panic("allocation failed");
-            }
-        } else if ((opcode == 16 or opcode == 17)) {
-            var fid: usize = arg;
-            if (opcode == 17) {
-                const tab: Region = s.tables.items[(s.funcs.items[frame.fid].table - 1)];
-                const idx: usize = vm.stack.pop().?;
-                if ((idx >= tab.size or s.elements.items[(tab.offset + idx)] == 0)) {
-                    return 3;
+        // A call can reallocate the frame array. Reborrow the top each iteration.
+        const frame = &vm.frames.items[vm.frames.items.len - 1];
+        const ins = s.code.items[frame.pc];
+        frame.pc += 1;
+        const arg = ins.arg;
+        switch (ins.opcode) {
+            0 => return 3,
+            4 => {
+                if (stack.pop().? == 0) frame.pc = arg;
+            },
+            5 => frame.pc = arg,
+            12...14 => {
+                if (ins.opcode == 13 and stack.pop().? == 0) continue;
+                // The final br_table entry is the default target.
+                const target = if (ins.opcode == 14)
+                    s.jumps.items[arg + @min(stack.pop().?, ins.aux)]
+                else
+                    arg;
+                const label = s.labels.items[target];
+                const keep: ?usize = if (label.result != 0) stack.pop().? else null;
+                stack.shrinkRetainingCapacity(frame.base + s.funcs.items[frame.fid].nlocals + label.height);
+                if (keep) |value| push(stack, value);
+                frame.pc = label.dest;
+            },
+            15 => {
+                const ty = s.signatures.items[s.funcs.items[frame.fid].signature].result;
+                const bits = if (ty != 0) stack.pop().? else 0;
+                stack.shrinkRetainingCapacity(frame.base);
+                _ = vm.frames.pop().?;
+                if (vm.frames.items.len == 0) {
+                    vm.result = .{ .ty = ty, .bits = bits };
+                    return 0;
                 }
-                fid = (s.elements.items[(tab.offset + idx)] - 1);
-                if (!same_type(s, s.funcs.items[fid].signature, arg)) {
-                    return 3;
+                if (ty != 0) push(stack, bits);
+            },
+            16, 17 => {
+                var fid = arg;
+                if (ins.opcode == 17) {
+                    const table = s.tables.items[s.funcs.items[frame.fid].table - 1];
+                    const index = stack.pop().?;
+                    if (index >= table.size) return 3;
+                    const element = s.elements.items[table.offset + index];
+                    if (element == 0) return 3;
+                    fid = element - 1;
+                    if (!same_type(s, s.funcs.items[fid].signature, arg)) return 3;
                 }
-            }
-            if (!enter_function(s, vm, fid)) {
-                return 4;
-            }
-        } else if (opcode == 26) {
-            _ = vm.stack.pop().?;
-        } else if (opcode == 27) {
-            const test_v: usize = vm.stack.pop().?;
-            const rhs: usize = vm.stack.pop().?;
-            const lhs: usize = vm.stack.pop().?;
-            vm.stack.append((if (test_v != 0) @as(usize, lhs) else rhs)) catch @panic("allocation failed");
-        } else if (opcode == 32) {
-            const local_v: usize = vm.stack.items[(frame.base + arg)];
-            vm.stack.append(local_v) catch @panic("allocation failed");
-        } else if (opcode == 33) {
-            const value: usize = vm.stack.pop().?;
-            vm.stack.items[(frame.base + arg)] = value;
-        } else if (opcode == 34) {
-            const value: usize = vm.stack.items[(vm.stack.items.len - 1)];
-            vm.stack.items[(frame.base + arg)] = value;
-        } else if (opcode == 35) {
-            vm.stack.append(s.globals.items[arg].bits) catch @panic("allocation failed");
-        } else if (opcode == 36) {
-            s.globals.items[arg].bits = vm.stack.pop().?;
-        } else if ((opcode >= 40 and opcode <= 62)) {
-            const address: usize = (s.funcs.items[frame.fid].mem - 1);
-            if (!access_memory(s, vm, address, ins)) {
-                return 3;
-            }
-        } else if (opcode == 63) {
-            vm.stack.append(s.memories.items[(s.funcs.items[frame.fid].mem - 1)].size) catch @panic("allocation failed");
-        } else if (opcode == 64) {
-            const address: usize = (s.funcs.items[frame.fid].mem - 1);
-            const delta: usize = vm.stack.pop().?;
-            const pages: usize = grow_memory(s, address, delta);
-            vm.stack.append(pages) catch @panic("allocation failed");
-        } else if ((opcode >= 65 and opcode <= 68)) {
-            vm.stack.append(arg) catch @panic("allocation failed");
-        } else {
-            const rhs: usize = (if (ins.aux == 2) @as(usize, vm.stack.pop().?) else 0);
-            const lhs: usize = vm.stack.pop().?;
-            const num: Value = wasm_numeric(opcode, lhs, rhs);
-            if (num.ty == 0) {
-                return 3;
-            }
-            vm.stack.append(num.bits) catch @panic("allocation failed");
+                if (!enter_function(s, vm, fid)) return 4;
+            },
+            26 => _ = stack.pop().?,
+            27 => {
+                const cond = stack.pop().?;
+                const rhs = stack.pop().?;
+                const lhs = stack.pop().?;
+                push(stack, if (cond != 0) lhs else rhs);
+            },
+            32 => push(stack, stack.items[frame.base + arg]),
+            33 => {
+                const value = stack.pop().?;
+                stack.items[frame.base + arg] = value;
+            },
+            34 => stack.items[frame.base + arg] = stack.getLast(),
+            35 => push(stack, s.globals.items[arg].bits),
+            36 => s.globals.items[arg].bits = stack.pop().?,
+            40...62 => {
+                const address = s.funcs.items[frame.fid].mem - 1;
+                if (!access_memory(s, stack, address, ins)) return 3;
+            },
+            63 => push(stack, s.memories.items[s.funcs.items[frame.fid].mem - 1].size),
+            64 => {
+                const address = s.funcs.items[frame.fid].mem - 1;
+                const delta = stack.pop().?;
+                push(stack, grow_memory(s, address, delta));
+            },
+            65...68 => push(stack, arg),
+            else => {
+                const rhs = if (ins.aux == 2) stack.pop().? else 0;
+                const lhs = stack.pop().?;
+                const num = wasm_numeric(ins.opcode, lhs, rhs);
+                if (num.ty == 0) return 3;
+                push(stack, num.bits);
+            },
         }
     }
     return 3;

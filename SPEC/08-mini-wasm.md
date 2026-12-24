@@ -17,6 +17,11 @@ value, copy-sign and bit reinterpretation operate on raw bits. Resource limits
 are 1,024 frames, 262,144 stack slots, 65,536 parameters plus locals per
 function, 1,048,576 table slots, a 256 MiB byte arena and 500 million lowered
 instructions per invocation. A failed memory growth returns -1.
+The arena and table limits apply between script resets. A rejected module
+does not publish exports; storage already allocated while loading it still
+counts toward these limits until reset. The timed script stops on any error.
+Use idiomatic dispatch and stack operations. Math-library errno is not an
+observable Wasm result; this does not permit fast math, reassociation or FMA.
 
 ## Cases
 

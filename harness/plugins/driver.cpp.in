@@ -23,7 +23,7 @@ int main(int argc, char **argv) {
         if (std::fread(in.get(), 1, n, f.get()) != size_t(n) || std::fclose(f.release())) return 2;
         std::vector<uint8_t> out;
         if (!run(mode, {in.get(), size_t(n)}, out)) return 2;
-        if (std::fwrite(out.data(), 1, out.size(), stdout) != out.size()) return 2;
+        if (!out.empty() && std::fwrite(out.data(), 1, out.size(), stdout) != out.size()) return 2;
     }
     return std::fflush(stdout) != 0;
 }

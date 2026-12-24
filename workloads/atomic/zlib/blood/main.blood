@@ -37,8 +37,14 @@ fn huff_build(mut table: Vec<u32>, lens: [u8], codes: bool) -> bool {
     if space != 0 && (codes || !(space == 32768 || (space == 16384 && count[1] == 1))) {
         return false
     }
-    table.clear()
-    for _ in 0u64..512u64 { table.push(0u32) }
+    // Discard the previous suffixes and reset every primary slot, including
+    // holes in a singleton or empty distance alphabet.
+    if table.len() == 0 {
+        table = Vec.filled(512, 0u32)
+    } else {
+        table.truncate(512)
+        std.slice.fill(mut table.view_of_mut(), 0u32)
+    }
     for s in 0..lens.len() {
         let n = lens[s].to_u64()
         if n == 0 { continue }
@@ -58,7 +64,10 @@ fn huff_build(mut table: Vec<u32>, lens: [u8], codes: bool) -> bool {
         table[i] = ((end << 8) | (16u64 + width)).to_u32()
         end += 1u64 << width
     }
-    while table.len() < end { table.push(0u32) }
+    if end > 512 {
+        table.reserve(end - 512)
+        while table.len() < end { table.push(0u32) }
+    }
     for s in 0..lens.len() {
         let n = lens[s].to_u64()
         if n == 0 { continue }
@@ -96,10 +105,11 @@ fn trees(mut b: Bits, src: [u8], kind: u64, mut lit: Vec<u32>, mut dist: Vec<u32
     let nl = 288u64
     let nd = 32u64
     if kind == 1 {
-        for i in 0u64..288u64 {
-            lens[i] = if i < 144 { 8u8 } else if i < 256 { 9u8 } else if i < 280 { 7u8 } else { 8u8 }
-        }
-        for i in 288u64..320u64 { lens[i] = 5 }
+        std.slice.fill(mut lens[0..144], 8u8)
+        std.slice.fill(mut lens[144..256], 9u8)
+        std.slice.fill(mut lens[256..280], 7u8)
+        std.slice.fill(mut lens[280..288], 8u8)
+        std.slice.fill(mut lens[288..320], 5u8)
     } else {
         let order: [u64; 19] = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]
         nl = b.take(src, 5) + 257
@@ -108,7 +118,7 @@ fn trees(mut b: Bits, src: [u8], kind: u64, mut lit: Vec<u32>, mut dist: Vec<u32
         if !b.ok || nl > 286 || nd > 30 { return false }
         let cl = [0u8; 19]
         for i in 0..nc { cl[order[i]] = b.take(src, 3).to_u8() }
-        let code: Vec<u32> = Vec.with_capacity(512)
+        let code: Vec<u32> = Vec.new()
         if !b.ok || !huff_build(mut code, cl, true) { return false }
         let i = 0u64
         while i < nl + nd {
@@ -119,7 +129,8 @@ fn trees(mut b: Bits, src: [u8], kind: u64, mut lit: Vec<u32>, mut dist: Vec<u32
             else if v == 17 { rep = b.take(src, 3) + 3; v = 0 }
             else if v == 18 { rep = b.take(src, 7) + 11; v = 0 }
             if !b.ok || i + rep > nl + nd { return false }
-            for _ in 0..rep { lens[i] = v.to_u8(); i += 1 }
+            std.slice.fill(mut lens[i..i+rep], v.to_u8())
+            i += rep
         }
     }
     lens[256] != 0 && huff_build(mut lit, lens[0..nl], false) &&
@@ -169,15 +180,11 @@ fn crc32(data: [u8]) -> u32 {
     crc ^ 0xffffffffu32
 }
 
-fn le32(src: [u8], i: u64) -> u32 {
-    src[i].to_u32() | (src[i+1].to_u32() << 8) | (src[i+2].to_u32() << 16) | (src[i+3].to_u32() << 24)
-}
-
 fn inflate_blocks(src: [u8], mut output: [u8]) -> bool {
     let n = output.len()
     let b = Bits {}
-    let lit: Vec<u32> = Vec.with_capacity(512)
-    let dist: Vec<u32> = Vec.with_capacity(512)
+    let lit: Vec<u32> = Vec.new()
+    let dist: Vec<u32> = Vec.new()
     let pos = 0u64
     loop {
         let last = b.take(src, 1)
@@ -202,13 +209,13 @@ fn inflate_blocks(src: [u8], mut output: [u8]) -> bool {
 }
 
 fn inflate_gzip(input: [u8], mut output: Vec<u8>) -> bool {
-    if input.len() < 18 || le32(input, 0) != 0x00088b1f { return false }
+    if input.len() < 18 || std.bytes.load_u32_le(input, 0) != 0x00088b1f { return false }
     let end = input.len() - 8
-    let n = le32(input, end+4).to_u64()
+    let n = std.bytes.load_u32_le(input, end+4).to_u64()
     if n > (64u64 << 20) { return false }
     output.resize_u8(n, 0)
     if !inflate_blocks(input[10..end], mut output.view_of_mut()) { return false }
-    crc32(output) == le32(input, end)
+    crc32(output) == std.bytes.load_u32_le(input, end)
 }
 
 pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {

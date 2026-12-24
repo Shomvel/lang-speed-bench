@@ -304,11 +304,11 @@ bool bench_http(std::string_view port) {
             bool writing = client.writing;
             if (!client.service()) {
                 ::close(client.fd);
-                if (client.stop)
+                if (client.stop && client.queued == 0)
                     return true;
                 client.fd = -1;
                 client.used = client.queued = client.sent = client.scan = 0;
-                client.close = client.writing = false;
+                client.close = client.stop = client.writing = false;
             } else if (writing != client.writing &&
                        !reg(EPOLL_CTL_MOD, client.fd, index, client.writing)) {
                 return false;

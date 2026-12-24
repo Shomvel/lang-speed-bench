@@ -1,76 +1,72 @@
 use super::*;
 
-pub(super) fn grow_memory(s: &mut Store, address: usize, delta: usize) -> usize {
-    let reg: Region = s.memories[address];
+fn grow_memory(s: &mut Store, address: usize, delta: usize) -> usize {
+    let reg = s.memories[address];
     if delta == 0 {
         return reg.size;
     }
-    if (reg.size + delta) > reg.maximum || (reg.size + delta) > 0x10000 {
-        return 0xffffffffusize;
+    let pages = reg.size + delta;
+    if pages > reg.maximum || pages > 0x10000 {
+        return 0xffff_ffff;
     }
-    let size: usize = reg.size * 0x10000;
-    let base: usize = if (reg.offset + size) == s.bytes.len() {
+    let size = reg.size * 0x10000;
+    let base = if reg.offset + size == s.bytes.len() {
         reg.offset
     } else {
         s.bytes.len()
     };
-    let end_pos: usize = (base + size) + (delta * 0x10000);
-    if end_pos > 0x10000000 {
-        return 0xffffffffusize;
+    let end = base + pages * 0x10000;
+    if end > 0x1000_0000 {
+        return 0xffff_ffff;
     }
-    s.bytes.resize(end_pos, 0);
+    s.bytes.resize(end, 0);
     if base != reg.offset {
-        for i in 0usize..size {
-            s.bytes[base + i] = s.bytes[reg.offset + i];
-        }
+        s.bytes.copy_within(reg.offset..reg.offset + size, base);
     }
     s.memories[address] = Region {
         offset: base,
-        size: (reg.size + delta),
+        size: pages,
         maximum: reg.maximum,
     };
-    return reg.size;
+    reg.size
 }
 
-pub(super) fn access_memory(
-    s: &mut Store,
-    vm: &mut Machine,
-    address: usize,
-    ins: Instruction,
-) -> bool {
-    let mem: Region = s.memories[address];
-    let writing: bool = ins.opcode >= 54;
-    let width: usize = 1usize << (ins.aux & 3);
-    let mut value: usize = if writing { vm.stack.pop().unwrap() } else { 0 };
-    let offset: usize = (vm.stack.pop().unwrap() & 0xffffffffusize) + ins.arg;
-    if (offset + width) > (mem.size * 0x10000) {
+fn access_memory(s: &mut Store, stack: &mut Vec<usize>, address: usize, ins: Instruction) -> bool {
+    let mem = s.memories[address];
+    let writing = ins.opcode >= 54;
+    let width = 1 << (ins.aux & 3);
+    let value = if writing { stack.pop().unwrap() } else { 0 };
+    let offset = (stack.pop().unwrap() & 0xffff_ffff) + ins.arg;
+    if offset + width > mem.size * 0x10000 {
         return false;
     }
-    let p: usize = mem.offset + offset;
+    let start = mem.offset + offset;
+    let bytes = &mut s.bytes[start..start + width];
     if writing {
-        for i in 0usize..width {
-            s.bytes[p + i] = (value >> (i * 8)) as u8;
-        }
-    } else {
-        for i in 0usize..width {
-            value |= (s.bytes[p + i] as usize) << (i * 8);
-        }
-        if (ins.aux & 4) != 0 && (value & (1usize << ((width * 8) - 1))) != 0 {
-            value |= 0xffffffffffffffffusize << (width * 8);
-            if (ins.aux >> 8) == 127 {
-                value &= 0xffffffffusize;
-            }
-        }
-        vm.stack.push(value);
+        bytes.copy_from_slice(&value.to_le_bytes()[..width]);
+        return true;
     }
-    return true;
+    let mut value = match width {
+        1 => bytes[0] as usize,
+        2 => u16::from_le_bytes(bytes.try_into().unwrap()) as usize,
+        4 => u32::from_le_bytes(bytes.try_into().unwrap()) as usize,
+        8 => u64::from_le_bytes(bytes.try_into().unwrap()) as usize,
+        _ => unreachable!(),
+    };
+    if ins.aux & 4 != 0 && value & (1 << (width * 8 - 1)) != 0 {
+        value |= usize::MAX << (width * 8);
+        if ins.aux >> 8 == 127 {
+            value &= 0xffff_ffff;
+        }
+    }
+    stack.push(value);
+    true
 }
 
-pub(super) fn enter_function(s: &Store, vm: &mut Machine, fid: usize) -> bool {
-    let f: Function = s.funcs[fid];
-    let argc: usize = s.signatures[f.signature].argc;
-    let base: usize = vm.stack.len() - argc;
-    if vm.frames.len() >= 0x400 || (base + f.nlocals) > 0x40000 {
+fn enter_function(s: &Store, vm: &mut Machine, fid: usize) -> bool {
+    let f = &s.funcs[fid];
+    let base = vm.stack.len() - s.signatures[f.signature].argc;
+    if vm.frames.len() >= 0x400 || base + f.nlocals > 0x40000 {
         return false;
     }
     vm.frames.push(Frame {
@@ -78,137 +74,128 @@ pub(super) fn enter_function(s: &Store, vm: &mut Machine, fid: usize) -> bool {
         base,
         fid,
     });
-    for _ in argc..f.nlocals {
-        vm.stack.push(0);
-    }
-    return true;
+    // Parameters already occupy the first slots; zero only the new locals.
+    vm.stack.resize(base + f.nlocals, 0);
+    true
 }
 
 pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usize {
-    // Each call frame names its locals in the same flat array as its operand stack.
     vm.frames.clear();
     vm.result = Value { ty: 0, bits: 0 };
     if !enter_function(s, vm, entry) {
         return 4;
     }
-    let mut fuel: usize = 0x1dcd6500;
-    while vm.frames.len() > 0 {
+    let mut fuel: usize = 500_000_000;
+    while let Some(frame) = vm.frames.last_mut() {
         if fuel == 0 || vm.stack.len() > 0x40000 {
             return 4;
         }
         fuel -= 1;
-        let depth: usize = vm.frames.len() - 1;
-        let frame: Frame = vm.frames[depth];
-        let ins: Instruction = s.code[frame.pc];
-        vm.frames[depth].pc += 1;
-        let opcode: usize = ins.opcode;
-        let mut arg: usize = ins.arg;
-        if opcode == 0 {
-            return 3;
-        } else if opcode == 4 || opcode == 5 {
-            if opcode == 5 || vm.stack.pop().unwrap() == 0 {
-                vm.frames[depth].pc = arg;
-            }
-        } else if opcode >= 12 && opcode <= 14 {
-            if opcode == 13 && vm.stack.pop().unwrap() == 0 {
-                continue;
-            }
-            if opcode == 14 {
-                let selector: usize = vm.stack.pop().unwrap();
-                arg = s.jumps[arg
-                    + (if selector < ins.aux {
-                        selector
-                    } else {
-                        ins.aux
-                    })];
-            }
-            let label_id: Label = s.labels[arg];
-            let keep: usize = if label_id.result != 0 {
-                vm.stack.pop().unwrap()
-            } else {
-                0
-            };
-            vm.stack
-                .truncate((frame.base + s.funcs[frame.fid].nlocals) + label_id.height);
-            if label_id.result != 0 {
-                vm.stack.push(keep);
-            }
-            vm.frames[depth].pc = label_id.dest;
-        } else if opcode == 15 {
-            let ty: usize = s.signatures[s.funcs[frame.fid].signature].result;
-            let result: usize = if ty != 0 { vm.stack.pop().unwrap() } else { 0 };
-            vm.stack.truncate(frame.base);
-            vm.frames.truncate(depth);
-            if depth == 0 {
-                vm.result = Value { ty, bits: result };
-                return 0;
-            }
-            if ty != 0 {
-                vm.stack.push(result);
-            }
-        } else if opcode == 16 || opcode == 17 {
-            let mut fid: usize = arg;
-            if opcode == 17 {
-                let tab: Region = s.tables[s.funcs[frame.fid].table - 1];
-                let idx: usize = vm.stack.pop().unwrap();
-                if idx >= tab.size || s.elements[tab.offset + idx] == 0 {
-                    return 3;
-                }
-                fid = s.elements[tab.offset + idx] - 1;
-                if !same_type(s, s.funcs[fid].signature, arg) {
-                    return 3;
+        let ins = s.code[frame.pc];
+        frame.pc += 1;
+        let arg = ins.arg;
+        let stack = &mut vm.stack;
+        match ins.opcode {
+            0 => return 3,
+            4 => {
+                if stack.pop().unwrap() == 0 {
+                    frame.pc = arg;
                 }
             }
-            if !enter_function(s, vm, fid) {
-                return 4;
+            5 => frame.pc = arg,
+            12..=14 => {
+                if ins.opcode == 13 && stack.pop().unwrap() == 0 {
+                    continue;
+                }
+                // The final br_table entry is the default target.
+                let target = if ins.opcode == 14 {
+                    s.jumps[arg + stack.pop().unwrap().min(ins.aux)]
+                } else {
+                    arg
+                };
+                let label = s.labels[target];
+                let keep = (label.result != 0).then(|| stack.pop().unwrap());
+                stack.truncate(frame.base + s.funcs[frame.fid].nlocals + label.height);
+                if let Some(value) = keep {
+                    stack.push(value);
+                }
+                frame.pc = label.dest;
             }
-        } else if opcode == 26 {
-            let _ = vm.stack.pop().unwrap();
-        } else if opcode == 27 {
-            let test_v: usize = vm.stack.pop().unwrap();
-            let rhs: usize = vm.stack.pop().unwrap();
-            let lhs: usize = vm.stack.pop().unwrap();
-            vm.stack.push(if test_v != 0 { lhs } else { rhs });
-        } else if opcode == 32 {
-            let local_v: usize = vm.stack[frame.base + arg];
-            vm.stack.push(local_v);
-        } else if opcode == 33 {
-            let value: usize = vm.stack.pop().unwrap();
-            vm.stack[frame.base + arg] = value;
-        } else if opcode == 34 {
-            let value: usize = vm.stack[vm.stack.len() - 1];
-            vm.stack[frame.base + arg] = value;
-        } else if opcode == 35 {
-            vm.stack.push(s.globals[arg].bits);
-        } else if opcode == 36 {
-            s.globals[arg].bits = vm.stack.pop().unwrap();
-        } else if opcode >= 40 && opcode <= 62 {
-            let address: usize = s.funcs[frame.fid].mem - 1;
-            if !access_memory(s, vm, address, ins) {
-                return 3;
+            15 => {
+                let ty = s.signatures[s.funcs[frame.fid].signature].result;
+                let bits = if ty != 0 { stack.pop().unwrap() } else { 0 };
+                stack.truncate(frame.base);
+                vm.frames.pop();
+                if vm.frames.is_empty() {
+                    vm.result = Value { ty, bits };
+                    return 0;
+                }
+                if ty != 0 {
+                    stack.push(bits);
+                }
             }
-        } else if opcode == 63 {
-            vm.stack.push(s.memories[s.funcs[frame.fid].mem - 1].size);
-        } else if opcode == 64 {
-            let address: usize = s.funcs[frame.fid].mem - 1;
-            let delta: usize = vm.stack.pop().unwrap();
-            let pages: usize = grow_memory(s, address, delta);
-            vm.stack.push(pages);
-        } else if opcode >= 65 && opcode <= 68 {
-            vm.stack.push(arg);
-        } else {
-            let rhs: usize = if ins.aux == 2 {
-                vm.stack.pop().unwrap()
-            } else {
-                0
-            };
-            let lhs: usize = vm.stack.pop().unwrap();
-            let num: Value = wasm_numeric(opcode, lhs, rhs);
-            if num.ty == 0 {
-                return 3;
+            16 | 17 => {
+                let fid = if ins.opcode == 17 {
+                    let table = s.tables[s.funcs[frame.fid].table - 1];
+                    let index = stack.pop().unwrap();
+                    if index >= table.size {
+                        return 3;
+                    }
+                    let Some(fid) = s.elements[table.offset + index].checked_sub(1) else {
+                        return 3;
+                    };
+                    if !same_type(s, s.funcs[fid].signature, arg) {
+                        return 3;
+                    }
+                    fid
+                } else {
+                    arg
+                };
+                if !enter_function(s, vm, fid) {
+                    return 4;
+                }
             }
-            vm.stack.push(num.bits);
+            26 => {
+                stack.pop().unwrap();
+            }
+            27 => {
+                let cond = stack.pop().unwrap();
+                let rhs = stack.pop().unwrap();
+                let lhs = stack.pop().unwrap();
+                stack.push(if cond != 0 { lhs } else { rhs });
+            }
+            32 => stack.push(stack[frame.base + arg]),
+            33 => stack[frame.base + arg] = stack.pop().unwrap(),
+            34 => stack[frame.base + arg] = *stack.last().unwrap(),
+            35 => stack.push(s.globals[arg].bits),
+            36 => s.globals[arg].bits = stack.pop().unwrap(),
+            40..=62 => {
+                let address = s.funcs[frame.fid].mem - 1;
+                if !access_memory(s, stack, address, ins) {
+                    return 3;
+                }
+            }
+            63 => stack.push(s.memories[s.funcs[frame.fid].mem - 1].size),
+            64 => {
+                let address = s.funcs[frame.fid].mem - 1;
+                let delta = stack.pop().unwrap();
+                stack.push(grow_memory(s, address, delta));
+            }
+            65..=68 => stack.push(arg),
+            opcode => {
+                let rhs = if ins.aux == 2 {
+                    stack.pop().unwrap()
+                } else {
+                    0
+                };
+                let lhs = stack.pop().unwrap();
+                let num = wasm_numeric(opcode, lhs, rhs);
+                if num.ty == 0 {
+                    return 3;
+                }
+                stack.push(num.bits);
+            }
         }
     }
-    return 3;
+    3
 }
