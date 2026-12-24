@@ -1,0 +1,35 @@
+namespace bench.mini_wasm
+
+pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {
+    if mode != "run" && mode != "spec" { return false }
+    let store: Store = Store {
+        signatures: Vec.new<Signature>(),
+        params: Vec.new<u64>(),
+        funcs: Vec.new<Function>(),
+        fnmap: Vec.new<u64>(),
+        globals: Vec.new<GlobalSlot>(),
+        glmap: Vec.new<u64>(),
+        tables: Vec.new<Region>(),
+        elements: Vec.new<u64>(),
+        memories: Vec.new<Region>(),
+        bytes: Vec.new<u8>(),
+        exports: Vec.new<Export>(),
+        bindings: Vec.new<Binding>(),
+        chunks: Vec.new<Chunk>(),
+        init_elems: Vec.new<u64>(),
+        code: Vec.new<Instruction>(),
+        labels: Vec.new<Label>(),
+        jumps: Vec.new<u64>()
+    }
+    let checker: Checker = Checker {
+        types: Vec.new<u64>(),
+        control: Vec.new<Control>(),
+        locals: Vec.new<u64>()
+    }
+    let vm: Machine = Machine {
+        stack: Vec.new<u64>(),
+        frames: Vec.new<Frame>(),
+        result: Value { ty: 0, bits: 0 }
+    }
+    script_run(input, mut store, mut checker, mut vm, mut output, mode == "run")
+}

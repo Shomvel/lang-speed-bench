@@ -1,0 +1,172 @@
+namespace bench.mini_wasm
+
+@derive(Copy)
+struct Reader {
+    p: u64,
+    limit: u64,
+    bad: bool,
+}
+
+@derive(Copy)
+struct Name {
+    offset: u64,
+    size: u64,
+}
+
+@derive(Copy)
+struct Signature {
+    params: u64,
+    argc: u64,
+    result: u64,
+}
+
+@derive(Copy)
+struct Function {
+    signature: u64,
+    entry: u64,
+    nlocals: u64,
+    mem: u64,
+    table: u64,
+}
+
+@derive(Copy)
+struct GlobalSlot {
+    ty: u64,
+    writable: u64,
+    bits: u64,
+}
+
+@derive(Copy)
+struct Region {
+    offset: u64,
+    size: u64,
+    maximum: u64,
+}
+
+@derive(Copy)
+struct Export {
+    record: u64,
+    key_name: Name,
+    kind: u64,
+    address: u64,
+}
+
+@derive(Copy)
+struct Binding {
+    record: u64,
+    reg_name: Name,
+}
+
+@derive(Copy)
+struct Chunk {
+    kind: u64,
+    offset: u64,
+    source: u64,
+    size: u64,
+}
+
+@derive(Copy)
+struct Instruction {
+    opcode: u64,
+    arg: u64,
+    aux: u64,
+}
+
+@derive(Copy)
+struct Label {
+    dest: u64,
+    height: u64,
+    result: u64,
+}
+
+@derive(Copy)
+struct Control {
+    kind: u64,
+    label_id: u64,
+    branch: u64,
+    result: u64,
+    height: u64,
+    dead: bool,
+}
+
+@derive(Copy)
+struct Frame {
+    pc: u64,
+    base: u64,
+    fid: u64,
+}
+
+@derive(Copy)
+struct Value {
+    ty: u64,
+    bits: u64,
+}
+
+@derive(Copy)
+struct Module {
+    id: u64,
+    first_sig: u64,
+    first_func: u64,
+    first_global: u64,
+    first_export: u64,
+    imported_funcs: u64,
+    imported_globals: u64,
+    mem: u64,
+    table: u64,
+    start: u64,
+    defined: u64,
+    bodies: u64,
+    unlinked: bool,
+}
+
+struct Store {
+    signatures: Vec<Signature>,
+    params: Vec<u64>,
+    funcs: Vec<Function>,
+    fnmap: Vec<u64>,
+    globals: Vec<GlobalSlot>,
+    glmap: Vec<u64>,
+    tables: Vec<Region>,
+    elements: Vec<u64>,
+    memories: Vec<Region>,
+    bytes: Vec<u8>,
+    exports: Vec<Export>,
+    bindings: Vec<Binding>,
+    chunks: Vec<Chunk>,
+    init_elems: Vec<u64>,
+    code: Vec<Instruction>,
+    labels: Vec<Label>,
+    jumps: Vec<u64>,
+}
+
+struct Checker {
+    types: Vec<u64>,
+    control: Vec<Control>,
+    locals: Vec<u64>,
+}
+
+struct Machine {
+    stack: Vec<u64>,
+    frames: Vec<Frame>,
+    result: Value,
+}
+
+fn reset_store(mut s: Store) {
+    s.signatures.clear()
+    s.params.clear()
+    s.funcs.clear()
+    s.fnmap.clear()
+    s.globals.clear()
+    s.glmap.clear()
+    s.tables.clear()
+    s.elements.clear()
+    s.memories.clear()
+    s.bytes.clear()
+    s.exports.clear()
+    s.bindings.clear()
+    s.chunks.clear()
+    s.init_elems.clear()
+    s.code.clear()
+    s.labels.clear()
+    s.jumps.clear()
+}

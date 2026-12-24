@@ -1,0 +1,85 @@
+namespace bench.mini_uv
+
+const NONE: u64 = 0xffffffffffffffffu64
+
+@derive(Copy)
+struct Term { pkg: u64, mask: u64 }
+
+@derive(Copy)
+struct Change {
+    pkg: u64, previous: u64, before: u64, cause: u64, level: u64,
+}
+
+struct Trail {
+    domains: Vec<u64>,
+    expanded: Vec<u64>,
+    touched: Vec<u64> = Vec.new<u64>(),
+    seen: Vec<bool>,
+    heads: Vec<u64>,
+    history: Vec<Change> = Vec.new<Change>(),
+    level: u64 = 0,
+}
+
+fn new_trail(db: Index) -> Trail {
+    let n = db.packages.len()
+    let domains: Vec<u64> = Vec.with_capacity(n)
+    for i in 0..n { domains.push(universe(db.packages[i])) }
+    Trail {
+        domains: move domains,
+        expanded: Vec.filled(n, 0u64),
+        seen: Vec.filled(n, false),
+        heads: Vec.filled(n, NONE),
+    }
+}
+
+fn narrow(mut t: Trail, p: u64, mask: u64, cause: u64) {
+    if !t.seen[p] { t.touched.push(p); t.seen[p] = true }
+    let change = Change {
+        pkg: p, previous: t.heads[p], before: t.domains[p], cause, level: t.level,
+    }
+    t.heads[p] = t.history.len()
+    t.history.push(change)
+    t.domains[p] = mask
+}
+
+fn backtrack(mut t: Trail, target: u64) {
+    while t.history.len() != 0 {
+        let i = t.history.len() - 1
+        let h = t.history[i]
+        if h.level <= target { break }
+        t.domains[h.pkg] = h.before
+        t.heads[h.pkg] = h.previous
+        t.history.truncate(i)
+    }
+    t.level = target
+}
+
+// First assignment that made a term true, not necessarily its package's
+// most recent change.
+fn satisfier(t: Trail, term: Term) -> u64 {
+    let i = t.heads[term.pkg]
+    while i != NONE {
+        let h = t.history[i]
+        if (h.before & (term.mask ^ NONE)) != 0 { return i }
+        i = h.previous
+    }
+    NONE
+}
+
+fn choose(t: Trail) -> u64 {
+    let best = NONE
+    for i in 0..t.touched.len() {
+        let p = t.touched[i]
+        let m = t.domains[p]
+        if (m & 1) != 0 || ((m & (m - 1)) == 0 && (t.expanded[p] & m) != 0) { continue }
+        if best > p { best = p }
+    }
+    best
+}
+
+fn highest(t: Trail, p: u64) -> u64 {
+    let m = t.domains[p] >> 1
+    let i = 0u64
+    while m > 1 { m = m >> 1; i += 1 }
+    i
+}

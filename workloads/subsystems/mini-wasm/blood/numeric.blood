@@ -1,0 +1,249 @@
+namespace bench.mini_wasm
+
+
+fn as_float32(x: u64) -> f32 { std.f32.from_bits(x.to_u32()) }
+fn float_bits32(x: f32) -> u64 {
+    if std.f32.is_nan(x) { return 0x7fc00000 }
+    std.f32.to_bits(x).to_u64()
+}
+
+fn as_float64(x: u64) -> f64 { std.f64.from_bits(x) }
+fn float_bits64(x: f64) -> u64 {
+    if std.f64.is_nan(x) { return 0x7ff8000000000000u64 }
+    std.f64.to_bits(x)
+}
+
+fn to_integer(value: f64, signed_value: bool, wide: bool) -> Value {
+    let x = std.f64.trunc(value)
+    let bound: f64 = if wide { 9223372036854775808.0f64 } else { 2147483648.0f64 }
+    let low: f64 = if signed_value { -bound } else { 0.0f64 }
+    let high = if signed_value { bound } else { 2.0f64*bound }
+    if !(x >= low && x < high) { return Value { ty: 0, bits: 0 } }
+    let bits: u64 = if signed_value { x.to_i64().to_u64() } else { x.to_u64() }
+    Value { ty: 1, bits: if wide { bits } else { bits & 0xffffffff } }
+}
+
+fn divide_int(lhs: u64, rhs: u64, width: u64, sign: bool, rem: bool) -> Value {
+    if rhs == 0 {
+        return Value { ty: 0, bits: 0 }
+    }
+    let top: u64 = (1u64 << (width - 1))
+    let mask: u64 = (top | (top - 1))
+    if (sign && !rem && lhs == top && rhs == mask) {
+        return Value { ty: 0, bits: 0 }
+    }
+    let neg_a: bool = (sign && lhs >= top)
+    let neg_b: bool = (sign && rhs >= top)
+    let a: u64 = (if neg_a { ((mask - lhs) + 1) } else { lhs })
+    let b: u64 = (if neg_b { ((mask - rhs) + 1) } else { rhs })
+    let value: u64 = (if rem { (a % b) } else { (a / b) })
+    if (value != 0 && (if rem { neg_a } else { neg_a != neg_b })) {
+        value = ((mask - value) + 1)
+    }
+    return Value { ty: 1, bits: value }
+}
+
+fn shift_signed(lhs: u64, rhs: u64, width: u64) -> u64 {
+    let shift: u64 = (rhs & (width - 1))
+    let top: u64 = (1u64 << (width - 1))
+    let mask: u64 = (top | (top - 1))
+    if lhs >= top {
+        return (mask ^ ((lhs ^ mask) >> shift))
+    }
+    return (lhs >> shift)
+}
+
+fn rotate(lhs: u64, rhs: u64, width: u64) -> u64 {
+    let shift: u64 = (rhs & (width - 1))
+    if shift == 0 {
+        return lhs
+    }
+    let mask: u64 = (if width == 32 { 0xffffffffu64 } else { 0xffffffffffffffffu64 })
+    return (((lhs << shift) | (lhs >> (width - shift))) & mask)
+}
+
+fn count_bits(value: u64, width: u64, operation: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0u64 .. width {
+        let shift: u64 = (if operation == 0 { ((width - i) - 1) } else { i })
+        let bit: u64 = ((value >> shift) & 1)
+        if operation == 2 {
+            n += bit
+        } else if bit != 0 {
+            return i
+        } else {
+            n += 1
+        }
+    }
+    return n
+}
+
+fn nearest(bits: u64, fraction: u64, exponent: u64) -> u64 {
+    // Round the significand to nearest, ties to even; retain the sign of a zero result.
+    let bias: u64 = ((1u64 << (exponent - 1)) - 1)
+    let sign: u64 = (1u64 << (fraction + exponent))
+    let magnitude: u64 = (bits & (sign - 1))
+    let exp: u64 = (magnitude >> fraction)
+    if exp > (2 * bias) {
+        if (magnitude & ((1u64 << fraction) - 1)) != 0 {
+            return (if fraction == 23 { 0x7fc00000 } else { 0x7ff8000000000000u64 })
+        }
+        return bits
+    }
+    if exp >= (bias + fraction) {
+        return bits
+    }
+    if exp < bias {
+        if magnitude <= ((bias - 1) << fraction) {
+            return (bits & sign)
+        }
+        return ((bits & sign) | (bias << fraction))
+    }
+    let unit: u64 = (1u64 << ((bias + fraction) - exp))
+    let tail: u64 = (bits & (unit - 1))
+    let integral: u64 = (bits - tail)
+    if (tail > (unit / 2) || (tail == (unit / 2) && (integral & unit) != 0)) {
+        integral += unit
+    }
+    return integral
+}
+
+fn extrema(a: u64, b: u64, width: u64, biggest: bool) -> u64 {
+    // The bitwise ordering is monotone within a sign, reversed for negative numbers.
+    let sign: u64 = (1u64 << (width - 1))
+    let infinity: u64 = (if width == 32 { 0x7f800000 } else { 0x7ff0000000000000u64 })
+    if ((a & (sign - 1)) > infinity || (b & (sign - 1)) > infinity) {
+        return (if width == 32 { 0x7fc00000 } else { 0x7ff8000000000000u64 })
+    }
+    let less: bool = (if ((a ^ b) & sign) != 0 { a >= sign } else { (if a >= sign { a > b } else { a < b }) })
+    return (if less != biggest { a } else { b })
+}
+
+fn wasm_numeric(opcode: u64, lhs: u64, rhs: u64) -> Value {
+    match opcode {
+        0x45 => Value { ty: 1, bits: if lhs == 0 { 1u64 } else { 0u64 } }, // i32.eqz
+        0x46 => Value { ty: 1, bits: if lhs == rhs { 1u64 } else { 0u64 } }, // i32.eq
+        0x47 => Value { ty: 1, bits: if lhs != rhs { 1u64 } else { 0u64 } }, // i32.ne
+        0x48 => Value { ty: 1, bits: if (lhs ^ 0x80000000u64) < (rhs ^ 0x80000000u64) { 1u64 } else { 0u64 } }, // i32.lt_s
+        0x49 => Value { ty: 1, bits: if lhs < rhs { 1u64 } else { 0u64 } }, // i32.lt_u
+        0x4a => Value { ty: 1, bits: if (lhs ^ 0x80000000u64) > (rhs ^ 0x80000000u64) { 1u64 } else { 0u64 } }, // i32.gt_s
+        0x4b => Value { ty: 1, bits: if lhs > rhs { 1u64 } else { 0u64 } }, // i32.gt_u
+        0x4c => Value { ty: 1, bits: if (lhs ^ 0x80000000u64) <= (rhs ^ 0x80000000u64) { 1u64 } else { 0u64 } }, // i32.le_s
+        0x4d => Value { ty: 1, bits: if lhs <= rhs { 1u64 } else { 0u64 } }, // i32.le_u
+        0x4e => Value { ty: 1, bits: if (lhs ^ 0x80000000u64) >= (rhs ^ 0x80000000u64) { 1u64 } else { 0u64 } }, // i32.ge_s
+        0x4f => Value { ty: 1, bits: if lhs >= rhs { 1u64 } else { 0u64 } }, // i32.ge_u
+        0x50 => Value { ty: 1, bits: if lhs == 0 { 1u64 } else { 0u64 } }, // i64.eqz
+        0x51 => Value { ty: 1, bits: if lhs == rhs { 1u64 } else { 0u64 } }, // i64.eq
+        0x52 => Value { ty: 1, bits: if lhs != rhs { 1u64 } else { 0u64 } }, // i64.ne
+        0x53 => Value { ty: 1, bits: if (lhs ^ 0x8000000000000000u64) < (rhs ^ 0x8000000000000000u64) { 1u64 } else { 0u64 } }, // i64.lt_s
+        0x54 => Value { ty: 1, bits: if lhs < rhs { 1u64 } else { 0u64 } }, // i64.lt_u
+        0x55 => Value { ty: 1, bits: if (lhs ^ 0x8000000000000000u64) > (rhs ^ 0x8000000000000000u64) { 1u64 } else { 0u64 } }, // i64.gt_s
+        0x56 => Value { ty: 1, bits: if lhs > rhs { 1u64 } else { 0u64 } }, // i64.gt_u
+        0x57 => Value { ty: 1, bits: if (lhs ^ 0x8000000000000000u64) <= (rhs ^ 0x8000000000000000u64) { 1u64 } else { 0u64 } }, // i64.le_s
+        0x58 => Value { ty: 1, bits: if lhs <= rhs { 1u64 } else { 0u64 } }, // i64.le_u
+        0x59 => Value { ty: 1, bits: if (lhs ^ 0x8000000000000000u64) >= (rhs ^ 0x8000000000000000u64) { 1u64 } else { 0u64 } }, // i64.ge_s
+        0x5a => Value { ty: 1, bits: if lhs >= rhs { 1u64 } else { 0u64 } }, // i64.ge_u
+        0x5b => Value { ty: 1, bits: if as_float32(lhs) == as_float32(rhs) { 1u64 } else { 0u64 } }, // f32.eq
+        0x5c => Value { ty: 1, bits: if as_float32(lhs) != as_float32(rhs) { 1u64 } else { 0u64 } }, // f32.ne
+        0x5d => Value { ty: 1, bits: if as_float32(lhs) < as_float32(rhs) { 1u64 } else { 0u64 } }, // f32.lt
+        0x5e => Value { ty: 1, bits: if as_float32(lhs) > as_float32(rhs) { 1u64 } else { 0u64 } }, // f32.gt
+        0x5f => Value { ty: 1, bits: if as_float32(lhs) <= as_float32(rhs) { 1u64 } else { 0u64 } }, // f32.le
+        0x60 => Value { ty: 1, bits: if as_float32(lhs) >= as_float32(rhs) { 1u64 } else { 0u64 } }, // f32.ge
+        0x61 => Value { ty: 1, bits: if as_float64(lhs) == as_float64(rhs) { 1u64 } else { 0u64 } }, // f64.eq
+        0x62 => Value { ty: 1, bits: if as_float64(lhs) != as_float64(rhs) { 1u64 } else { 0u64 } }, // f64.ne
+        0x63 => Value { ty: 1, bits: if as_float64(lhs) < as_float64(rhs) { 1u64 } else { 0u64 } }, // f64.lt
+        0x64 => Value { ty: 1, bits: if as_float64(lhs) > as_float64(rhs) { 1u64 } else { 0u64 } }, // f64.gt
+        0x65 => Value { ty: 1, bits: if as_float64(lhs) <= as_float64(rhs) { 1u64 } else { 0u64 } }, // f64.le
+        0x66 => Value { ty: 1, bits: if as_float64(lhs) >= as_float64(rhs) { 1u64 } else { 0u64 } }, // f64.ge
+        0x67 => Value { ty: 1, bits: count_bits(lhs, 32, 0) }, // i32.clz
+        0x68 => Value { ty: 1, bits: count_bits(lhs, 32, 1) }, // i32.ctz
+        0x69 => Value { ty: 1, bits: count_bits(lhs, 32, 2) }, // i32.popcnt
+        0x6a => Value { ty: 1, bits: (std.u64.wrapping_add(lhs, rhs)) & 0xffffffffu64 }, // i32.add
+        0x6b => Value { ty: 1, bits: (std.u64.wrapping_sub(lhs, rhs)) & 0xffffffffu64 }, // i32.sub
+        0x6c => Value { ty: 1, bits: (std.u64.wrapping_mul(lhs, rhs)) & 0xffffffffu64 }, // i32.mul
+        0x6d => divide_int(lhs, rhs, 32, true, false), // i32.div_s
+        0x6e => divide_int(lhs, rhs, 32, false, false), // i32.div_u
+        0x6f => divide_int(lhs, rhs, 32, true, true), // i32.rem_s
+        0x70 => divide_int(lhs, rhs, 32, false, true), // i32.rem_u
+        0x71 => Value { ty: 1, bits: lhs & rhs }, // i32.and
+        0x72 => Value { ty: 1, bits: lhs | rhs }, // i32.or
+        0x73 => Value { ty: 1, bits: lhs ^ rhs }, // i32.xor
+        0x74 => Value { ty: 1, bits: (lhs << (rhs & 31)) & 0xffffffffu64 }, // i32.shl
+        0x75 => Value { ty: 1, bits: shift_signed(lhs, rhs, 32) }, // i32.shr_s
+        0x76 => Value { ty: 1, bits: lhs >> (rhs & 31) }, // i32.shr_u
+        0x77 => Value { ty: 1, bits: rotate(lhs, rhs, 32) }, // i32.rotl
+        0x78 => Value { ty: 1, bits: rotate(lhs, 32 - (rhs & 31), 32) }, // i32.rotr
+        0x79 => Value { ty: 1, bits: count_bits(lhs, 64, 0) }, // i64.clz
+        0x7a => Value { ty: 1, bits: count_bits(lhs, 64, 1) }, // i64.ctz
+        0x7b => Value { ty: 1, bits: count_bits(lhs, 64, 2) }, // i64.popcnt
+        0x7c => Value { ty: 1, bits: std.u64.wrapping_add(lhs, rhs) }, // i64.add
+        0x7d => Value { ty: 1, bits: std.u64.wrapping_sub(lhs, rhs) }, // i64.sub
+        0x7e => Value { ty: 1, bits: std.u64.wrapping_mul(lhs, rhs) }, // i64.mul
+        0x7f => divide_int(lhs, rhs, 64, true, false), // i64.div_s
+        0x80 => divide_int(lhs, rhs, 64, false, false), // i64.div_u
+        0x81 => divide_int(lhs, rhs, 64, true, true), // i64.rem_s
+        0x82 => divide_int(lhs, rhs, 64, false, true), // i64.rem_u
+        0x83 => Value { ty: 1, bits: lhs & rhs }, // i64.and
+        0x84 => Value { ty: 1, bits: lhs | rhs }, // i64.or
+        0x85 => Value { ty: 1, bits: lhs ^ rhs }, // i64.xor
+        0x86 => Value { ty: 1, bits: lhs << (rhs & 63) }, // i64.shl
+        0x87 => Value { ty: 1, bits: shift_signed(lhs, rhs, 64) }, // i64.shr_s
+        0x88 => Value { ty: 1, bits: lhs >> (rhs & 63) }, // i64.shr_u
+        0x89 => Value { ty: 1, bits: rotate(lhs, rhs, 64) }, // i64.rotl
+        0x8a => Value { ty: 1, bits: rotate(lhs, 64 - (rhs & 63), 64) }, // i64.rotr
+        0x8b => Value { ty: 1, bits: lhs & 0x7fffffff }, // f32.abs
+        0x8c => Value { ty: 1, bits: lhs ^ 0x80000000u64 }, // f32.neg
+        0x8d => Value { ty: 1, bits: float_bits32(std.f32.ceil(as_float32(lhs))) }, // f32.ceil
+        0x8e => Value { ty: 1, bits: float_bits32(std.f32.floor(as_float32(lhs))) }, // f32.floor
+        0x8f => Value { ty: 1, bits: float_bits32(std.f32.trunc(as_float32(lhs))) }, // f32.trunc
+        0x90 => Value { ty: 1, bits: nearest(lhs, 23, 8) }, // f32.nearest
+        0x91 => Value { ty: 1, bits: float_bits32(std.f32.sqrt(as_float32(lhs))) }, // f32.sqrt
+        0x92 => Value { ty: 1, bits: float_bits32(as_float32(lhs) + as_float32(rhs)) }, // f32.add
+        0x93 => Value { ty: 1, bits: float_bits32(as_float32(lhs) - as_float32(rhs)) }, // f32.sub
+        0x94 => Value { ty: 1, bits: float_bits32(as_float32(lhs) * as_float32(rhs)) }, // f32.mul
+        0x95 => Value { ty: 1, bits: float_bits32(as_float32(lhs) / as_float32(rhs)) }, // f32.div
+        0x96 => Value { ty: 1, bits: extrema(lhs, rhs, 32, false) }, // f32.min
+        0x97 => Value { ty: 1, bits: extrema(lhs, rhs, 32, true) }, // f32.max
+        0x98 => Value { ty: 1, bits: (lhs & 0x7fffffff) | (rhs & 0x80000000u64) }, // f32.copysign
+        0x99 => Value { ty: 1, bits: lhs & 0x7fffffffffffffffu64 }, // f64.abs
+        0x9a => Value { ty: 1, bits: lhs ^ 0x8000000000000000u64 }, // f64.neg
+        0x9b => Value { ty: 1, bits: float_bits64(std.f64.ceil(as_float64(lhs))) }, // f64.ceil
+        0x9c => Value { ty: 1, bits: float_bits64(std.f64.floor(as_float64(lhs))) }, // f64.floor
+        0x9d => Value { ty: 1, bits: float_bits64(std.f64.trunc(as_float64(lhs))) }, // f64.trunc
+        0x9e => Value { ty: 1, bits: nearest(lhs, 52, 11) }, // f64.nearest
+        0x9f => Value { ty: 1, bits: float_bits64(std.f64.sqrt(as_float64(lhs))) }, // f64.sqrt
+        0xa0 => Value { ty: 1, bits: float_bits64(as_float64(lhs) + as_float64(rhs)) }, // f64.add
+        0xa1 => Value { ty: 1, bits: float_bits64(as_float64(lhs) - as_float64(rhs)) }, // f64.sub
+        0xa2 => Value { ty: 1, bits: float_bits64(as_float64(lhs) * as_float64(rhs)) }, // f64.mul
+        0xa3 => Value { ty: 1, bits: float_bits64(as_float64(lhs) / as_float64(rhs)) }, // f64.div
+        0xa4 => Value { ty: 1, bits: extrema(lhs, rhs, 64, false) }, // f64.min
+        0xa5 => Value { ty: 1, bits: extrema(lhs, rhs, 64, true) }, // f64.max
+        0xa6 => Value { ty: 1, bits: (lhs & 0x7fffffffffffffffu64) | (rhs & 0x8000000000000000u64) }, // f64.copysign
+        0xa7 => Value { ty: 1, bits: lhs & 0xffffffffu64 }, // i32.wrap_i64
+        0xa8 => to_integer(as_float32(lhs).to_f64(), true, false), // i32.trunc_f32_s
+        0xa9 => to_integer(as_float32(lhs).to_f64(), false, false), // i32.trunc_f32_u
+        0xaa => to_integer(as_float64(lhs), true, false), // i32.trunc_f64_s
+        0xab => to_integer(as_float64(lhs), false, false), // i32.trunc_f64_u
+        0xac => Value { ty: 1, bits: if lhs >= 0x80000000 { lhs | 0xffffffff00000000u64 } else { lhs } }, // i64.extend_i32_s
+        0xad => Value { ty: 1, bits: lhs }, // i64.extend_i32_u
+        0xae => to_integer(as_float32(lhs).to_f64(), true, true), // i64.trunc_f32_s
+        0xaf => to_integer(as_float32(lhs).to_f64(), false, true), // i64.trunc_f32_u
+        0xb0 => to_integer(as_float64(lhs), true, true), // i64.trunc_f64_s
+        0xb1 => to_integer(as_float64(lhs), false, true), // i64.trunc_f64_u
+        0xb2 => Value { ty: 1, bits: float_bits32(lhs.to_i32().to_f32()) }, // f32.convert_i32_s
+        0xb3 => Value { ty: 1, bits: float_bits32(lhs.to_u32().to_f32()) }, // f32.convert_i32_u
+        0xb4 => Value { ty: 1, bits: float_bits32(lhs.to_i64().to_f32()) }, // f32.convert_i64_s
+        0xb5 => Value { ty: 1, bits: float_bits32(lhs.to_f32()) }, // f32.convert_i64_u
+        0xb6 => Value { ty: 1, bits: float_bits32(as_float64(lhs).to_f32()) }, // f32.demote_f64
+        0xb7 => Value { ty: 1, bits: float_bits64(lhs.to_i32().to_f64()) }, // f64.convert_i32_s
+        0xb8 => Value { ty: 1, bits: float_bits64(lhs.to_u32().to_f64()) }, // f64.convert_i32_u
+        0xb9 => Value { ty: 1, bits: float_bits64(lhs.to_i64().to_f64()) }, // f64.convert_i64_s
+        0xba => Value { ty: 1, bits: float_bits64(lhs.to_f64()) }, // f64.convert_i64_u
+        0xbb => Value { ty: 1, bits: float_bits64(as_float32(lhs).to_f64()) }, // f64.promote_f32
+        0xbc => Value { ty: 1, bits: lhs }, // i32.reinterpret_f32
+        0xbd => Value { ty: 1, bits: lhs }, // i64.reinterpret_f64
+        0xbe => Value { ty: 1, bits: lhs }, // f32.reinterpret_i32
+        0xbf => Value { ty: 1, bits: lhs }, // f64.reinterpret_i64
+        _ => Value { ty: 0, bits: 0 },
+    }
+}

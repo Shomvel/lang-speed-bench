@@ -1,0 +1,156 @@
+namespace bench.mini_uv
+
+@derive(Copy)
+struct Span { start: u64 = 0, end: u64 = 0 }
+
+@derive(Copy)
+struct Edge { name: Span, req: Span, pkg: u64 = 0, allowed: u64 = 0 }
+
+@derive(Copy)
+struct Release { text: Span, version: Version, edges: Span }
+
+@derive(Copy)
+struct Package { name: Span, releases: Span }
+
+@derive(Copy)
+struct Project { name: Span, version: Span, edges: Span }
+
+struct Index {
+    packages: Vec<Package> = Vec.new<Package>(),
+    releases: Vec<Release> = Vec.new<Release>(),
+    edges: Vec<Edge> = Vec.new<Edge>(),
+    projects: Vec<Project> = Vec.new<Project>(),
+}
+
+fn universe(p: Package) -> u64 {
+    (2u64 << (p.releases.end - p.releases.start)) - 1
+}
+
+fn get(input: [u8], s: Span) -> [u8] from { input } {
+    input[s.start..s.end]
+}
+
+fn eat(input: [u8], mut pos: u64, want: u8) -> bool {
+    if pos >= input.len() || input[pos] != want { return false }
+    pos += 1
+    true
+}
+
+fn token(input: [u8], mut pos: u64, mut s: Span, name: bool) -> bool {
+    if !eat(input, mut pos, 34) { return false }
+    s.start = pos
+    while pos < input.len() && input[pos] != 34 {
+        let c = input[pos]
+        if c < 33 || c > 126 || c == 92 { return false }
+        if name && !(digits(c) || (c >= 65 && c <= 90) ||
+            (c >= 97 && c <= 122) || c == 45 || c == 95) { return false }
+        pos += 1
+    }
+    s.end = pos
+    s.start != s.end && eat(input, mut pos, 34)
+}
+
+fn before(input: [u8], a: Span, b: Span) -> bool {
+    std.bytes.cmp(get(input, a), get(input, b)) is .Less
+}
+
+fn dependencies(input: [u8], mut pos: u64, mut db: Index, owner: Span, mut edges: Span) -> bool {
+    edges.start = db.edges.len()
+    if !eat(input, mut pos, 91) { return false }
+    while !eat(input, mut pos, 93) {
+        let n = db.edges.len()
+        if n > edges.start && !eat(input, mut pos, 44) { return false }
+        let name = Span {}
+        let req = Span {}
+        if !eat(input, mut pos, 91) || !token(input, mut pos, mut name, true) { return false }
+        if std.bytes.eq(get(input, owner), get(input, name)) { return false }
+        if n > edges.start && !before(input, db.edges[n-1].name, name) { return false }
+        if !eat(input, mut pos, 44) || !token(input, mut pos, mut req, false) { return false }
+        if !eat(input, mut pos, 93) { return false }
+        db.edges.push(Edge { name, req })
+    }
+    edges.end = db.edges.len()
+    true
+}
+
+fn parse_package(input: [u8], mut pos: u64, mut db: Index) -> bool {
+    let name = Span {}
+    if !eat(input, mut pos, 91) || !token(input, mut pos, mut name, true) { return false }
+    let count = db.packages.len()
+    if count != 0 && !before(input, db.packages[count-1].name, name) { return false }
+    if !eat(input, mut pos, 44) || !eat(input, mut pos, 91) { return false }
+    let start = db.releases.len()
+    while !eat(input, mut pos, 93) {
+        let n = db.releases.len()
+        if n - start >= 62 || (n > start && !eat(input, mut pos, 44)) { return false }
+        let text = Span {}
+        let version = Version {}
+        let edges = Span {}
+        if !eat(input, mut pos, 91) || !token(input, mut pos, mut text, false) { return false }
+        if prefix(get(input, text), mut version) != 3 { return false }
+        if n > start && !less(db.releases[n-1].version, version) { return false }
+        if !eat(input, mut pos, 44) || !dependencies(input, mut pos, mut db, name, mut edges) { return false }
+        if !eat(input, mut pos, 93) { return false }
+        db.releases.push(Release { text, version, edges })
+    }
+    if start == db.releases.len() || !eat(input, mut pos, 93) { return false }
+    let releases = Span { start, end: db.releases.len() }
+    db.packages.push(Package { name, releases })
+    true
+}
+
+fn parse_project(input: [u8], mut pos: u64, mut db: Index) -> bool {
+    let name = Span {}
+    let version = Span {}
+    let v = Version {}
+    let edges = Span {}
+    if !eat(input, mut pos, 91) || !token(input, mut pos, mut name, true) { return false }
+    if !eat(input, mut pos, 44) || !token(input, mut pos, mut version, false) { return false }
+    if prefix(get(input, version), mut v) != 3 { return false }
+    if !eat(input, mut pos, 44) || !dependencies(input, mut pos, mut db, Span {}, mut edges) { return false }
+    if !eat(input, mut pos, 93) { return false }
+    db.projects.push(Project { name, version, edges })
+    true
+}
+
+fn parse_index(input: [u8], mut db: Index) -> bool {
+    let pos = 0u64
+    if !eat(input, mut pos, 91) || !eat(input, mut pos, 91) { return false }
+    while !eat(input, mut pos, 93) {
+        if db.packages.len() != 0 && !eat(input, mut pos, 44) { return false }
+        if !parse_package(input, mut pos, mut db) { return false }
+    }
+    if !eat(input, mut pos, 44) || !eat(input, mut pos, 91) { return false }
+    while !eat(input, mut pos, 93) {
+        if db.projects.len() != 0 && !eat(input, mut pos, 44) { return false }
+        if !parse_project(input, mut pos, mut db) { return false }
+    }
+    if !eat(input, mut pos, 93) || pos != input.len() || db.packages.len() == 0 || db.projects.len() == 0 {
+        return false
+    }
+    for i in 0..db.edges.len() {
+        let target = db.edges[i].name
+        let low = 0u64
+        let high = db.packages.len()
+        while low < high {
+            let mid = (low + high) / 2
+            if before(input, db.packages[mid].name, target) { low = mid + 1 } else { high = mid }
+        }
+        if low == db.packages.len() || !std.bytes.eq(get(input, db.packages[low].name), get(input, target)) {
+            return false
+        }
+        let iv = Interval {}
+        if !interval(get(input, db.edges[i].req), mut iv) { return false }
+        let releases = db.packages[low].releases
+        let mask = 0u64
+        for j in releases.start..releases.end {
+            let v = db.releases[j].version
+            if !less(v, iv.lo) && less(v, iv.hi) {
+                mask = mask | (2u64 << (j - releases.start))
+            }
+        }
+        db.edges[i].pkg = low
+        db.edges[i].allowed = mask
+    }
+    true
+}

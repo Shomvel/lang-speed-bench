@@ -1,0 +1,181 @@
+namespace bench.mini_sql
+
+const WIDTH: u64 = 1024
+const MAX_CELL: i64 = 9223372036854775807
+const NONE: u64 = 4294967295
+
+// Tokens and dictionary entries are immutable slices into the input.
+@derive(Copy)
+struct Span { start: u64 = 0, size: u64 = 0 }
+
+fn Span.data(s: Span, src: [u8]) -> [u8] from { src } {
+    src[s.start..s.start + s.size]
+}
+
+fn Span.matches(s: Span, src: [u8], value: str) -> bool {
+    std.bytes.eq_ignore_ascii_case(src, s.start, s.start+s.size, value)
+}
+
+fn lower(c: u8) -> u8 {
+    if c >= 65 && c <= 90 { c + 32 } else { c }
+}
+
+fn equal_name(src: [u8], a: Span, b: Span) -> bool {
+    if a.size != b.size { return false }
+    for k in 0..a.size {
+        if lower(src[a.start+k]) != lower(src[b.start+k]) { return false }
+    }
+    true
+}
+
+struct Reader { pos: u64 = 0, ok: bool = true }
+
+fn Reader.uint(mut r: Reader, src: [u8]) -> u64 {
+    let i = r.pos
+    if i + 4 > src.len() { r.ok = false; return 0 }
+    r.pos += 4
+    src[i].to_u64() | (src[i+1].to_u64() << 8) |
+        (src[i+2].to_u64() << 16) | (src[i+3].to_u64() << 24)
+}
+
+fn Reader.text(mut r: Reader, src: [u8]) -> Span {
+    let n = r.uint(src)
+    if r.pos + n > src.len() || n > 65536 { r.ok = false; return Span {} }
+    let start = r.pos
+    r.pos += n
+    Span { start, size: n }
+}
+
+@derive(Copy)
+struct Fence { high: u32, begin: u32, count: u32 }
+
+struct BPlus {
+    rows: Vec<u32> = Vec.new<u32>(),
+    nodes: Vec<Fence> = Vec.new<Fence>(),
+    leaves: u64 = 0,
+}
+
+fn BPlus.build(mut t: BPlus, values: [u32], high: u32) -> bool {
+    let low = high
+    for i in 0..values.len() { if values[i] < low { low = values[i] } }
+    if high - low > 1000000 { return false }
+    let offsets = Vec.filled((high-low).to_u64() + 1, 0u32)
+    for i in 0..values.len() { offsets[(values[i]-low).to_u64()] += 1 }
+    let total = 0u32
+    for i in 0..offsets.len() {
+        let later = total + offsets[i]
+        offsets[i] = total
+        total = later
+    }
+    t.rows = Vec.filled(values.len(), 0u32)
+    for i in 0..values.len() {
+        let k = (values[i]-low).to_u64()
+        let at = offsets[k].to_u64()
+        t.rows[at] = i.to_u32()
+        offsets[k] += 1
+    }
+
+    let i = 0u64
+    while i < values.len() {
+        let end = std.num.min(values.len(), i+64)
+        let key = values[t.rows[end-1].to_u64()]
+        t.nodes.push(Fence { high: key, begin: i.to_u32(), count: (end-i).to_u32() })
+        i += 64
+    }
+    t.leaves = t.nodes.len()
+    let first = 0u64
+    while t.nodes.len() - first > 1 {
+        i = first
+        let end = t.nodes.len()
+        while i < end {
+            let after = std.num.min(end, i+32)
+            let key = t.nodes[after-1].high
+            t.nodes.push(Fence { high: key, begin: i.to_u32(), count: (after-i).to_u32() })
+            i += 32
+        }
+        first = end
+    }
+    true
+}
+
+fn BPlus.seek(t: BPlus, values: [u32], bound: u64) -> u64 {
+    let at = t.nodes.len()-1
+    if t.nodes[at].high.to_u64() < bound { return t.rows.len() }
+    while at >= t.leaves {
+        at = t.nodes[at].begin.to_u64()
+        while t.nodes[at].high.to_u64() < bound { at += 1 }
+    }
+    let i = t.nodes[at].begin.to_u64()
+    while values[t.rows[i].to_u64()].to_u64() < bound { i += 1 }
+    i
+}
+
+@derive(Copy)
+struct Table { name: Span, count: u64 }
+struct Column {
+    name: Span,
+    table: u64,
+    kind: u64,
+    high: u32 = 0,
+    cells: Vec<u32>,
+    index: BPlus = BPlus {},
+}
+
+struct Catalog {
+    dict: Vec<Span> = Vec.new<Span>(),
+    tables: Vec<Table> = Vec.new<Table>(),
+    columns: Vec<Column> = Vec.new<Column>(),
+}
+
+fn Catalog.table_id(db: Catalog, src: [u8], name: Span) -> u64 {
+    for i in 0..db.tables.len() {
+        if equal_name(src, db.tables[i].name, name) { return i }
+    }
+    NONE
+}
+
+fn Catalog.column_id(db: Catalog, src: [u8], name: Span) -> u64 {
+    for i in 0..db.columns.len() {
+        if equal_name(src, db.columns[i].name, name) { return i }
+    }
+    NONE
+}
+
+fn Catalog.load(mut db: Catalog, mut r: Reader, src: [u8]) -> bool {
+    if r.uint(src) != 0x314c5153 { return false }
+    let nd = r.uint(src)
+    if nd > 100000 { return false }
+    for i in 0..nd {
+        let entry = r.text(src)
+        if !r.ok { return false }
+        if i > 0 && !(std.bytes.cmp(db.dict[i-1].data(src), entry.data(src)) is .Less) { return false }
+        db.dict.push(entry)
+    }
+    let nt = r.uint(src)
+    if nt == 0 || nt > 8 { return false }
+    for t in 0..nt {
+        let name = r.text(src)
+        let rows = r.uint(src)
+        let count = r.uint(src)
+        if name.size == 0 || rows == 0 || rows > 1000000 || count == 0 ||
+            count > 32 || db.columns.len()+count > 64 { return false }
+        if db.table_id(src, name) != NONE { return false }
+        db.tables.push(Table { name, count: rows })
+        for _ in 0..count {
+            let label = r.text(src)
+            let kind = r.uint(src)
+            if label.size == 0 || kind > 2 || src.len() < r.pos + rows*4 { return false }
+            if db.column_id(src, label) != NONE { return false }
+            let c = Column { name: label, table: t, kind, cells: Vec.with_capacity<u32>(rows) }
+            for _ in 0..rows {
+                let x = r.uint(src).to_u32()
+                c.cells.push(x)
+                if x > c.high { c.high = x }
+            }
+            if kind == 1 && c.high.to_u64() >= nd { return false }
+            if kind == 2 && !c.index.build(c.cells, c.high) { return false }
+            db.columns.push(move c)
+        }
+    }
+    r.ok
+}

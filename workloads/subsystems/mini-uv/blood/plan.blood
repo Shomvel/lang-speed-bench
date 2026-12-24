@@ -1,0 +1,81 @@
+namespace bench.mini_uv
+
+fn enqueue(mut heap: Vec<u64>, p: u64) {
+    let i = heap.len()
+    heap.push(p)
+    while i != 0 {
+        let parent = (i - 1) / 2
+        if heap[parent] <= p { break }
+        heap[i] = heap[parent]
+        i = parent
+    }
+    heap[i] = p
+}
+
+fn take_ready(mut heap: Vec<u64>) -> u64 {
+    if heap.len() == 0 { return NONE }
+    let result: u64 = heap[0]
+    let last = heap.pop() ?? NONE
+    if heap.len() == 0 { return result }
+    let i = 0u64
+    while i * 2 + 1 < heap.len() {
+        let child = i * 2 + 1
+        if child + 1 < heap.len() && heap[child+1] < heap[child] { child += 1 }
+        if last <= heap[child] { break }
+        heap[i] = heap[child]
+        i = child
+    }
+    heap[i] = last
+    result
+}
+
+@derive(Copy)
+struct Dependent { pkg: u64, next: u64 }
+
+// Walk the root closure after backtracking. Reverse edges drive a
+// deterministic Kahn traversal with a lexicographic min-heap.
+fn install_plan(db: Index, trail: Trail, roots: Span, mut selected: Vec<u64>, mut order: Vec<u64>) -> bool {
+    let n = db.packages.len()
+    let head = Vec.filled(n, NONE)
+    let waiting = Vec.filled(n, 0u64)
+    let visit: Vec<u64> = Vec.new()
+    let ready: Vec<u64> = Vec.new()
+    let links: Vec<Dependent> = Vec.new()
+    let count = 0u64
+    for i in roots.start..roots.end {
+        let e = db.edges[i]
+        if (e.allowed & trail.domains[e.pkg]) == 0 { return false }
+        visit.push(e.pkg)
+    }
+    while visit.len() != 0 {
+        let p = visit.pop() ?? NONE
+        if selected[p] != NONE { continue }
+        let m = trail.domains[p]
+        if (m & 1) != 0 || m == 0 || (m & (m - 1)) != 0 { return false }
+        selected[p] = db.packages[p].releases.start + highest(trail, p)
+        count += 1
+        let deps = db.releases[selected[p]].edges
+        for i in deps.start..deps.end {
+            let e = db.edges[i]
+            if (e.allowed & trail.domains[e.pkg]) == 0 { return false }
+            links.push(Dependent { pkg: p, next: head[e.pkg] })
+            head[e.pkg] = links.len() - 1
+            waiting[p] += 1
+            visit.push(e.pkg)
+        }
+        if waiting[p] == 0 { enqueue(mut ready, p) }
+    }
+    loop {
+        let p = take_ready(mut ready)
+        if p == NONE { break }
+        order.push(p)
+        let cursor = head[p]
+        while cursor != NONE {
+            let d = links[cursor]
+            waiting[d.pkg] -= 1
+            if waiting[d.pkg] == 0 { enqueue(mut ready, d.pkg) }
+            cursor = d.next
+        }
+    }
+    order.len() == count
+}

@@ -20,6 +20,15 @@ package indexes. The final stage checks the installed files against
 [tools.lock.json](tools.lock.json) and prepares the pinned corpus. A
 version string alone does not establish a match.
 
+The second image layer prepares the additional fixtures: generated traces
+and graphs, pinned competition formulas and vector paths, compressed binary
+scripts, projected DBGen tables and a package-index snapshot. The references
+for validation live outside contender code. `env/extras.py verify` reads and
+checks the final bytes without fetching or generating anything. A subset is
+also supported, for example `env/extras.py verify --only btree mini-uv` via
+Python. See the individual specifications for upstream revisions, regeneration
+instructions, expected outputs and the exact supported subsets.
+
 The launcher must isolate networking. A guest's route table is not evidence
 that the host blocks egress. The guest records the launcher's
 `LANGBENCH_NETWORK` declaration and checks the image against the checkout,

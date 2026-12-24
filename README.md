@@ -16,6 +16,9 @@ This is a benchmark of these implementations and compilers on specific inputs.
 | [bfs](SPEC/05-bfs.md) | Four R-MAT roots, push/pull on one and four threads | FIFO traversal, full level histograms |
 | [raster2d](SPEC/06-raster2d.md) | Cubic paths, fill coverage and RGBA compositing | Integer Bernstein reference, full frame |
 | [cdcl-sat](SPEC/07-cdcl-sat.md) | Parse and solve three SAT Competition coloring instances | Original clauses for SAT, RUP proof for UNSAT |
+| [mini-wasm](SPEC/08-mini-wasm.md) | Validate, lower and interpret an MVP CoreMark module | Binary spec assertions, V8 return value and full exported memory |
+| [mini-sql](SPEC/09-mini-sql.md) | Build column indexes, parse and run four SF 0.1 queries | SQLite over the same database and SQL text |
+| [mini-uv](SPEC/10-mini-uv.md) | Parse 10K packages, solve and emit 50 project lockfiles | Independent PubGrub implementation and boundary cases |
 
 HTTP throughput comes from wrk. A second client measures p99 with the same
 concurrency and pipeline depth, verifying every response. It reports latency

@@ -19,7 +19,8 @@ from harness import build, measure, report
 from harness.oracles import inflate, queries, http
 
 ARTIFACTS = ("env.json", "samples.jsonl", "summary.json", "report.md")
-DEFAULT = ("zlib", "jq", "http", "btree", "bfs", "raster2d", "cdcl-sat")
+DEFAULT = ("zlib", "jq", "http", "btree", "bfs", "raster2d", "cdcl-sat",
+           "mini-wasm", "mini-sql", "mini-uv")
 HOT = {"jq": ["parse_value", "parseValue", "json_tape", "jq.main.", "jq::", ".jq."],
        "http": ["header_len", "parse_request", "bench_http(", "http.main.", "::http::", ".http.", "Client::"],
        "zlib": ["inflate_block", "inflate_gzip", "Huff::", "Huff.", ".zlib.", "zlib::",

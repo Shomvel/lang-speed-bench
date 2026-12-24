@@ -1,0 +1,142 @@
+namespace bench.mini_sql
+
+struct Batch {
+    n: u64 = 0,
+    active: [u32; 1024] = [0u32; 1024],
+    rows: [u32; 8192] = [0u32; 8192],
+    stack: [i64; 16384] = [0i64; 16384],
+    results: [i64; 16384] = [0i64; 16384],
+}
+
+fn matches_filter(f: Filter, x: u64, db: Catalog, src: [u8]) -> bool {
+    match f.op {
+        .Lt => x < f.value,
+        .Le => x <= f.value,
+        .Gt => x > f.value,
+        .Ge => x >= f.value,
+        .Eq => x == f.value,
+        .Contains => {
+            let item = db.dict[x].data(src)
+            f.part.size == 0 || std.bytes.find(item, 0, item.len(), f.part.data(src)) < item.len()
+        },
+    }
+}
+
+fn sql_scan(db: Catalog, src: [u8], s: Scan, start: u64, mut b: Batch) {
+    b.n = std.num.min(WIDTH, s.after-start)
+    let row_base = s.table * WIDTH
+    for i in 0..b.n {
+        b.active[i] = i.to_u32()
+        b.rows[row_base+i] = if s.index == NONE { (start+i).to_u32() }
+            else { db.columns[s.index].index.rows[start+i] }
+    }
+    for k in 0..s.filters.len() {
+        let f = s.filters[k]
+        let col = db.columns[f.column]
+        let keep = 0u64
+        for i in 0..b.n {
+            let lane = b.active[i].to_u64()
+            let row = b.rows[row_base+lane].to_u64()
+            if matches_filter(f, col.cells[row].to_u64(), db, src) {
+                b.active[keep] = lane.to_u32()
+                keep += 1
+            }
+        }
+        b.n = keep
+    }
+}
+
+fn hash_next(h: u32, x: u32) -> u32 { h.wrapping_mul(65599) ^ x }
+
+fn bucket(hash: u32, mask: u64) -> u64 {
+    let h = hash.wrapping_mul(2654435761)
+    (h ^ (h >> 16)).to_u64() & mask
+}
+
+fn locate(db: Catalog, j: Join, a: u32, z: u32) -> u64 {
+    let hash = if j.keys == 1 { a } else { hash_next(a, z) }
+    let mask = j.slots.len()-1
+    let pos = bucket(hash, mask)
+    while j.slots[pos] != 0 {
+        let row = j.slots[pos].to_u64()-1
+        if db.columns[j.build[0]].cells[row] == a &&
+            (j.keys == 1 || db.columns[j.build[1]].cells[row] == z) { break }
+        pos = (pos+1) & mask
+    }
+    pos
+}
+
+fn sql_build(db: Catalog, src: [u8], s: Scan, mut j: Join, mut b: Batch) -> bool {
+    let capacity = 2u64
+    while capacity < 2u64*db.tables[s.table].count { capacity *= 2 }
+    j.slots = Vec.filled(capacity, 0u32)
+    let start = s.first
+    while start < s.after {
+        sql_scan(db, src, s, start, mut b)
+        for i in 0..b.n {
+            let row = b.rows[s.table*WIDTH+b.active[i].to_u64()].to_u64()
+            let a = db.columns[j.build[0]].cells[row]
+            let z = if j.keys == 1 { 0u32 } else { db.columns[j.build[1]].cells[row] }
+            let pos = locate(db, j, a, z)
+            if j.slots[pos] != 0 { return false }
+            j.slots[pos] = row.to_u32()+1
+        }
+        start += WIDTH
+    }
+    true
+}
+
+fn sql_probe(db: Catalog, j: Join, mut b: Batch) {
+    let keep = 0u64
+    let left = db.columns[j.probe[0]]
+    let right = db.columns[j.probe[1]]
+    for i in 0..b.n {
+        let lane = b.active[i].to_u64()
+        let a = left.cells[b.rows[left.table*WIDTH+lane].to_u64()]
+        let z = if j.keys == 1 { 0u32 } else { right.cells[b.rows[right.table*WIDTH+lane].to_u64()] }
+        let found = j.slots[locate(db, j, a, z)]
+        if found != 0 {
+            b.rows[j.table*WIDTH+lane] = found-1
+            b.active[keep] = lane.to_u32()
+            keep += 1
+        }
+    }
+    b.n = keep
+}
+
+fn sql_evaluate(db: Catalog, f: Field, index: u64, mut b: Batch) -> bool {
+    if f.agg == .Count { return true }
+    let top = 0u64
+    for k in 0..f.expr.len() {
+        let ins = f.expr[k]
+        if ins.op == .Column {
+            let c = db.columns[ins.value]
+            for i in 0..b.n {
+                let row = b.rows[c.table*WIDTH+b.active[i].to_u64()].to_u64()
+                b.stack[top*WIDTH+i] = c.cells[row].to_i64()
+            }
+            top += 1
+        } else if ins.op == .Literal {
+            for i in 0..b.n { b.stack[top*WIDTH+i] = ins.value.to_i64() }
+            top += 1
+        } else {
+            top -= 1
+            let right = top*WIDTH
+            let left = right-WIDTH
+            match ins.op {
+                .Add => { for i in 0..b.n { b.stack[left+i] = b.stack[left+i]+b.stack[right+i] } },
+                .Sub => { for i in 0..b.n { b.stack[left+i] = b.stack[left+i]-b.stack[right+i] } },
+                .Mul => { for i in 0..b.n { b.stack[left+i] = b.stack[left+i]*b.stack[right+i] } },
+                .Quot => {
+                    for i in 0..b.n {
+                        if b.stack[right+i] == 0 { return false }
+                        b.stack[left+i] = b.stack[left+i]/b.stack[right+i]
+                    }
+                },
+                _ => { return false },
+            }
+        }
+    }
+    for i in 0..b.n { b.results[index*WIDTH+i] = b.stack[i] }
+    true
+}
