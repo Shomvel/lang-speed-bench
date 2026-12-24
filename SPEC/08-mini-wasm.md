@@ -83,6 +83,11 @@ the locked fixture digests, compares every output byte in `spec` mode and
 requires an empty output and exit status 2 on the first trap in `run` mode.
 It is separate from the two checks per build in the measured suite.
 
+An [untimed CoreMark trace](../results/diagnostics/implementation/wasm-trace.md)
+also compares the sequence of decoded opcodes, program counters and
+stack heights across all five builds. These events are interpreter steps,
+not retired machine instructions.
+
 The transformed WebAssembly test data and CoreMark module are distributed
 under the [Apache License 2.0](../workloads/subsystems/mini-wasm/WebAssembly.LICENSE).
 CoreMark® is a registered trademark of the Embedded Microprocessor Benchmark

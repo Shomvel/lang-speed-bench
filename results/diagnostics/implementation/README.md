@@ -41,7 +41,9 @@ not involve a disk read. Peak RSS is in MiB.
 In the independent profiles, retired machine instructions for the same
 raster image fell by 33.4% in C++ and 12.1% in Rust. CoreMark under the
 Wasm interpreter took 22.1–47.5% fewer machine instructions in all five
-builds. These are host CPU counters, not counts of Wasm instructions.
+builds. These are host CPU counters. In a separate [interpreter trace](wasm-trace.md),
+all five updated builds executed the same sequence of 14,922,339 Wasm
+steps, including the same program counters and stack heights.
 
 The B+ tree results show why lower instruction counts need not translate to
 lower elapsed time. All five builds retired fewer instructions on both key
