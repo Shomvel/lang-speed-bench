@@ -2,6 +2,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <semaphore>
 #include <span>
 #include <string_view>
 #include <thread>
@@ -35,8 +36,7 @@ struct Batch {
     size_t work = 0;
 };
 
-// No data depends on an unseen vertex's mark beyond its occupied bit. A join
-// publishes the private queues before the next level can read them.
+// No data depends on an unseen vertex's mark beyond its occupied bit.
 bool claim(std::atomic<uint32_t>& cell, uint32_t depth, unsigned threads) {
     constexpr auto order = std::memory_order_relaxed;
     if (cell.load(order) != 0) return false;
@@ -48,9 +48,19 @@ bool claim(std::atomic<uint32_t>& cell, uint32_t depth, unsigned threads) {
     return cell.compare_exchange_strong(unseen, depth, order);
 }
 
-Batch bfs_step(const Graph& g, Marks& marks, std::span<const uint32_t> frontier,
-               std::span<const uint64_t> bits, uint32_t depth, bool bottom,
-               unsigned lane, unsigned threads) {
+struct Level {
+    const Graph& g;
+    Marks& marks;
+    std::span<const uint32_t> frontier;
+    std::span<const uint64_t> bits;
+    uint32_t depth;
+    bool bottom;
+    unsigned threads;
+
+    Batch bfs_step(unsigned lane) const;
+};
+
+Batch Level::bfs_step(unsigned lane) const {
     const size_t size = bottom ? g.size() : frontier.size();
     const size_t begin = size * lane / threads;
     const size_t end = size * (lane + 1) / threads;
@@ -84,7 +94,34 @@ Batch bfs_step(const Graph& g, Marks& marks, std::span<const uint32_t> frontier,
     return batch;
 }
 
-void bfs_walk(const Graph& g, uint32_t root, unsigned threads, std::vector<uint8_t>& out) {
+// Each worker borrows one level until the coordinator acquires done. It
+// cannot access a previous root's storage while waiting for the next job.
+struct Worker {
+    std::binary_semaphore start{0}, done{0};
+    std::thread thread;
+    const Level* level = nullptr;
+    Batch* result = nullptr;
+
+    void serve(unsigned lane) {
+        for (;;) {
+            start.acquire();
+            if (!level) return;
+            *result = level->bfs_step(lane);
+            done.release();
+        }
+    }
+
+    ~Worker() {
+        if (thread.joinable()) {
+            level = nullptr;
+            start.release();
+            thread.join();
+        }
+    }
+};
+
+void bfs_walk(const Graph& g, uint32_t root, std::span<Worker> workers, std::vector<uint8_t>& out) {
+    const unsigned threads = workers.size() + 1;
     Marks marks(g.size());
     marks[root].store(1, std::memory_order_relaxed);
     std::vector<uint32_t> frontier, histogram;
@@ -106,15 +143,14 @@ void bfs_walk(const Graph& g, uint32_t root, unsigned threads, std::vector<uint8
         }
 
         std::array<Batch, 4> batches;
-        auto run = [&](unsigned lane) {
-            batches[lane] = bfs_step(g, marks, frontier, bits, histogram.size() + 1,
-                                     bottom, lane, threads);
-        };
-        std::array<std::thread, 3> workers;
-        for (unsigned i = 1; i < threads; ++i)
-            workers[i - 1] = std::thread(run, i);
-        run(0);
-        for (unsigned i = 1; i < threads; ++i) workers[i - 1].join();
+        const Level level{g, marks, frontier, bits, uint32_t(histogram.size() + 1), bottom, threads};
+        for (size_t i = 0; i < workers.size(); ++i) {
+            workers[i].level = &level;
+            workers[i].result = &batches[i + 1];
+            workers[i].start.release();
+        }
+        batches[0] = level.bfs_step(0);
+        for (auto& worker : workers) worker.done.acquire();
 
         frontier.clear();
         scout = 0;
@@ -138,8 +174,9 @@ void bfs_walk(const Graph& g, uint32_t root, unsigned threads, std::vector<uint8
 
 bool bench_bfs(std::string_view mode, std::span<const uint8_t> input, std::vector<uint8_t>& out) {
     using namespace bfs;
-    const unsigned threads = mode == "1t" ? 1 : mode == "4t" ? 4 : 0;
-    if (!threads || input.size() < 16 || word(input, 0) != 0x31534642) return false;
+    const bool parallel = mode == "4t" || mode == "4tx8";
+    if (!parallel && mode != "1t" && mode != "1tx8" && mode != "decode") return false;
+    if (input.size() < 16 || word(input, 0) != 0x31534642) return false;
     const size_t n = word(input, 1), m = word(input, 2), k = word(input, 3);
     if (!n || n > (1 << 22) || m > (1 << 28) || !k || k > 64 ||
         input.size() != 4 * (5 + k + n + m)) return false;
@@ -160,7 +197,17 @@ bool bench_bfs(std::string_view mode, std::span<const uint8_t> input, std::vecto
         if (v >= n) return false;
         g.neighbors.push_back(v);
     }
-    for (size_t i = 0; i < k; ++i)
-        bfs_walk(g, word(input, 4 + i), threads, out);
+    if (mode == "decode") {
+        out.insert(out.end(), input.begin(), input.begin() + 16);
+        return true;
+    }
+    std::array<Worker, 3> pool;
+    auto workers = std::span(pool).first(parallel ? 3 : 0);
+    for (size_t i = 0; i < workers.size(); ++i)
+        workers[i].thread = std::thread(&Worker::serve, &workers[i], i + 1);
+    const unsigned repeats = mode == "1tx8" || mode == "4tx8" ? 8 : 1;
+    for (unsigned pass = 0; pass < repeats; ++pass)
+        for (size_t i = 0; i < k; ++i)
+            bfs_walk(g, word(input, 4 + i), workers, out);
     return true;
 }

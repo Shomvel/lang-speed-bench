@@ -148,9 +148,10 @@ struct Catalog {
                 c.kind = r.integer();
                 if (c.name.empty() || c.kind > 2 || r.data.size() < rows * 4) return false;
                 for (auto &prev : columns) if (same(prev.name, c.name)) return false;
-                c.cells.resize(rows);
-                for (auto &value : c.cells) {
-                    value = r.integer();
+                c.cells.reserve(rows);
+                for (Id row = 0; row < rows; ++row) {
+                    const Id value = r.integer();
+                    c.cells.push_back(value);
                     c.high = std::max(c.high, value);
                 }
                 if (c.kind == 1 && c.high >= nd) return false;

@@ -243,7 +243,7 @@ const Canvas = struct {
     }
 };
 
-pub fn run(a: Allocator, mode: []const u8, input: []const u8) ![]u8 {
+pub fn run(a: Allocator, mode: []const u8, input: []const u8) !std.ArrayList(u8) {
     if (!std.mem.eql(u8, mode, "fill") or !std.mem.startsWith(u8, input, "R2D1"))
         return error.InvalidHeader;
     var r = Reader{ .input = input };
@@ -266,5 +266,5 @@ pub fn run(a: Allocator, mode: []const u8, input: []const u8) ![]u8 {
         try canvas.rasterize(color, frame);
     }
     if (r.pos != input.len) return error.TrailingData;
-    return frame;
+    return std.ArrayList(u8).fromOwnedSlice(a, frame);
 }

@@ -118,6 +118,16 @@ def cases(root: Path) -> list[dict]:
     ]
 
 
+def diagnostic_cases(root: Path) -> list[dict]:
+    """Separate process costs from additional traversals, outside the standings."""
+    graph = "rmat20.csr"
+    return [
+        dict(name=f"bfs/rmat20-{mode}", mode=mode, file=graph,
+             sha256=INPUTS[graph], cores=cores, hot=["bfs_step", "bfs_walk"], timed=False)
+        for mode, cores in (("decode", 1), ("1tx8", 1), ("4tx8", 4))
+    ]
+
+
 def _reference(raw: bytes) -> bytes:
     magic, n, m, count = struct.unpack_from("<4sIII", raw)
     if magic != b"BFS1" or len(raw) != 16 + 4 * (count + n + 1 + m):
@@ -149,12 +159,15 @@ def _reference(raw: bytes) -> bytes:
 
 
 @lru_cache(maxsize=4)
-def _checked(path: Path, digest: str) -> bytes:
+def _checked(path: Path, digest: str) -> tuple[bytes, bytes]:
     raw = path.read_bytes()
     if hashlib.sha256(raw).hexdigest() != digest:
         raise ValueError(f"corrupt CSR: {path}")
-    return _reference(raw)
+    return raw[:16], _reference(raw)
 
 
 def oracle(root: Path, case: dict) -> bytes:
-    return _checked(root / case["file"], case["sha256"])
+    header, histograms = _checked(root / case["file"], case["sha256"])
+    if case["mode"] == "decode":
+        return header
+    return histograms * (8 if case["mode"] in ("1tx8", "4tx8") else 1)

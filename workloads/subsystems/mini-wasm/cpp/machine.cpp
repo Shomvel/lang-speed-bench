@@ -34,14 +34,14 @@ bool access_memory(Store &s, Machine &vm, uint64_t address, Instruction ins) {
     if ((offset + width) > (mem.size * 0x10000)) {
         return false;
     }
-    uint64_t p = (mem.offset + offset);
+    auto *bytes = s.bytes.data() + mem.offset + offset;
     if (writing) {
         for (uint64_t i = 0; i < width; ++i) {
-            s.bytes[(p + i)] = static_cast<uint8_t>((value >> (i * 8)));
+            bytes[i] = static_cast<uint8_t>(value >> (i * 8));
         }
     } else {
         for (uint64_t i = 0; i < width; ++i) {
-            value |= (static_cast<uint64_t>(s.bytes[(p + i)]) << (i * 8));
+            value |= static_cast<uint64_t>(bytes[i]) << (i * 8);
         }
         if (((ins.aux & 4) != 0 && (value & (1ULL << ((width * 8) - 1))) != 0)) {
             value |= (0xffffffffffffffffULL << (width * 8));
@@ -76,22 +76,20 @@ uint64_t wasm_execute(Store &s, Machine &vm, uint64_t entry) {
         return 4;
     }
     uint64_t fuel = 0x1dcd6500;
-    while (vm.frames.size() > 0) {
+    while (!vm.frames.empty()) {
         if ((fuel == 0 || vm.stack.size() > 0x40000)) {
             return 4;
         }
         fuel -= 1;
-        uint64_t depth = (vm.frames.size() - 1);
-        Frame frame = vm.frames[depth];
-        Instruction ins = s.code[frame.pc];
-        vm.frames[depth].pc += 1;
+        auto &frame = vm.frames.back();
+        const Instruction ins = s.code[frame.pc++];
         uint64_t opcode = ins.opcode;
         uint64_t arg = ins.arg;
         if (opcode == 0) {
             return 3;
         } else if ((opcode == 4 || opcode == 5)) {
             if ((opcode == 5 || take_top(vm.stack) == 0)) {
-                vm.frames[depth].pc = arg;
+                frame.pc = arg;
             }
         } else if ((opcode >= 12 && opcode <= 14)) {
             if ((opcode == 13 && take_top(vm.stack) == 0)) {
@@ -103,17 +101,18 @@ uint64_t wasm_execute(Store &s, Machine &vm, uint64_t entry) {
             }
             Label label_id = s.labels[arg];
             uint64_t keep = (label_id.result != 0 ? take_top(vm.stack) : 0);
-            vm.stack.resize(((frame.base + s.funcs[frame.fid].nlocals) + label_id.height));
+            const auto height = frame.base + s.funcs[frame.fid].nlocals + label_id.height;
+            vm.stack.erase(vm.stack.begin() + height, vm.stack.end());
             if (label_id.result != 0) {
                 vm.stack.push_back(keep);
             }
-            vm.frames[depth].pc = label_id.dest;
+            frame.pc = label_id.dest;
         } else if (opcode == 15) {
             uint64_t ty = s.signatures[s.funcs[frame.fid].signature].result;
             uint64_t result = (ty != 0 ? take_top(vm.stack) : 0);
-            vm.stack.resize(frame.base);
-            vm.frames.resize(depth);
-            if (depth == 0) {
+            vm.stack.erase(vm.stack.begin() + frame.base, vm.stack.end());
+            vm.frames.pop_back();
+            if (vm.frames.empty()) {
                 vm.result = Value{ty, result};
                 return 0;
             }
@@ -150,7 +149,7 @@ uint64_t wasm_execute(Store &s, Machine &vm, uint64_t entry) {
             uint64_t value = take_top(vm.stack);
             vm.stack[(frame.base + arg)] = value;
         } else if (opcode == 34) {
-            uint64_t value = vm.stack[(vm.stack.size() - 1)];
+            uint64_t value = vm.stack.back();
             vm.stack[(frame.base + arg)] = value;
         } else if (opcode == 35) {
             vm.stack.push_back(s.globals[arg].bits);
@@ -169,7 +168,7 @@ uint64_t wasm_execute(Store &s, Machine &vm, uint64_t entry) {
             uint64_t pages = grow_memory(s, address, delta);
             vm.stack.push_back(pages);
         } else if ((opcode >= 65 && opcode <= 68)) {
-            vm.stack.push_back(arg);
+            vm.stack.push_back(uint64_t(arg));
         } else {
             uint64_t rhs = (ins.aux == 2 ? take_top(vm.stack) : 0);
             uint64_t lhs = take_top(vm.stack);

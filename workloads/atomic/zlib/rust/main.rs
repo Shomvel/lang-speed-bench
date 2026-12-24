@@ -3,6 +3,7 @@ struct Bits<'a> {
     pos: usize,
     word: u64,
     have: usize,
+    ok: bool,
 }
 
 impl Bits<'_> {
@@ -15,14 +16,17 @@ impl Bits<'_> {
         self.word as usize & ((1 << n) - 1)
     }
 
-    fn take(&mut self, n: usize) -> Result<usize, ()> {
+    // Defer the error to the next complete field or symbol. Only a peek
+    // may be zero-padded; a failed consume never advances the bit cursor.
+    fn take(&mut self, n: usize) -> usize {
         let v = self.peek(n);
         if self.have < n {
-            return Err(());
+            self.ok = false;
+            return 0;
         }
         self.word >>= n;
         self.have -= n;
-        Ok(v)
+        v
     }
 }
 
@@ -97,17 +101,17 @@ impl Huff {
         Ok(())
     }
 
-    fn decode(&self, b: &mut Bits) -> Result<usize, ()> {
+    fn decode(&self, b: &mut Bits) -> usize {
         let mut v = self.0[b.peek(9)] as usize;
         if v & 16 != 0 {
-            b.take(9)?;
+            b.take(9);
             v = self.0[(v >> 8) + b.peek(v & 15)] as usize;
         }
         if v == 0 {
-            return Err(());
+            b.ok = false;
         }
-        b.take(v & 15)?;
-        Ok(v >> 8)
+        b.take(v & 15);
+        v >> 8
     }
 }
 
@@ -124,28 +128,35 @@ fn trees(b: &mut Bits, kind: usize, lit: &mut Huff, dist: &mut Huff) -> Result<(
         const ORDER: [usize; 19] = [
             16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
         ];
-        let nl = b.take(5)? + 257;
-        let nd = b.take(5)? + 1;
-        let nc = b.take(4)? + 4;
-        if nl > 286 || nd > 30 {
+        let nl = b.take(5) + 257;
+        let nd = b.take(5) + 1;
+        let nc = b.take(4) + 4;
+        if !b.ok || nl > 286 || nd > 30 {
             return Err(());
         }
         let mut cl = [0u8; 19];
         for i in 0..nc {
-            cl[ORDER[i]] = b.take(3)? as u8;
+            cl[ORDER[i]] = b.take(3) as u8;
+        }
+        if !b.ok {
+            return Err(());
         }
         let mut code = Huff::default();
         code.build(&cl, true)?;
         let mut i = 0;
         while i < nl + nd {
-            let (v, repeat) = match code.decode(b)? {
+            let symbol = code.decode(b);
+            if !b.ok {
+                return Err(());
+            }
+            let (v, repeat) = match symbol {
                 16 if i == 0 => return Err(()),
-                16 => (lens[i - 1], b.take(2)? + 3),
-                17 => (0, b.take(3)? + 3),
-                18 => (0, b.take(7)? + 11),
+                16 => (lens[i - 1], b.take(2) + 3),
+                17 => (0, b.take(3) + 3),
+                18 => (0, b.take(7) + 11),
                 v => (v as u8, 1),
             };
-            if i + repeat > nl + nd {
+            if !b.ok || i + repeat > nl + nd {
                 return Err(());
             }
             lens[i..i + repeat].fill(v);
@@ -165,8 +176,8 @@ fn inflate_block(
     lit: &Huff,
     dist: &Huff,
     out: &mut [u8],
-    pos: &mut usize,
-) -> Result<(), ()> {
+    mut pos: usize,
+) -> Result<usize, ()> {
     const LENGTHS: [usize; 29] = [
         3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
         131, 163, 195, 227, 258,
@@ -176,35 +187,39 @@ fn inflate_block(
         2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
     ];
     loop {
-        let s = lit.decode(b)?;
+        let s = lit.decode(b);
+        if !b.ok {
+            return Err(());
+        }
         if s < 256 {
-            if *pos == out.len() {
+            if pos == out.len() {
                 return Err(());
             }
-            out[*pos] = s as u8;
-            *pos += 1;
+            out[pos] = s as u8;
+            pos += 1;
             continue;
         }
         if s == 256 {
-            return Ok(());
+            return Ok(pos);
         }
         if s > 285 {
             return Err(());
         }
         let k = s - 257;
-        let n = LENGTHS[k] + b.take(if k < 8 || k == 28 { 0 } else { k / 4 - 1 })?;
-        let d = dist.decode(b)?;
+        let n = LENGTHS[k] + b.take(if k < 8 || k == 28 { 0 } else { k / 4 - 1 });
+        let d = dist.decode(b);
         if d > 29 {
             return Err(());
         }
-        let back = DISTANCES[d] + b.take(if d < 4 { 0 } else { d / 2 - 1 })?;
-        if back > *pos || n > out.len() - *pos {
+        let back = DISTANCES[d] + b.take(if d < 4 { 0 } else { d / 2 - 1 });
+        let stop = pos + n;
+        if !b.ok || back > pos || stop > out.len() {
             return Err(());
         }
-        for _ in 0..n {
-            out[*pos] = out[*pos - back];
-            *pos += 1;
+        for i in pos..stop {
+            out[i] = out[i - back];
         }
+        pos = stop;
     }
 }
 
@@ -239,27 +254,36 @@ pub fn inflate_gzip(input: &[u8]) -> Result<Vec<u8>, ()> {
         pos: 0,
         word: 0,
         have: 0,
+        ok: true,
     };
     let (mut lit, mut dist) = (Huff::default(), Huff::default());
     let mut pos = 0;
     loop {
-        let last = b.take(1)?;
-        match b.take(2)? {
+        let last = b.take(1);
+        let kind = b.take(2);
+        if !b.ok {
+            return Err(());
+        }
+        match kind {
             0 => {
-                b.take(b.have % 8)?;
-                let count = b.take(16)?;
-                if count ^ b.take(16)? != 65535 || count > n - pos {
+                b.take(b.have % 8);
+                let count = b.take(16);
+                if count ^ b.take(16) != 65535
+                    || !b.ok
+                    || b.have != 0
+                    || count > n - pos
+                    || count > b.src.len() - b.pos
+                {
                     return Err(());
                 }
-                for _ in 0..count {
-                    out[pos] = b.take(8)? as u8;
-                    pos += 1;
-                }
+                out[pos..pos + count].copy_from_slice(&b.src[b.pos..b.pos + count]);
+                b.pos += count;
+                pos += count;
             }
             3 => return Err(()),
             kind => {
                 trees(&mut b, kind, &mut lit, &mut dist)?;
-                inflate_block(&mut b, &lit, &dist, &mut out, &mut pos)?;
+                pos = inflate_block(&mut b, &lit, &dist, &mut out, pos)?;
             }
         }
         if last != 0 {

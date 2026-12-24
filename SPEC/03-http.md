@@ -3,14 +3,21 @@
 Start one process per worker with `http serve PORT`. Bind 127.0.0.1 with
 SO_REUSEADDR and SO_REUSEPORT and backlog 128; no other interfaces. One level
 triggered epoll loop per process. Each has 128 connection slots, each with
-8 KiB input and 4 KiB output storage and partial-write offsets. Read up to the
-remaining capacity, parse complete headers and generate up to 16 responses per
-batch. Process buffered work before waiting for more input. Preserve partial
-headers and unsent data; stop reading while the peer is backpressured.
+8 KiB of input storage and a fixed **inline 4 KiB output array**. Keep the
+slot for the worker lifetime; reset lengths, offsets and flags on reuse.
+Read up to the remaining capacity, parse complete headers and generate up
+to 16 responses per batch. Each response is under 256 bytes. Process buffered
+work before waiting for more input. Preserve partial headers. After a short
+write, advance the sent offset and keep sending until the batch drains or
+the socket would block. Only then switch to writable-only interest while
+there are unsent bytes; never read over backpressure.
 Enable TCP_NODELAY on peers where supported. No HTTP library.
 
-The measured protocol is a strict, bodyless HTTP/1.1 subset. Slice the request
-line and headers directly out of the receive buffer; route by exact path.
+The measured protocol is a strict, bodyless HTTP/1.1 subset. First locate the
+header terminator and check CRLF framing incrementally. Then scan the request
+line and fields in one forward pass, validating target, name and value bytes
+while finding delimiters. Use slices of the receive buffer for comparisons,
+trimming and field-specific checks. Route by exact path.
 Require a GET, a single visible ASCII target beginning with / and containing
 no fragment delimiter (#), HTTP/1.1,
 CRLF framing and exactly one nonempty Host. Header names are case-insensitive
@@ -30,7 +37,10 @@ case-insensitive; close wins. Discard subsequent requests after close.
 | malformed | 400 Bad Request | text/plain | Bad Request |
 
 Assemble the JSON body on each request by emitting object punctuation and
-serializing the key and value through a string quoting routine. Each response
+serializing the key and value through a string quoting routine. These two
+fixed strings contain printable ASCII only: escape double quotes and
+backslashes, without a general-purpose control-character encoder. Do not
+cache a serialized JSON body or a complete response. Each response
 is exactly `HTTP/1.1 STATUS\r\nContent-Type: TYPE\r\nContent-Length: N\r\nConnection: keep-alive\r\n\r\nBODY`
 with `close` substituted when applicable, decimal N. No variable headers.
 A valid control GET /__stop must send the health response with close and then

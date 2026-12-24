@@ -48,19 +48,20 @@ and the low 32 bits of s. The 16-byte key is the unsigned lexicographic pair
 share the first word. Both representations preserve rank order; store and
 compare **both** words for the latter, never substitute a rank or hash.
 
-Use a contiguous zero-initialized u64 arena. Page offsets are in words,
-offset zero is null. Each page is two header words (live count and right
-sibling), 32 keys, then 32 payloads. This is 528 or 784 bytes. Leaf
-payloads are values; branch payloads are child offsets with corresponding
-exact subtree minima in the keys. Reserve floor((n+E)/15)+18 pages:
-non-root pages have at least 16 entries and the sum of all page counts is
-bounded by the geometric series n/16+n/16²+… plus the root and rounding.
-Reuse retired pages via a LIFO chain through the sibling word.
+Use a B+ tree with **32 slots per page**. Leaves store values and a right
+sibling link; branches store children and their exact subtree minima.
+Reuse retired pages and the allocation across the two builds. Representation
+is a language choice: typed pages, compile-time key specialization, checked
+page slices and standard overlapping range moves are all permitted. There
+is no runtime key-width requirement. The implementations reserve
+floor((n+E)/15)+18 pages and initialize pages as needed. Non-root pages
+hold at least 16 entries; the geometric sum n/16+n/16²+… plus the root
+and rounding gives the bound (using n+E as the maximum population).
 
 Descend using binary search (rightmost minimum ≤ key, clamped to the first
 child; lower bound at a leaf). Split a full page 16:16 **before** descending
 into it, including for updates. Store both child minima. Insert and erase
-by shifting entries one slot at a time. Delete bottom-up with a stack of
+by shifting the affected suffix by one slot. Delete bottom-up with a stack of
 eight ancestor positions. At 15 entries, prefer the left sibling, or the
 right when leftmost. Borrow one if the sibling holds more than 16;
 otherwise merge right into left and recycle the right page. Repair minima

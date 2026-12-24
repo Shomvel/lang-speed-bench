@@ -44,7 +44,6 @@ pub(super) struct Project {
     pub edges: Span,
 }
 
-#[derive(Default)]
 pub(super) struct Index {
     pub packages: Vec<Package>,
     pub releases: Vec<Release>,
@@ -75,14 +74,14 @@ impl Reader<'_> {
         }
     }
 
-    fn token(&mut self) -> Result<Span, ()> {
+    fn token(&mut self, valid: impl Fn(u8) -> bool) -> Result<Span, ()> {
         self.need(b'"')?;
         let start = self.pos;
         while let Some(&b) = self.input.get(self.pos) {
             if b == b'"' {
                 break;
             }
-            if !(33..=126).contains(&b) || b == b'\\' {
+            if !valid(b) {
                 return Err(());
             }
             self.pos += 1;
@@ -96,15 +95,11 @@ impl Reader<'_> {
     }
 
     fn name(&mut self) -> Result<Span, ()> {
-        let s = self.token()?;
-        if !s
-            .get(self.input)
-            .iter()
-            .all(|&x| x.is_ascii_alphanumeric() || x == b'_' || x == b'-')
-        {
-            return Err(());
-        }
-        Ok(s)
+        self.token(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+    }
+
+    fn text(&mut self) -> Result<Span, ()> {
+        self.token(|c| (33..=126).contains(&c) && c != b'\\')
     }
 
     fn dependencies(&mut self, db: &mut Index, owner: Option<Span>) -> Result<Span, ()> {
@@ -123,7 +118,7 @@ impl Reader<'_> {
                 return Err(());
             }
             self.need(b',')?;
-            let req = self.token()?;
+            let req = self.text()?;
             self.need(b']')?;
             db.edges.push(Edge {
                 name,
@@ -159,7 +154,7 @@ impl Reader<'_> {
                 self.need(b',')?;
             }
             self.need(b'[')?;
-            let text = self.token()?;
+            let text = self.text()?;
             let version = Version::parse(text.get(self.input))?;
             if db.releases.len() > start && db.releases.last().ok_or(())?.version >= version {
                 return Err(());
@@ -189,7 +184,7 @@ impl Reader<'_> {
         self.need(b'[')?;
         let name = self.name()?;
         self.need(b',')?;
-        let version = self.token()?;
+        let version = self.text()?;
         Version::parse(version.get(self.input))?;
         self.need(b',')?;
         let edges = self.dependencies(db, None)?;
@@ -206,9 +201,15 @@ impl Reader<'_> {
 impl Index {
     pub fn parse(input: &[u8]) -> Result<Self, ()> {
         let mut r = Reader { input, pos: 0 };
-        let mut db = Self::default();
         r.need(b'[')?;
         r.need(b'[')?;
+        let budget = input.len().min(24 << 20);
+        let mut db = Self {
+            packages: Vec::with_capacity(budget / 512),
+            releases: Vec::with_capacity(budget / 96),
+            edges: Vec::with_capacity(budget / 24),
+            projects: Vec::new(),
+        };
         while !r.eat(b']') {
             if !db.packages.is_empty() {
                 r.need(b',')?;

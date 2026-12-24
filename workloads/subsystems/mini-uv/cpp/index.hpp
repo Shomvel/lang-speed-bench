@@ -70,28 +70,22 @@ class Reader {
         ++pos;
         return true;
     }
-    bool token(Span &s) {
+    bool token(Span &s, bool name = false) {
         if (!eat('"'))
             return false;
         s.start = pos;
         while (pos < input.size() && input[pos] != '"') {
             auto c = input[pos];
-            if (c < 33 || c > 126 || c == '\\')
+            if (name) {
+                if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
+                      (c >= 'A' && c <= 'Z') || c == '-' || c == '_'))
+                    return false;
+            } else if (c < 33 || c > 126 || c == '\\')
                 return false;
             ++pos;
         }
         s.end = pos;
         return s.start != s.end && eat('"');
-    }
-    bool name(Span &s) {
-        if (!token(s))
-            return false;
-        for (char c : s.get(input)) {
-            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                  c == '-' || c == '_'))
-                return false;
-        }
-        return true;
     }
     bool dependencies(Index &db, Span &span, string_view owner) {
         span.start = db.edges.size();
@@ -102,10 +96,12 @@ class Reader {
             if (more && !eat(','))
                 return false;
             Edge edge;
-            if (!eat('[') || !name(edge.name) || !eat(',') || !token(edge.req) || !eat(']'))
+            if (!eat('[') || !token(edge.name, true))
                 return false;
             auto target = edge.name.get(input);
             if (target == owner || (more && db.edges.back().name.get(input) >= target))
+                return false;
+            if (!eat(',') || !token(edge.req) || !eat(']'))
                 return false;
             db.edges.push_back(edge);
         }
@@ -114,7 +110,7 @@ class Reader {
     }
     bool package(Index &db) {
         Package p;
-        if (!eat('[') || !name(p.name) || !eat(',') || !eat('['))
+        if (!eat('[') || !token(p.name, true) || !eat(',') || !eat('['))
             return false;
         auto owner = p.name.get(input);
         if (!db.packages.empty() && db.packages.back().name.get(input) >= owner)
@@ -142,7 +138,7 @@ class Reader {
     bool project(Index &db) {
         Project p;
         Version v;
-        if (!eat('[') || !name(p.name) || !eat(',') || !token(p.version) ||
+        if (!eat('[') || !token(p.name, true) || !eat(',') || !token(p.version) ||
             !v.release(p.version.get(input)))
             return false;
         if (!eat(',') || !dependencies(db, p.edges, {}) || !eat(']'))
@@ -156,6 +152,10 @@ class Reader {
     bool parse(Index &db) {
         if (!eat('[') || !eat('['))
             return false;
+        const size_t budget = std::min<size_t>(input.size(), 24 << 20);
+        db.packages.reserve(budget / 512);
+        db.releases.reserve(budget / 96);
+        db.edges.reserve(budget / 24);
         while (!eat(']')) {
             if (!db.packages.empty() && !eat(','))
                 return false;

@@ -7,7 +7,10 @@ the RFC 1951 stored, fixed and dynamic blocks used by gzip, including block
 boundaries away from byte boundaries. No compression timing.
 
 - Consume least-significant bit first using a 64-bit bit buffer. A speculative
-  table peek may zero-pad at EOF; consuming unavailable bits is an error.
+  table peek may zero-pad at EOF; consuming unavailable bits is an error,
+  even when those zeroes would complete an end-of-block code. Validate each
+  literal or match before writing it. For stored blocks, byte-align and
+  validate LEN, NLEN and both ranges before copying the payload directly.
 - Generate canonical Huffman codes from lengths and reverse each code. Use
   512 primary slots and allocate a contiguous secondary table per longer
   prefix using the maximum suffix length for that prefix. A 32-bit leaf stores
@@ -25,3 +28,9 @@ boundaries away from byte boundaries. No compression timing.
   file and each batch outside timing against Python gzip and the locked raw
   data. Time process launch, reads, allocation, inflate, CRC and stdout to
   /dev/null. The harness never passes an option to skip output work.
+
+The [untimed fixtures](../harness/oracles/inflate.py) include a maximum
+length match at distance one, history crossing an unaligned block boundary,
+a transition to stored data, empty and singleton distance alphabets, and
+malformed inputs. Python's zlib checks each fixture as one complete gzip
+member with no trailing bytes. A rejected input must produce no output.

@@ -47,6 +47,10 @@ pub const Index = struct {
         var r = Reader{ .input = input };
         try r.need('[');
         try r.need('[');
+        const budget = @min(input.len, 24 << 20);
+        try db.packages.ensureTotalCapacityPrecise(budget / 512);
+        try db.releases.ensureTotalCapacityPrecise(budget / 96);
+        try db.edges.ensureTotalCapacityPrecise(budget / 24);
         while (!r.eat(']')) {
             if (db.packages.items.len != 0) try r.need(',');
             try r.package(&db);
@@ -98,25 +102,20 @@ const Reader = struct {
     fn need(r: *Reader, want: u8) !void {
         if (!r.eat(want)) return error.BadIndex;
     }
-    fn token(r: *Reader) !Span {
+    fn token(r: *Reader, comptime kind: enum { name, text }) !Span {
         try r.need('"');
         const start = r.pos;
         while (r.pos < r.input.len and r.input[r.pos] != '"') {
             const c = r.input[r.pos];
-            if (c < 33 or c > 126 or c == '\\') return error.BadToken;
+            if (kind == .name) {
+                if (!std.ascii.isAlphanumeric(c) and c != '_' and c != '-') return error.BadName;
+            } else if (c < 33 or c > 126 or c == '\\') return error.BadToken;
             r.pos += 1;
         }
         const end = r.pos;
         if (start == end) return error.BadToken;
         try r.need('"');
         return .{ .start = start, .end = end };
-    }
-    fn name(r: *Reader) !Span {
-        const s = try r.token();
-        for (s.get(r.input)) |c| {
-            if (!std.ascii.isAlphanumeric(c) and c != '_' and c != '-') return error.BadName;
-        }
-        return s;
     }
     fn dependencies(r: *Reader, db: *Index, owner: []const u8) !Span {
         const start = db.edges.items.len;
@@ -125,12 +124,12 @@ const Reader = struct {
             const more = db.edges.items.len != start;
             if (more) try r.need(',');
             try r.need('[');
-            const target = try r.name();
+            const target = try r.token(.name);
             const text = target.get(r.input);
             if (std.mem.eql(u8, owner, text)) return error.BadEdge;
             if (more and !std.mem.lessThan(u8, db.edges.getLast().name.get(r.input), text)) return error.BadEdge;
             try r.need(',');
-            const req = try r.token();
+            const req = try r.token(.text);
             try r.need(']');
             try db.edges.append(.{ .name = target, .req = req });
         }
@@ -138,7 +137,7 @@ const Reader = struct {
     }
     fn package(r: *Reader, db: *Index) !void {
         try r.need('[');
-        const key = try r.name();
+        const key = try r.token(.name);
         const owner = key.get(r.input);
         if (db.packages.items.len != 0 and !std.mem.lessThan(u8, db.packages.getLast().name.get(r.input), owner)) return error.BadName;
         try r.need(',');
@@ -149,7 +148,7 @@ const Reader = struct {
             if (n >= 62) return error.BadIndex;
             if (n != 0) try r.need(',');
             try r.need('[');
-            const text = try r.token();
+            const text = try r.token(.text);
             const v = try Version.parse(text.get(r.input));
             if (n != 0 and !db.releases.getLast().version.less(v)) return error.BadVersion;
             try r.need(',');
@@ -163,9 +162,9 @@ const Reader = struct {
     }
     fn project(r: *Reader, db: *Index) !void {
         try r.need('[');
-        const key = try r.name();
+        const key = try r.token(.name);
         try r.need(',');
-        const version = try r.token();
+        const version = try r.token(.text);
         _ = try Version.parse(version.get(r.input));
         try r.need(',');
         const edges = try r.dependencies(db, "");

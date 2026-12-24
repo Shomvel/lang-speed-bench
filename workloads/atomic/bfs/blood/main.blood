@@ -6,9 +6,7 @@ struct Batch {
 }
 
 fn word(input: [u8], i: u64) -> u32 {
-    let p = 4 * i
-    input[p].to_u32() | (input[p+1].to_u32() << 8) |
-        (input[p+2].to_u32() << 16) | (input[p+3].to_u32() << 24)
+    std.bytes.load_u32_le(input, 4 * i)
 }
 
 fn claim(cell: std.sync.Atomic<u32>, depth: u32, threads: u64) -> bool {
@@ -86,6 +84,8 @@ fn bfs_walk(offsets: [u32], neighbors: [u32], root: u32, threads: u64,
             remaining -= scout
         }
         let depth = histogram.len().to_u32() + 1
+        // run_workers(1) runs inline. For four lanes the caller executes
+        // lane zero and the same native pool serves the other three.
         let batches: Vec<Batch> = std.tasks.run_workers(threads, |lane: u64| -> Batch {
             bfs_step(offsets, neighbors, marks, frontier, bits, depth, bottom, lane, threads)
         })
@@ -108,7 +108,11 @@ fn bfs_walk(offsets: [u32], neighbors: [u32], root: u32, threads: u64,
 }
 
 pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool needs { std.tasks.Tasks } {
-    let threads = if mode == "1t" { 1u64 } else if mode == "4t" { 4u64 } else { return false }
+    let threads = if mode == "1t" || mode == "1tx8" || mode == "decode" {
+        1u64
+    } else if mode == "4t" || mode == "4tx8" {
+        4u64
+    } else { return false }
     if input.len() < 16 || word(input, 0) != 0x31534642 { return false }
     let n = word(input, 1).to_u64()
     let m = word(input, 2).to_u64()
@@ -131,9 +135,16 @@ pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool needs { std.task
         if v.to_u64() >= n { return false }
         neighbors.push(v)
     }
+    if mode == "decode" {
+        output.push_bytes(input[0..16])
+        return true
+    }
     if threads > 1 && std.tasks.Tasks.width() < threads { return false }
-    for i in 0..k {
-        bfs_walk(offsets, neighbors, word(input, 4 + i), threads, mut output)
+    let repeats = if mode == "1tx8" || mode == "4tx8" { 8u64 } else { 1u64 }
+    for _ in 0..repeats {
+        for i in 0..k {
+            bfs_walk(offsets, neighbors, word(input, 4 + i), threads, mut output)
+        }
     }
     true
 }

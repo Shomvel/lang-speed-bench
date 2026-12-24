@@ -34,8 +34,7 @@ fn Reader.uint(mut r: Reader, src: [u8]) -> u64 {
     let i = r.pos
     if i + 4 > src.len() { r.ok = false; return 0 }
     r.pos += 4
-    src[i].to_u64() | (src[i+1].to_u64() << 8) |
-        (src[i+2].to_u64() << 16) | (src[i+3].to_u64() << 24)
+    std.bytes.load_u32_le(src, i).to_u64()
 }
 
 fn Reader.text(mut r: Reader, src: [u8]) -> Span {

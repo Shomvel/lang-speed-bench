@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -27,6 +29,7 @@ struct Parser {
     uint32_t p = 0;
     std::vector<Token> tape;
     Bytes arena;
+    std::array<uint32_t, 512> stack{};
 
     uint8_t at() const { return p < src.size() ? src[p] : 0; }
     void ws() {
@@ -34,6 +37,9 @@ struct Parser {
             ++p;
     }
     void push(Kind kind, uint32_t off = 0, uint32_t len = 0) {
+        // Only a large individual value warrants a file-sized estimate.
+        if (tape.size() == 4096)
+            tape.reserve(std::clamp<size_t>((src.size() + 3) / 4, 8192, 1 << 20));
         tape.push_back({kind, off, len, uint32_t(tape.size() + 1)});
     }
     bool hex4(uint32_t &u) {
@@ -192,7 +198,7 @@ struct Parser {
     }
 
     bool parse_value() {
-        uint32_t stack[512], depth = 0;
+        uint32_t depth = 0;
         tape.clear();
         arena.clear();
         while (true) {
@@ -207,9 +213,9 @@ struct Parser {
             }
             if (at() == '{' || at() == '[') {
                 bool object = at() == '{';
-                if (depth == 512)
+                if (depth == stack.size())
                     return false;
-                stack[depth++] = tape.size();
+                stack[depth++] = uint32_t(tape.size());
                 push(object ? Object : Array);
                 ++p;
                 ws();

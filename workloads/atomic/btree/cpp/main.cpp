@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <array>
+#include <type_traits>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -13,101 +15,101 @@ uint64_t fold(uint64_t h, uint64_t v) {
     return (h ^ v) * 0x100000001b3ull;
 }
 
-struct Key {
+struct Key16 {
     uint64_t hi, lo;
-    bool operator==(const Key&) const = default;
-    bool operator<(const Key& other) const {
+    bool operator==(const Key16&) const = default;
+    bool operator<(const Key16& other) const {
         return hi < other.hi || (hi == other.hi && lo < other.lo);
     }
 };
 
+template<class Key>
 struct Tree {
-    // Pages contain [count, next, 32 keys, 32 payloads]. A payload is a
-    // value in a leaf and a child word-offset in an internal page.
-    const size_t width, stride;
-    std::vector<uint64_t> a;
+    struct Page {
+        size_t count, next;
+        std::array<Key, B> keys;
+        std::array<uint64_t, B> values; // child page IDs in branches
+    };
+
+    std::vector<Page> pages;
     size_t root, height, free_head, cursor;
 
-    Tree(size_t words, size_t limit)
-        : width(words), stride(2 + B * (width + 1)), a((limit / 15 + 18) * stride) {
-        reset();
+    explicit Tree(size_t limit) {
+        pages.reserve(limit / 15 + 18);
+        pages.emplace_back(); // null page ID
     }
 
-    Key make_key(uint64_t rank) const {
+    static Key make_key(uint64_t rank) {
         const auto suffix = rank * 0x9e3779b1ull;
-        if (width == 1) return {(rank << 32) | (suffix & 0xffffffff), 0};
-        return {rank >> 8, ((rank & 255) << 56) | (suffix & 0x00ffffffffffffffull)};
+        if constexpr (std::is_same_v<Key, uint64_t>)
+            return (rank << 32) | (suffix & 0xffffffff);
+        else
+            return {rank >> 8, ((rank & 255) << 56) | (suffix & 0x00ffffffffffffffull)};
     }
 
     void reset() {
-        cursor = stride;
+        cursor = 1;
         height = free_head = 0;
         root = allocate();
     }
 
     size_t allocate() {
         size_t p = free_head;
-        if (p) free_head = a[p+1];
+        if (p) free_head = pages[p].next;
         else {
-            p = cursor;
-            cursor += stride;
+            p = cursor++;
+            if (p == pages.size()) pages.emplace_back();
         }
-        a[p] = a[p+1] = 0;
+        pages[p].count = pages[p].next = 0;
         return p;
     }
 
     void recycle(size_t p) {
-        a[p+1] = free_head;
+        pages[p].next = free_head;
         free_head = p;
     }
 
-    Key key(size_t p, size_t i) const {
-        const size_t k = p + 2 + width * i;
-        return {a[k], width == 2 ? a[k+1] : 0};
-    }
-
-    void set_key(size_t p, size_t i, Key k) {
-        const size_t at = p + 2 + width * i;
-        a[at] = k.hi;
-        if (width == 2) a[at+1] = k.lo;
-    }
-
-    size_t slot(size_t p, size_t i) const { return p + stride - B + i; }
-    uint64_t value(size_t p, size_t i) const { return a[slot(p, i)]; }
-
-    void copy(size_t dst, size_t i, size_t src, size_t j) {
-        set_key(dst, i, key(src, j));
-        a[slot(dst, i)] = value(src, j);
-    }
-
     void insert_at(size_t p, size_t i, Key k, uint64_t v) {
-        for (size_t j = a[p]; j > i; --j) copy(p, j, p, j-1);
-        set_key(p, i, k);
-        a[slot(p, i)] = v;
-        ++a[p];
+        auto& page = pages[p];
+        auto shift = [i, n = page.count](auto& a) {
+            std::copy_backward(a.begin() + i, a.begin() + n, a.begin() + n + 1);
+        };
+        shift(page.keys);
+        shift(page.values);
+        page.keys[i] = k;
+        page.values[i] = v;
+        ++page.count;
     }
 
     void remove_at(size_t p, size_t i) {
-        --a[p];
-        for (size_t j = i; j < a[p]; ++j) copy(p, j, p, j+1);
+        auto& page = pages[p];
+        auto shift = [i, n = page.count](auto& a) {
+            std::copy(a.begin() + i + 1, a.begin() + n, a.begin() + i);
+        };
+        shift(page.keys);
+        shift(page.values);
+        --page.count;
     }
 
     size_t split(size_t p) {
         const size_t r = allocate();
-        for (size_t j = 0; j < B/2; ++j) copy(r, j, p, B/2 + j);
-        a[p] = a[r] = B/2;
-        a[r+1] = a[p+1];
-        a[p+1] = r;
+        auto& left = pages[p];
+        auto& right = pages[r];
+        std::copy_n(left.keys.begin() + B/2, B/2, right.keys.begin());
+        std::copy_n(left.values.begin() + B/2, B/2, right.values.begin());
+        left.count = right.count = B/2;
+        right.next = left.next;
+        left.next = r;
         return r;
     }
 
     // Internal slots hold exact child minima. Use the rightmost minimum
     // <= k to descend, and the first key >= k at a leaf.
     size_t btree_find(size_t p, Key k, bool branch) const {
-        size_t lo = 0, hi = a[p];
+        size_t lo = 0, hi = pages[p].count;
         while (lo < hi) {
             const size_t m = (lo + hi) / 2;
-            const Key q = key(p, m);
+            const Key q = pages[p].keys[m];
             if (branch ? !(k < q) : q < k) lo = m + 1;
             else hi = m;
         }
@@ -116,40 +118,40 @@ struct Tree {
 
     size_t leaf(Key k) const {
         size_t p = root;
-        for (size_t d = 0; d < height; ++d) p = value(p, btree_find(p, k, true));
+        for (size_t d = 0; d < height; ++d) p = pages[p].values[btree_find(p, k, true)];
         return p;
     }
 
     uint64_t get(Key k) const {
         const size_t p = leaf(k);
         const size_t i = btree_find(p, k, false);
-        return i < a[p] && key(p, i) == k ? value(p, i) : 0;
+        return i < pages[p].count && pages[p].keys[i] == k ? pages[p].values[i] : 0;
     }
 
     uint64_t btree_put(Key k, uint64_t v) {
-        if (a[root] == B) {
+        if (pages[root].count == B) {
             const size_t old = root;
             root = allocate();
-            insert_at(root, 0, key(old, 0), old);
+            insert_at(root, 0, pages[old].keys[0], old);
             ++height;
         }
         size_t p = root;
         for (size_t d = 0; d < height; ++d) {
             const size_t i = btree_find(p, k, true);
-            size_t child = value(p, i);
-            if (a[child] == B) {
+            size_t child = pages[p].values[i];
+            if (pages[child].count == B) {
                 const size_t r = split(child);
-                const Key pivot = key(r, 0);
+                const Key pivot = pages[r].keys[0];
                 insert_at(p, i + 1, pivot, r);
                 if (!(k < pivot)) child = r;
             }
-            if (i == 0 && k < key(p, 0)) set_key(p, 0, k);
+            if (i == 0 && k < pages[p].keys[0]) pages[p].keys[0] = k;
             p = child;
         }
         const size_t i = btree_find(p, k, false);
-        if (i < a[p] && key(p, i) == k) {
-            const uint64_t old = value(p, i);
-            a[slot(p, i)] = v;
+        if (i < pages[p].count && pages[p].keys[i] == k) {
+            const uint64_t old = pages[p].values[i];
+            pages[p].values[i] = v;
             return old;
         }
         insert_at(p, i, k, v);
@@ -158,25 +160,26 @@ struct Tree {
 
     void rebalance(size_t parent, size_t i) {
         const size_t j = i ? i - 1 : 0;
-        const size_t l = value(parent, j), r = value(parent, j + 1);
-        if (a[l] + a[r] > B - 1) {
+        const size_t l = pages[parent].values[j], r = pages[parent].values[j + 1];
+        if (pages[l].count + pages[r].count > B - 1) {
             if (i == 0) {
-                insert_at(l, a[l], key(r, 0), value(r, 0));
+                insert_at(l, pages[l].count, pages[r].keys[0], pages[r].values[0]);
                 remove_at(r, 0);
             } else {
-                const size_t last = --a[l];
-                insert_at(r, 0, key(l, last), value(l, last));
+                const size_t last = --pages[l].count;
+                insert_at(r, 0, pages[l].keys[last], pages[l].values[last]);
             }
-            set_key(parent, j + 1, key(r, 0));
+            pages[parent].keys[j + 1] = pages[r].keys[0];
         } else {
-            const size_t first = a[l];
-            for (size_t t = 0; t < a[r]; ++t) copy(l, first + t, r, t);
-            a[l] += a[r];
-            a[l+1] = a[r+1];
+            const size_t first = pages[l].count;
+            std::copy_n(pages[r].keys.begin(), pages[r].count, pages[l].keys.begin() + first);
+            std::copy_n(pages[r].values.begin(), pages[r].count, pages[l].values.begin() + first);
+            pages[l].count += pages[r].count;
+            pages[l].next = pages[r].next;
             recycle(r);
             remove_at(parent, j + 1);
         }
-        set_key(parent, j, key(l, 0));
+        pages[parent].keys[j] = pages[l].keys[0];
     }
 
     uint64_t erase(Key k) {
@@ -185,25 +188,25 @@ struct Tree {
         for (size_t d = 0; d < height; ++d) {
             path[d] = p;
             slots[d] = btree_find(p, k, true);
-            p = value(p, slots[d]);
+            p = pages[p].values[slots[d]];
         }
         const size_t i = btree_find(p, k, false);
-        if (i == a[p] || !(key(p, i) == k)) return 0;
-        const auto old = value(p, i);
+        if (i == pages[p].count || !(pages[p].keys[i] == k)) return 0;
+        const auto old = pages[p].values[i];
         remove_at(p, i);
         for (size_t d = height; d > 0; --d) {
             const size_t parent = path[d-1], pos = slots[d-1];
-            if (a[p] < B/2) rebalance(parent, pos);
+            if (pages[p].count < B/2) rebalance(parent, pos);
             else {
-                if (key(parent, pos) == key(p, 0)) break;
-                set_key(parent, pos, key(p, 0));
+                if (pages[parent].keys[pos] == pages[p].keys[0]) break;
+                pages[parent].keys[pos] = pages[p].keys[0];
                 if (pos) break;
             }
             p = parent;
         }
-        if (height && a[root] == 1) {
+        if (height && pages[root].count == 1) {
             const auto old_root = root;
-            root = value(root, 0);
+            root = pages[root].values[0];
             recycle(old_root);
             --height;
         }
@@ -214,22 +217,19 @@ struct Tree {
         size_t p = leaf(k), i = btree_find(p, k, false);
         uint64_t h = initial;
         while (p && limit) {
-            while (i < a[p] && limit) {
-                h = fold(h, value(p, i++));
+            while (i < pages[p].count && limit) {
+                h = fold(h, pages[p].values[i++]);
                 --limit;
             }
-            p = a[p + 1];
+            p = pages[p].next;
             i = 0;
         }
         return h;
     }
 };
 
-} // namespace btree
-
-bool bench_btree(std::string_view mode, std::span<const uint8_t> input, std::vector<uint8_t>& out) {
-    using namespace btree;
-    if (mode != "u64" && mode != "key16") return false;
+template<class Key>
+bool replay(std::span<const uint8_t> input, std::vector<uint8_t>& out) {
     auto word = [&](size_t i) {
         auto p = input.subspan(4 * i);
         return p[0] | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
@@ -239,7 +239,7 @@ bool bench_btree(std::string_view mode, std::span<const uint8_t> input, std::vec
     if (!n || n > 10000000 || e > 1000000 || input.size() != 4 * (6 + n + c + a + e + mixed))
         return false;
     const size_t limit = n + e;
-    Tree tree(mode == "u64" ? 1 : 2, limit);
+    Tree<Key> tree(limit);
     std::array<uint64_t, 7> sums;
     for (size_t order = 0; order < 2; ++order) {
         tree.reset();
@@ -273,4 +273,12 @@ bool bench_btree(std::string_view mode, std::span<const uint8_t> input, std::vec
     for (uint64_t h : sums)
         for (unsigned j = 0; j < 8; ++j) out.push_back(uint8_t(h >> (8*j)));
     return true;
+}
+
+} // namespace btree
+
+bool bench_btree(std::string_view mode, std::span<const uint8_t> input, std::vector<uint8_t>& out) {
+    if (mode == "u64") return btree::replay<uint64_t>(input, out);
+    if (mode == "key16") return btree::replay<btree::Key16>(input, out);
+    return false;
 }

@@ -3,7 +3,7 @@ const Index = @import("index.zig").Index;
 const Solver = @import("solver.zig").Solver;
 const lock = @import("lock.zig");
 
-pub fn run(a: std.mem.Allocator, mode: []const u8, input: []const u8) ![]u8 {
+pub fn run(a: std.mem.Allocator, mode: []const u8, input: []const u8) !std.ArrayList(u8) {
     if (!std.mem.eql(u8, mode, "resolve")) return error.BadMode;
     var db = try Index.parse(a, input);
     defer db.deinit();
@@ -15,5 +15,5 @@ pub fn run(a: std.mem.Allocator, mode: []const u8, input: []const u8) ![]u8 {
         const ok = try solver.solve(project);
         try lock.write(&db, input, project, &solver.trail, ok, &out);
     }
-    return out.toOwnedSlice();
+    return out;
 }

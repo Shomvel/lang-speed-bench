@@ -7,260 +7,270 @@ fn fold(h: u64, v: u64) u64 {
     return (h ^ v) *% 0x100000001b3;
 }
 
-const Key = struct {
-    hi: u64,
-    lo: u64,
+const Key16 = extern struct { hi: u64, lo: u64 };
 
-    fn less(x: Key, y: Key) bool {
-        return x.hi < y.hi or (x.hi == y.hi and x.lo < y.lo);
-    }
-    fn eql(x: Key, y: Key) bool {
-        return x.hi == y.hi and x.lo == y.lo;
-    }
-};
+fn Tree(comptime Key: type) type {
+    return struct {
+        const Self = @This();
+        const Page = extern struct {
+            count: usize,
+            next: usize,
+            keys: [B]Key,
+            values: [B]u64, // Child page IDs in branches.
+        };
 
-const Tree = struct {
-    width: usize,
-    stride: usize,
-    a: []u64,
-    root: usize = 0,
-    height: usize = 0,
-    free_head: usize = 0,
-    cursor: usize = 0,
+        pages: std.ArrayList(Page),
+        root: usize = 0,
+        height: usize = 0,
+        free_head: usize = 0,
+        cursor: usize = 1,
 
-    fn makeKey(t: *const Tree, rank: u64) Key {
-        const suffix = rank * 0x9e3779b1;
-        if (t.width == 1) return .{ .hi = (rank << 32) | (suffix & 0xffffffff), .lo = 0 };
-        return .{ .hi = rank >> 8, .lo = ((rank & 255) << 56) | (suffix & 0x00ffffffffffffff) };
-    }
-
-    fn reset(t: *Tree) void {
-        t.cursor = t.stride;
-        t.height = 0;
-        t.free_head = 0;
-        t.root = t.allocate();
-    }
-
-    fn allocate(t: *Tree) usize {
-        var p = t.free_head;
-        if (p != 0) {
-            t.free_head = t.a[p + 1];
-        } else {
-            p = t.cursor;
-            t.cursor += t.stride;
+        fn init(a: std.mem.Allocator, limit: usize) !Self {
+            var pages = try std.ArrayList(Page).initCapacity(a, limit / 15 + 18);
+            pages.appendAssumeCapacity(std.mem.zeroes(Page)); // Null page ID.
+            return .{ .pages = pages };
         }
-        t.a[p] = 0;
-        t.a[p + 1] = 0;
-        return p;
-    }
 
-    fn recycle(t: *Tree, p: usize) void {
-        t.a[p + 1] = t.free_head;
-        t.free_head = p;
-    }
-
-    fn key(t: *const Tree, p: usize, i: usize) Key {
-        const k = p + 2 + t.width * i;
-        return .{ .hi = t.a[k], .lo = if (t.width == 2) t.a[k + 1] else 0 };
-    }
-
-    fn setKey(t: *const Tree, p: usize, i: usize, k: Key) void {
-        const at = p + 2 + t.width * i;
-        t.a[at] = k.hi;
-        if (t.width == 2) t.a[at + 1] = k.lo;
-    }
-
-    fn value(t: *const Tree, p: usize, i: usize) u64 {
-        return t.a[p + t.stride - B + i];
-    }
-
-    fn copy(t: *const Tree, dst: usize, i: usize, src: usize, j: usize) void {
-        t.setKey(dst, i, t.key(src, j));
-        t.a[dst + t.stride - B + i] = t.value(src, j);
-    }
-
-    fn insertAt(t: *const Tree, p: usize, i: usize, k: Key, v: u64) void {
-        var j: usize = t.a[p];
-        while (j > i) : (j -= 1) t.copy(p, j, p, j - 1);
-        t.setKey(p, i, k);
-        t.a[p + t.stride - B + i] = v;
-        t.a[p] += 1;
-    }
-
-    fn removeAt(t: *const Tree, p: usize, i: usize) void {
-        t.a[p] -= 1;
-        for (i..t.a[p]) |j| t.copy(p, j, p, j + 1);
-    }
-
-    fn split(t: *Tree, p: usize) usize {
-        const r = t.allocate();
-        for (0..B / 2) |j| t.copy(r, j, p, B / 2 + j);
-        t.a[p] = B / 2;
-        t.a[r] = B / 2;
-        t.a[r + 1] = t.a[p + 1];
-        t.a[p + 1] = r;
-        return r;
-    }
-
-    fn btree_find(t: *const Tree, p: usize, k: Key, branch: bool) usize {
-        var lo: usize = 0;
-        var hi: usize = t.a[p];
-        while (lo < hi) {
-            const m = (lo + hi) / 2;
-            const q = t.key(p, m);
-            const advance = if (branch) !k.less(q) else q.less(k);
-            if (advance) lo = m + 1 else hi = m;
+        fn makeKey(rank: u64) Key {
+            const suffix = rank * 0x9e3779b1;
+            if (Key == u64) return (rank << 32) | (suffix & 0xffffffff);
+            return .{ .hi = rank >> 8, .lo = ((rank & 255) << 56) | (suffix & 0x00ffffffffffffff) };
         }
-        return if (branch and lo > 0) lo - 1 else lo;
-    }
 
-    fn leaf(t: *const Tree, k: Key) usize {
-        var p = t.root;
-        for (0..t.height) |_| p = t.value(p, t.btree_find(p, k, true));
-        return p;
-    }
+        fn less(x: Key, y: Key) bool {
+            if (Key == u64) return x < y;
+            return x.hi < y.hi or (x.hi == y.hi and x.lo < y.lo);
+        }
 
-    fn get(t: *const Tree, k: Key) u64 {
-        const p = t.leaf(k);
-        const i = t.btree_find(p, k, false);
-        return if (i < t.a[p] and t.key(p, i).eql(k)) t.value(p, i) else 0;
-    }
+        fn eql(x: Key, y: Key) bool {
+            if (Key == u64) return x == y;
+            return x.hi == y.hi and x.lo == y.lo;
+        }
 
-    fn btree_put(t: *Tree, k: Key, v: u64) u64 {
-        if (t.a[t.root] == B) {
-            const old = t.root;
+        fn reset(t: *Self) void {
+            t.cursor = 1;
+            t.height = 0;
+            t.free_head = 0;
             t.root = t.allocate();
-            t.insertAt(t.root, 0, t.key(old, 0), old);
-            t.height += 1;
         }
-        var p = t.root;
-        for (0..t.height) |_| {
-            const i = t.btree_find(p, k, true);
-            var child: usize = t.value(p, i);
-            if (t.a[child] == B) {
-                const r = t.split(child);
-                const pivot = t.key(r, 0);
-                t.insertAt(p, i + 1, pivot, r);
-                if (!k.less(pivot)) child = r;
+
+        fn allocate(t: *Self) usize {
+            var p = t.free_head;
+            if (p != 0) {
+                t.free_head = t.pages.items[p].next;
+            } else {
+                p = t.cursor;
+                t.cursor += 1;
+                // Keep the high-water mark across the two builds.
+                if (p == t.pages.items.len) t.pages.appendAssumeCapacity(std.mem.zeroes(Page));
             }
-            if (i == 0 and k.less(t.key(p, 0))) t.setKey(p, 0, k);
-            p = child;
+            t.pages.items[p].count = 0;
+            t.pages.items[p].next = 0;
+            return p;
         }
-        const i = t.btree_find(p, k, false);
-        if (i < t.a[p] and t.key(p, i).eql(k)) {
-            const old = t.value(p, i);
-            t.a[p + t.stride - B + i] = v;
+
+        fn recycle(t: *Self, p: usize) void {
+            t.pages.items[p].next = t.free_head;
+            t.free_head = p;
+        }
+
+        fn insertAt(page: *Page, i: usize, k: Key, v: u64) void {
+            const n = page.count;
+            std.mem.copyBackwards(Key, page.keys[i + 1 .. n + 1], page.keys[i..n]);
+            std.mem.copyBackwards(u64, page.values[i + 1 .. n + 1], page.values[i..n]);
+            page.keys[i] = k;
+            page.values[i] = v;
+            page.count += 1;
+        }
+
+        fn removeAt(page: *Page, i: usize) void {
+            const n = page.count;
+            std.mem.copyForwards(Key, page.keys[i .. n - 1], page.keys[i + 1 .. n]);
+            std.mem.copyForwards(u64, page.values[i .. n - 1], page.values[i + 1 .. n]);
+            page.count -= 1;
+        }
+
+        fn split(t: *Self, p: usize) usize {
+            const r = t.allocate();
+            const left = &t.pages.items[p];
+            const right = &t.pages.items[r];
+            @memcpy(right.keys[0 .. B / 2], left.keys[B / 2 ..]);
+            @memcpy(right.values[0 .. B / 2], left.values[B / 2 ..]);
+            left.count = B / 2;
+            right.count = B / 2;
+            right.next = left.next;
+            left.next = r;
+            return r;
+        }
+
+        fn btree_find(page: *const Page, k: Key, comptime branch: bool) usize {
+            var lo: usize = 0;
+            var hi = page.count;
+            while (lo < hi) {
+                const m = (lo + hi) / 2;
+                const q = page.keys[m];
+                const advance = if (branch) !less(k, q) else less(q, k);
+                if (advance) lo = m + 1 else hi = m;
+            }
+            return if (branch and lo > 0) lo - 1 else lo;
+        }
+
+        fn leaf(t: *const Self, k: Key) usize {
+            var p = t.root;
+            for (0..t.height) |_| {
+                const page = &t.pages.items[p];
+                p = page.values[btree_find(page, k, true)];
+            }
+            return p;
+        }
+
+        fn get(t: *const Self, k: Key) u64 {
+            const page = &t.pages.items[t.leaf(k)];
+            const i = btree_find(page, k, false);
+            return if (i < page.count and eql(page.keys[i], k)) page.values[i] else 0;
+        }
+
+        fn btree_put(t: *Self, k: Key, v: u64) u64 {
+            if (t.pages.items[t.root].count == B) {
+                const old = t.root;
+                t.root = t.allocate();
+                insertAt(&t.pages.items[t.root], 0, t.pages.items[old].keys[0], old);
+                t.height += 1;
+            }
+            var p = t.root;
+            for (0..t.height) |_| {
+                // The pool was reserved up front, so a split never moves this page.
+                const parent = &t.pages.items[p];
+                const i = btree_find(parent, k, true);
+                var child = parent.values[i];
+                if (t.pages.items[child].count == B) {
+                    const r = t.split(child);
+                    const pivot = t.pages.items[r].keys[0];
+                    insertAt(parent, i + 1, pivot, r);
+                    if (!less(k, pivot)) child = r;
+                }
+                if (i == 0 and less(k, parent.keys[0])) parent.keys[0] = k;
+                p = child;
+            }
+            const page = &t.pages.items[p];
+            const i = btree_find(page, k, false);
+            if (i < page.count and eql(page.keys[i], k)) {
+                const old = page.values[i];
+                page.values[i] = v;
+                return old;
+            }
+            insertAt(page, i, k, v);
+            return 0;
+        }
+
+        fn rebalance(t: *Self, parent: *Page, i: usize) void {
+            const j = i -| 1;
+            const left = &t.pages.items[parent.values[j]];
+            const r = parent.values[j + 1];
+            const right = &t.pages.items[r];
+            if (left.count + right.count >= B) {
+                if (i == 0) {
+                    insertAt(left, left.count, right.keys[0], right.values[0]);
+                    removeAt(right, 0);
+                } else {
+                    left.count -= 1;
+                    insertAt(right, 0, left.keys[left.count], left.values[left.count]);
+                }
+                parent.keys[j + 1] = right.keys[0];
+            } else {
+                const first = left.count;
+                const end = first + right.count;
+                @memcpy(left.keys[first..end], right.keys[0..right.count]);
+                @memcpy(left.values[first..end], right.values[0..right.count]);
+                left.count = end;
+                left.next = right.next;
+                t.recycle(r);
+                removeAt(parent, j + 1);
+            }
+            parent.keys[j] = left.keys[0];
+        }
+
+        fn erase(t: *Self, k: Key) u64 {
+            var path: [8]usize = undefined;
+            var slots: [8]usize = undefined;
+            var p = t.root;
+            for (0..t.height) |d| {
+                const page = &t.pages.items[p];
+                path[d] = p;
+                slots[d] = btree_find(page, k, true);
+                p = page.values[slots[d]];
+            }
+            var page = &t.pages.items[p];
+            const i = btree_find(page, k, false);
+            if (i == page.count or !eql(page.keys[i], k)) return 0;
+            const old = page.values[i];
+            removeAt(page, i);
+            var depth = t.height;
+            while (depth != 0) {
+                depth -= 1;
+                const parent = &t.pages.items[path[depth]];
+                const pos = slots[depth];
+                if (page.count < B / 2) {
+                    t.rebalance(parent, pos);
+                } else {
+                    if (eql(parent.keys[pos], page.keys[0])) break;
+                    parent.keys[pos] = page.keys[0];
+                    if (pos != 0) break;
+                }
+                page = parent;
+            }
+            if (t.height != 0 and t.pages.items[t.root].count == 1) {
+                const old_root = t.root;
+                t.root = t.pages.items[old_root].values[0];
+                t.recycle(old_root);
+                t.height -= 1;
+            }
             return old;
         }
-        t.insertAt(p, i, k, v);
-        return 0;
-    }
 
-    fn rebalance(t: *Tree, parent: usize, i: usize) void {
-        const j = i -| 1;
-        const l: usize = t.value(parent, j);
-        const r: usize = t.value(parent, j + 1);
-        if (t.a[l] + t.a[r] >= B) {
-            if (i == 0) {
-                t.insertAt(l, t.a[l], t.key(r, 0), t.value(r, 0));
-                t.removeAt(r, 0);
-            } else {
-                t.a[l] -= 1;
-                const last = t.a[l];
-                t.insertAt(r, 0, t.key(l, last), t.value(l, last));
+        fn scan(t: *const Self, k: Key, limit: usize) u64 {
+            var p = t.leaf(k);
+            var i = btree_find(&t.pages.items[p], k, false);
+            var left = limit;
+            var h = initial;
+            while (p != 0 and left != 0) {
+                const page = &t.pages.items[p];
+                while (i < page.count and left != 0) {
+                    h = fold(h, page.values[i]);
+                    i += 1;
+                    left -= 1;
+                }
+                p = page.next;
+                i = 0;
             }
-            t.setKey(parent, j + 1, t.key(r, 0));
-        } else {
-            const first = t.a[l];
-            for (0..t.a[r]) |s| t.copy(l, first + s, r, s);
-            t.a[l] += t.a[r];
-            t.a[l + 1] = t.a[r + 1];
-            t.recycle(r);
-            t.removeAt(parent, j + 1);
+            return h;
         }
-        t.setKey(parent, j, t.key(l, 0));
-    }
-
-    fn erase(t: *Tree, k: Key) u64 {
-        var path: [8]usize = undefined;
-        var slots: [8]usize = undefined;
-        var p = t.root;
-        for (0..t.height) |d| {
-            path[d] = p;
-            slots[d] = t.btree_find(p, k, true);
-            p = t.value(p, slots[d]);
-        }
-        const i = t.btree_find(p, k, false);
-        if (i == t.a[p] or !t.key(p, i).eql(k)) return 0;
-        const old = t.value(p, i);
-        t.removeAt(p, i);
-        var depth = t.height;
-        while (depth != 0) {
-            depth -= 1;
-            const parent = path[depth];
-            const pos = slots[depth];
-            if (t.a[p] < B / 2) {
-                t.rebalance(parent, pos);
-            } else {
-                if (t.key(parent, pos).eql(t.key(p, 0))) break;
-                t.setKey(parent, pos, t.key(p, 0));
-                if (pos != 0) break;
-            }
-            p = parent;
-        }
-        if (t.height != 0 and t.a[t.root] == 1) {
-            const old_root = t.root;
-            t.root = t.value(old_root, 0);
-            t.recycle(old_root);
-            t.height -= 1;
-        }
-        return old;
-    }
-
-    fn scan(t: *const Tree, k: Key, limit: usize) u64 {
-        var p = t.leaf(k);
-        var i = t.btree_find(p, k, false);
-        var left = limit;
-        var h = initial;
-        while (p != 0 and left != 0) {
-            while (i < t.a[p] and left != 0) {
-                h = fold(h, t.value(p, i));
-                i += 1;
-                left -= 1;
-            }
-            p = t.a[p + 1];
-            i = 0;
-        }
-        return h;
-    }
-};
+    };
+}
 
 fn word(input: []const u8, i: usize) usize {
     return std.mem.readInt(u32, input[4 * i ..][0..4], .little);
 }
 
-pub fn run(a: std.mem.Allocator, mode: []const u8, input: []const u8) ![]u8 {
-    const width: usize = if (std.mem.eql(u8, mode, "u64")) 1 else if (std.mem.eql(u8, mode, "key16")) 2 else return invalid;
+fn replay(comptime Key: type, a: std.mem.Allocator, input: []const u8) !std.ArrayList(u8) {
     if (input.len < 24 or !std.mem.eql(u8, input[0..4], "BT32")) return invalid;
     const n = word(input, 1);
     const counts = [_]usize{ word(input, 2), word(input, 3), word(input, 4), word(input, 5) };
     if (n == 0 or n > 10_000_000 or counts[2] > 1_000_000 or
         input.len != 4 * (6 + n + counts[0] + counts[1] + counts[2] + counts[3])) return invalid;
     const limit = n + counts[2];
-    const stride = 2 + B * (width + 1);
-    const pages = try a.alloc(u64, (limit / 15 + 18) * stride);
-    defer a.free(pages);
-    @memset(pages, 0);
-    var tree = Tree{ .width = width, .stride = stride, .a = pages };
+    const T = Tree(Key);
+    var tree = try T.init(a, limit);
+    defer tree.pages.deinit();
     const out = try a.alloc(u8, 56);
     errdefer a.free(out);
     for (0..2) |order| {
         tree.reset();
         for (0..n) |i| {
             const rank = if (order == 0) i else word(input, 6 + i);
-            if (rank >= n or tree.btree_put(tree.makeKey(rank), rank + 1) != 0) return invalid;
+            if (rank >= n or tree.btree_put(T.makeKey(rank), rank + 1) != 0) return invalid;
         }
-        std.mem.writeInt(u64, out[order * 8 ..][0..8], tree.scan(tree.makeKey(0), limit), .little);
+        std.mem.writeInt(u64, out[order * 8 ..][0..8], tree.scan(T.makeKey(0), limit), .little);
     }
     var index = n;
     for (counts, 2..) |count, phase| {
@@ -269,7 +279,7 @@ pub fn run(a: std.mem.Allocator, mode: []const u8, input: []const u8) ![]u8 {
             const op = word(input, 6 + index);
             const rank = op & 0x0fffffff;
             if (rank >= limit) return invalid;
-            const k = tree.makeKey(rank);
+            const k = T.makeKey(rank);
             const prev = switch (op >> 28) {
                 0 => tree.get(k),
                 1 => tree.btree_put(k, ((index + 1) << 32) | (rank + 1)),
@@ -282,6 +292,12 @@ pub fn run(a: std.mem.Allocator, mode: []const u8, input: []const u8) ![]u8 {
         }
         std.mem.writeInt(u64, out[phase * 8 ..][0..8], h, .little);
     }
-    std.mem.writeInt(u64, out[48..56], tree.scan(tree.makeKey(0), limit), .little);
-    return out;
+    std.mem.writeInt(u64, out[48..56], tree.scan(T.makeKey(0), limit), .little);
+    return std.ArrayList(u8).fromOwnedSlice(a, out);
+}
+
+pub fn run(a: std.mem.Allocator, mode: []const u8, input: []const u8) !std.ArrayList(u8) {
+    if (std.mem.eql(u8, mode, "u64")) return replay(u64, a, input);
+    if (std.mem.eql(u8, mode, "key16")) return replay(Key16, a, input);
+    return invalid;
 }

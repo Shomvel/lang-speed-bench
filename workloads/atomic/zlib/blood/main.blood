@@ -105,11 +105,11 @@ fn trees(mut b: Bits, src: [u8], kind: u64, mut lit: Vec<u32>, mut dist: Vec<u32
         nl = b.take(src, 5) + 257
         nd = b.take(src, 5) + 1
         let nc = b.take(src, 4) + 4
-        if nl > 286 || nd > 30 { return false }
+        if !b.ok || nl > 286 || nd > 30 { return false }
         let cl = [0u8; 19]
         for i in 0..nc { cl[order[i]] = b.take(src, 3).to_u8() }
         let code: Vec<u32> = Vec.with_capacity(512)
-        if !huff_build(mut code, cl, true) { return false }
+        if !b.ok || !huff_build(mut code, cl, true) { return false }
         let i = 0u64
         while i < nl + nd {
             let v = symbol(mut b, src, code)
@@ -118,39 +118,39 @@ fn trees(mut b: Bits, src: [u8], kind: u64, mut lit: Vec<u32>, mut dist: Vec<u32
             if v == 16 { rep = b.take(src, 2) + 3; v = lens[i-1].to_u64() }
             else if v == 17 { rep = b.take(src, 3) + 3; v = 0 }
             else if v == 18 { rep = b.take(src, 7) + 11; v = 0 }
-            if i + rep > nl + nd { return false }
+            if !b.ok || i + rep > nl + nd { return false }
             for _ in 0..rep { lens[i] = v.to_u8(); i += 1 }
         }
     }
-    b.ok && lens[256] != 0 && huff_build(mut lit, lens[0..nl], false) &&
+    lens[256] != 0 && huff_build(mut lit, lens[0..nl], false) &&
         huff_build(mut dist, lens[nl..nl+nd], false)
 }
 
-fn inflate_block(mut b: Bits, src: [u8], lit: [u32], dist: [u32], mut output: [u8], mut pos: u64) -> bool {
+fn inflate_block(mut b: Bits, src: [u8], lit: [u32], dist: [u32], mut output: [u8], mut cursor: u64) -> bool {
     let lengths: [u64; 29] = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258]
     let distances: [u64; 30] = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577]
-    while b.ok {
+    let pos = cursor
+    loop {
         let s = symbol(mut b, src, lit)
+        if !b.ok { return false }
         if s < 256 {
             if pos == output.len() { return false }
             output[pos] = s.to_u8()
             pos += 1
             continue
         }
-        if s == 256 { return b.ok }
+        if s == 256 { cursor = pos; return true }
         if s > 285 { return false }
         let k = s - 257
         let n = lengths[k] + b.take(src, if k < 8 || k == 28 { 0u64 } else { k / 4 - 1 })
         let d = symbol(mut b, src, dist)
         if d > 29 { return false }
         let back = distances[d] + b.take(src, if d < 4 { 0u64 } else { d / 2 - 1 })
-        if back > pos || n > output.len() - pos { return false }
-        for _ in 0..n {
-            output[pos] = output[pos - back]
-            pos += 1
-        }
+        let stop = pos + n
+        if !b.ok || back > pos || stop > output.len() { return false }
+        for i in pos..stop { output[i] = output[i - back] }
+        pos = stop
     }
-    false
 }
 
 fn crc32(data: [u8]) -> u32 {
@@ -187,17 +187,20 @@ fn inflate_gzip(input: [u8], mut output: Vec<u8>) -> bool {
     loop {
         let last = b.take(src, 1)
         let kind = b.take(src, 2)
+        if !b.ok { return false }
         if kind == 0 {
             let align = b.have % 8
             let _ = b.take(src, align)
             let count = b.take(src, 16)
-            if (count ^ b.take(src, 16)) != 65535 || count > n - pos { return false }
-            for _ in 0..count { output[pos] = b.take(src, 8).to_u8(); pos += 1 }
+            if (count ^ b.take(src, 16)) != 65535 || !b.ok || b.have != 0 ||
+                count > n - pos || count > src.len() - b.pos { return false }
+            let _ = std.slice.copy_from(mut output.view_of_mut()[pos..pos+count], src[b.pos..b.pos+count])
+            b.pos += count
+            pos += count
         } else {
             if kind == 3 || !trees(mut b, src, kind, mut lit, mut dist) { return false }
             if !inflate_block(mut b, src, lit, dist, mut output.view_of_mut(), mut pos) { return false }
         }
-        if !b.ok { return false }
         if last != 0 { break }
     }
     b.pos == src.len() && b.have < 8 && pos == n && crc32(output) == le32(input, end)

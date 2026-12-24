@@ -26,6 +26,7 @@ struct Parser<'a> {
     p: usize,
     tape: Vec<Token>,
     arena: Vec<u8>,
+    stack: [u32; 512],
 }
 
 impl Parser<'_> {
@@ -38,6 +39,10 @@ impl Parser<'_> {
         }
     }
     fn push(&mut self, kind: Kind, off: usize, len: usize) {
+        if self.tape.len() == 4096 {
+            let slots = self.src.len().div_ceil(4).clamp(8192, 1 << 20);
+            self.tape.reserve_exact(slots - self.tape.len());
+        }
         self.tape.push(Token {
             kind,
             off: off as u32,
@@ -200,12 +205,11 @@ impl Parser<'_> {
         Ok(())
     }
     fn parse_value(&mut self) -> Result<(), ()> {
-        let mut stack = [0usize; 512];
         let mut depth = 0;
         self.tape.clear();
         self.arena.clear();
         loop {
-            if depth > 0 && self.tape[stack[depth - 1]].kind == Object {
+            if depth > 0 && self.tape[self.stack[depth - 1] as usize].kind == Object {
                 self.string_token(true)?;
                 self.ws();
                 if self.at() != b':' {
@@ -216,10 +220,10 @@ impl Parser<'_> {
             }
             if matches!(self.at(), b'{' | b'[') {
                 let object = self.at() == b'{';
-                if depth == stack.len() {
+                if depth == self.stack.len() {
                     return Err(());
                 }
-                stack[depth] = self.tape.len();
+                self.stack[depth] = self.tape.len() as u32;
                 depth += 1;
                 self.push(if object { Object } else { Array }, 0, 0);
                 self.p += 1;
@@ -243,7 +247,7 @@ impl Parser<'_> {
                     break;
                 }
                 depth -= 1;
-                let open = stack[depth];
+                let open = self.stack[depth] as usize;
                 let object = self.tape[open].kind == Object;
                 if self.at() != if object { b'}' } else { b']' } {
                     return Err(());
@@ -388,6 +392,7 @@ pub fn run(mode: &str, input: &[u8]) -> Result<Vec<u8>, ()> {
         p: 0,
         tape: Vec::with_capacity(4096),
         arena: Vec::with_capacity(4096),
+        stack: [0; 512],
     };
     let mut out = Vec::with_capacity(input.len());
     p.ws();

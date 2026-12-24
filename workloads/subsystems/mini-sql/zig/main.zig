@@ -23,7 +23,7 @@ fn sql_execute(a: cat.A, db: *const cat.Catalog, q: *const Query, p: *Plan, out:
     try groups.render(a, db, p, q, out);
 }
 
-pub fn run(a: std.mem.Allocator, mode: []const u8, input: []const u8) ![]u8 {
+pub fn run(a: std.mem.Allocator, mode: []const u8, input: []const u8) !std.ArrayList(u8) {
     if (!std.mem.eql(u8, mode, "query")) return cat.bad;
     var reader = cat.Reader{ .data = input };
     var db = cat.Catalog{};
@@ -32,7 +32,7 @@ pub fn run(a: std.mem.Allocator, mode: []const u8, input: []const u8) ![]u8 {
     const n = try reader.int();
     if (n == 0 or n > 64) return cat.bad;
     var out = cat.List(u8){};
-    defer out.deinit(a);
+    errdefer out.deinit(a);
     for (0..n) |_| {
         var q = Query{};
         defer q.deinit(a);
@@ -43,5 +43,5 @@ pub fn run(a: std.mem.Allocator, mode: []const u8, input: []const u8) ![]u8 {
         try sql_execute(a, &db, &q, &p, &out);
     }
     if (reader.data.len != 0) return cat.bad;
-    return out.toOwnedSlice(a);
+    return out.toManaged(a);
 }

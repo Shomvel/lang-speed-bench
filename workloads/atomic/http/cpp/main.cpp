@@ -2,8 +2,6 @@
 #include <cerrno>
 #include <charconv>
 #include <cstring>
-#include <memory>
-#include <span>
 #include <string_view>
 #include <vector>
 
@@ -63,43 +61,37 @@ size_t header_len(View input, size_t scan) {
     return 0;
 }
 
+// header_len has already validated CRLF pairs and the final blank line.
+// Scan each field up to its delimiter, validating its bytes as we go.
 Request parse_request(View header) {
-    auto end = header.find("\r\n");
-    if (end == View::npos)
+    if (!header.starts_with("GET /"))
         return {};
-    auto line = header.substr(0, end);
-    if (line.size() < 14 || !line.starts_with("GET /") || !line.ends_with(" HTTP/1.1"))
+    size_t pos = 5;
+    while (pos < header.size() && header[pos] != ' ') {
+        unsigned char c = header[pos++];
+        if (c < 33 || c > 126 || c == '#')
+            return {};
+    }
+    auto path = header.substr(4, pos - 4);
+    if (header.size() - pos < 13 || !header.substr(pos).starts_with(" HTTP/1.1\r\n"))
         return {};
-    auto path = line.substr(4, line.size() - 13);
-    for (unsigned char c : path)
-        if (c <= 32 || c >= 127 || c == '#')
+    pos += 11;
+    bool host = false, length = false, close = false;
+    while (pos < header.size() - 2) {
+        size_t start = pos;
+        while (pos < header.size() && token(header[pos]))
+            ++pos;
+        if (pos == start || pos == header.size() || header[pos] != ':')
             return {};
-    auto route = path == "/plaintext" ? Plain
-                 : path == "/json"    ? Json
-                 : path == "/health"  ? Health
-                 : path == "/__stop"  ? Stop
-                                      : Missing;
-    bool close = route == Stop, host = false, length = false;
-    header.remove_prefix(end + 2);
-    while (true) {
-        end = header.find("\r\n");
-        if (end == View::npos)
-            return {};
-        if (!end)
-            break;
-        line = header.substr(0, end);
-        header.remove_prefix(end + 2);
-        auto colon = line.find(':');
-        if (!colon || colon == View::npos)
-            return {};
-        auto name = line.substr(0, colon);
-        for (auto c : name)
-            if (!token(c))
-                return {};
-        auto value = trim(line.substr(colon + 1));
-        for (unsigned char c : value)
+        auto name = header.substr(start, pos - start);
+        start = ++pos;
+        while (pos < header.size() && header[pos] != '\r') {
+            unsigned char c = header[pos++];
             if ((c < 32 && c != 9) || c == 127)
                 return {};
+        }
+        auto value = trim(header.substr(start, pos - start));
+        pos += 2;
         if (equal_ci(name, "host")) {
             if (host || value.empty())
                 return {};
@@ -111,7 +103,7 @@ Request parse_request(View header) {
                 return {};
             length = true;
         } else if (equal_ci(name, "connection")) {
-            while (!value.empty()) {
+            while (!close && !value.empty()) {
                 auto comma = value.find(',');
                 if (equal_ci(trim(value.substr(0, comma)), "close"))
                     close = true;
@@ -121,27 +113,36 @@ Request parse_request(View header) {
             }
         }
     }
-    if (!host)
+    if (!host || pos != header.size() - 2)
         return {};
-    return {route, close};
+    auto route = path == "/plaintext" ? Plain
+                 : path == "/json"    ? Json
+                 : path == "/health"  ? Health
+                 : path == "/__stop"  ? Stop
+                                      : Missing;
+    return {route, close || route == Stop};
 }
 
 struct Client {
     int fd = -1;
     std::array<char, 8192> input{};
-    std::vector<char> output;
-    size_t used = 0, sent = 0, scan = 0;
+    std::array<char, 4096> output{};
+    size_t used = 0, queued = 0, sent = 0, scan = 0;
     bool close = false, stop = false, writing = false;
-    Client() { output.reserve(4096); }
-    void append(View s) { output.insert(output.end(), s.begin(), s.end()); }
+    // 16 responses of less than 256 bytes fit in the slot without growing.
+    void append(View s) {
+        std::memcpy(output.data() + queued, s.data(), s.size());
+        queued += s.size();
+    }
+    void byte(char c) { output[queued++] = c; }
     void quote(View s) {
-        output.push_back('"');
+        byte('"');
         for (char c : s) {
             if (c == '"' || c == '\\')
-                output.push_back('\\');
-            output.push_back(c);
+                byte('\\');
+            byte(c);
         }
-        output.push_back('"');
+        byte('"');
     }
     void response(Request r) {
         close = r.close;
@@ -166,11 +167,11 @@ struct Client {
                                     : "2");
         append(close ? "\r\nConnection: close\r\n\r\n" : "\r\nConnection: keep-alive\r\n\r\n");
         if (r.route == Json) {
-            output.push_back('{');
+            byte('{');
             quote("message");
-            output.push_back(':');
+            byte(':');
             quote("Hello, World!");
-            output.push_back('}');
+            byte('}');
         } else
             append(body);
     }
@@ -207,14 +208,14 @@ struct Client {
             used += n;
         }
         while (true) {
-            if (output.empty())
+            if (queued == 0)
                 batch();
-            if (output.empty()) {
+            if (queued == 0) {
                 writing = false;
                 return true;
             }
-            while (sent < output.size()) {
-                auto n = ::send(fd, output.data() + sent, output.size() - sent, MSG_NOSIGNAL);
+            while (sent < queued) {
+                auto n = ::send(fd, output.data() + sent, queued - sent, MSG_NOSIGNAL);
                 if (n < 0 && errno == EINTR)
                     continue;
                 if (n < 0 && errno == EAGAIN) {
@@ -225,8 +226,7 @@ struct Client {
                     return false;
                 sent += n;
             }
-            sent = 0;
-            output.clear();
+            sent = queued = 0;
             if (close)
                 return false;
         }
@@ -307,9 +307,8 @@ bool bench_http(std::string_view port) {
                 if (client.stop)
                     return true;
                 client.fd = -1;
-                client.used = client.sent = client.scan = 0;
+                client.used = client.queued = client.sent = client.scan = 0;
                 client.close = client.writing = false;
-                client.output.clear();
             } else if (writing != client.writing &&
                        !reg(EPOLL_CTL_MOD, client.fd, index, client.writing)) {
                 return false;

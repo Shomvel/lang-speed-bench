@@ -16,19 +16,19 @@ struct Bits {
     Bytes src;
     size_t pos = 0;
     uint64_t word = 0;
-    unsigned have = 0;
+    size_t have = 0;
     bool ok = true;
 
-    unsigned peek(unsigned n) {
+    size_t peek(size_t n) {
         while (have < n && pos < src.size()) {
             word |= uint64_t(src[pos++]) << have;
             have += 8;
         }
         // Only peek may see virtual zeroes after the last byte.
-        return word & ((1u << n) - 1);
+        return word & ((size_t(1) << n) - 1);
     }
-    unsigned take(unsigned n) {
-        unsigned v = peek(n);
+    size_t take(size_t n) {
+        size_t v = peek(n);
         if (n > have) { ok = false; return 0; }
         word >>= n;
         have -= n;
@@ -109,46 +109,49 @@ bool trees(Bits &b, unsigned kind, Huff &lit, Huff &dist) {
         nl = b.take(5) + 257;
         nd = b.take(5) + 1;
         unsigned nc = b.take(4) + 4;
-        if (nl > 286 || nd > 30) return false;
+        if (!b.ok || nl > 286 || nd > 30) return false;
         std::array<uint8_t, 19> cl{};
         for (unsigned i = 0; i < nc; ++i) cl[order[i]] = b.take(3);
         Huff code;
-        if (!code.build(cl, true)) return false;
+        if (!b.ok || !code.build(cl, true)) return false;
         for (unsigned i = 0; i < nl + nd;) {
             unsigned v = code.decode(b), repeat = 1;
             if (!b.ok || (v == 16 && !i)) return false;
             if (v == 16) { repeat = b.take(2) + 3; v = lens[i - 1]; }
             else if (v == 17) { repeat = b.take(3) + 3; v = 0; }
             else if (v == 18) { repeat = b.take(7) + 11; v = 0; }
-            if (i + repeat > nl + nd) return false;
+            if (!b.ok || i + repeat > nl + nd) return false;
             while (repeat--) lens[i++] = v;
         }
     }
-    return b.ok && lens[256] && lit.build({lens.data(), nl}) && dist.build({lens.data() + nl, nd});
+    return lens[256] && lit.build({lens.data(), nl}) && dist.build({lens.data() + nl, nd});
 }
 
-bool inflate_block(Bits &b, const Huff &lit, const Huff &dist, std::span<uint8_t> out, size_t &pos) {
+bool inflate_block(Bits &b, const Huff &lit, const Huff &dist, std::span<uint8_t> out, size_t &cursor) {
     static constexpr unsigned lengths[] = {3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258};
     static constexpr unsigned distances[] = {1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577};
-    while (b.ok) {
+    size_t pos = cursor;
+    for (;;) {
         unsigned s = lit.decode(b);
+        if (!b.ok) return false;
         if (s < 256) {
             if (pos == out.size()) return false;
             out[pos++] = s;
             continue;
         }
-        if (s == 256) return b.ok;
+        if (s == 256) { cursor = pos; return true; }
         if (s > 285) return false;
         unsigned k = s - 257;
         unsigned n = lengths[k] + b.take(k < 8 || k == 28 ? 0 : k / 4 - 1);
         unsigned d = dist.decode(b);
         if (d > 29) return false;
         unsigned back = distances[d] + b.take(d < 4 ? 0 : d / 2 - 1);
-        if (back > pos || n > out.size() - pos) return false;
+        size_t stop = pos + n;
+        if (!b.ok || back > pos || stop > out.size()) return false;
         // Forward copy is intentional: the source can overlap the destination.
-        for (unsigned i = 0; i < n; ++i, ++pos) out[pos] = out[pos - back];
+        for (size_t i = pos; i < stop; ++i) out[i] = out[i - back];
+        pos = stop;
     }
-    return false;
 }
 
 uint32_t crc32(Bytes bytes) {
@@ -176,15 +179,18 @@ bool inflate_gzip(std::span<const uint8_t> input, std::vector<uint8_t> &out) {
     do {
         last = b.take(1);
         unsigned kind = b.take(2);
+        if (!b.ok) return false;
         if (kind == 0) {
             b.take(b.have % 8);
             unsigned count = b.take(16);
-            if ((count ^ b.take(16)) != 65535 || count > n - pos) return false;
-            while (count--) out[pos++] = b.take(8);
+            if ((count ^ b.take(16)) != 65535 || !b.ok || b.have != 0 ||
+                count > n - pos || count > b.src.size() - b.pos) return false;
+            std::copy_n(b.src.begin() + b.pos, count, out.begin() + pos);
+            b.pos += count;
+            pos += count;
         } else if (kind == 3 || !trees(b, kind, lit, dist) || !inflate_block(b, lit, dist, out, pos)) {
             return false;
         }
-        if (!b.ok) return false;
     } while (!last);
     return b.pos == b.src.size() && b.have < 8 && pos == n &&
            crc32(out) == le32(input, input.size() - 8);

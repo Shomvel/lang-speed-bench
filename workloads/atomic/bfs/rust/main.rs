@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::sync::Arc;
 use std::thread;
 
 struct Graph {
@@ -17,11 +19,10 @@ impl Graph {
     }
 }
 
-struct Level<'a> {
-    graph: &'a Graph,
-    marks: &'a [AtomicU32],
-    frontier: &'a [u32],
-    bits: &'a [u64],
+struct Level {
+    marks: Vec<AtomicU32>,
+    frontier: Vec<u32>,
+    bits: Vec<u64>,
     depth: u32,
     bottom: bool,
     threads: usize,
@@ -32,7 +33,7 @@ struct Batch {
     work: usize,
 }
 
-impl Level<'_> {
+impl Level {
     fn claim(&self, v: usize) -> bool {
         let cell = &self.marks[v];
         if cell.load(Relaxed) != 0 {
@@ -46,8 +47,7 @@ impl Level<'_> {
             .is_ok()
     }
 
-    fn bfs_step(&self, lane: usize) -> Batch {
-        let g = self.graph;
+    fn bfs_step(&self, g: &Graph, lane: usize) -> Batch {
         let size = if self.bottom {
             g.len()
         } else {
@@ -83,68 +83,89 @@ impl Level<'_> {
         }
         Batch { found, work }
     }
+}
 
-    fn batches(&self) -> Vec<Batch> {
-        if self.threads == 1 {
-            return vec![self.bfs_step(0)];
-        }
-        // Only immutable slices and the atomic visitation table are shared.
-        thread::scope(|scope| {
-            let handles = [1, 2, 3].map(|i| scope.spawn(move || self.bfs_step(i)));
-            let mut batches = Vec::with_capacity(4);
-            batches.push(self.bfs_step(0));
-            for handle in handles {
-                batches.push(handle.join().unwrap());
-            }
-            batches
-        })
+struct Worker {
+    job: SyncSender<Arc<Level>>,
+    done: Receiver<Batch>,
+}
+
+impl Worker {
+    fn start<'s>(scope: &'s thread::Scope<'s, '_>, g: &'s Graph, lane: usize) -> Result<Self, ()> {
+        let (job, jobs) = sync_channel::<Arc<Level>>(1);
+        let (results, done) = sync_channel(1);
+        thread::Builder::new()
+            .spawn_scoped(scope, move || {
+                while let Ok(level) = jobs.recv() {
+                    let batch = level.bfs_step(g, lane);
+                    // Return exclusive access to the buffers before publishing completion.
+                    drop(level);
+                    if results.send(batch).is_err() {
+                        break;
+                    }
+                }
+            })
+            .map_err(|_| ())?;
+        Ok(Self { job, done })
     }
 }
 
-fn bfs_walk(g: &Graph, root: u32, threads: usize, out: &mut Vec<u8>) {
+fn bfs_walk(g: &Graph, root: u32, workers: &[Worker], out: &mut Vec<u8>) -> Result<(), ()> {
     let marks: Vec<_> = (0..g.len()).map(|_| AtomicU32::new(0)).collect();
     marks[root as usize].store(1, Relaxed);
     let mut frontier = Vec::with_capacity(g.len());
     frontier.push(root);
-    let mut bits = vec![0u64; g.len().div_ceil(64)];
+    // One allocation per root for the shared owner; no copies of the graph,
+    // queue or bitmap are made when dispatching a new level.
+    let mut level = Arc::new(Level {
+        marks,
+        frontier,
+        bits: vec![0u64; g.len().div_ceil(64)],
+        depth: 1,
+        bottom: false,
+        threads: workers.len() + 1,
+    });
+    let mut batches = Vec::with_capacity(level.threads);
     let mut histogram = Vec::new();
     let mut remaining = g.neighbors.len();
     let mut scout = g.adjacent(root as usize).len();
     let mut visited = 0;
-    let mut bottom = false;
-    while !frontier.is_empty() {
-        let previous = frontier.len();
+    while !level.frontier.is_empty() {
+        let current = Arc::get_mut(&mut level).ok_or(())?;
+        let previous = current.frontier.len();
         histogram.push(previous as u32);
         visited += previous;
         if scout > remaining / 15 {
-            bottom = true;
+            current.bottom = true;
         }
-        if bottom {
-            bits.fill(0);
-            for &v in &frontier {
-                bits[v as usize / 64] |= 1u64 << (v % 64);
+        if current.bottom {
+            current.bits.fill(0);
+            for &v in &current.frontier {
+                current.bits[v as usize / 64] |= 1u64 << (v % 64);
             }
         } else {
             remaining -= scout;
         }
-        let level = Level {
-            graph: g,
-            marks: &marks,
-            frontier: &frontier,
-            bits: &bits,
-            depth: histogram.len() as u32 + 1,
-            bottom,
-            threads,
-        };
-        let batches = level.batches();
-        frontier.clear();
+        current.depth += 1;
+        for worker in workers {
+            worker.job.send(Arc::clone(&level)).map_err(|_| ())?;
+        }
+        batches.push(level.bfs_step(g, 0));
+        for worker in workers {
+            batches.push(worker.done.recv().map_err(|_| ())?);
+        }
+        let current = Arc::get_mut(&mut level).ok_or(())?;
+        current.frontier.clear();
         scout = 0;
-        for batch in batches {
-            frontier.extend_from_slice(&batch.found);
+        for batch in batches.drain(..) {
+            current.frontier.extend_from_slice(&batch.found);
             scout += batch.work;
         }
-        if bottom && frontier.len() < previous && frontier.len() <= g.len() / 18 {
-            bottom = false;
+        if current.bottom
+            && current.frontier.len() < previous
+            && current.frontier.len() <= g.len() / 18
+        {
+            current.bottom = false;
             scout = 1;
         }
     }
@@ -154,12 +175,16 @@ fn bfs_walk(g: &Graph, root: u32, threads: usize, out: &mut Vec<u8>) {
     for count in histogram {
         out.extend_from_slice(&count.to_le_bytes());
     }
+    Ok(())
 }
 
 pub fn run(mode: &str, input: &[u8]) -> Result<Vec<u8>, ()> {
-    let threads = match mode {
-        "1t" => 1,
-        "4t" => 4,
+    let (threads, repeats) = match mode {
+        "decode" => (1, 0),
+        "1t" => (1, 1),
+        "4t" => (4, 1),
+        "1tx8" => (1, 8),
+        "4tx8" => (4, 8),
         _ => return Err(()),
     };
     if input.len() < 16 || &input[..4] != b"BFS1" {
@@ -199,9 +224,21 @@ pub fn run(mode: &str, input: &[u8]) -> Result<Vec<u8>, ()> {
         neighbors.push(v);
     }
     let g = Graph { offsets, neighbors };
-    let mut out = Vec::new();
-    for i in 0..k {
-        bfs_walk(&g, word(4 + i), threads, &mut out);
+    if repeats == 0 {
+        return Ok(input[..16].to_vec());
     }
-    Ok(out)
+    thread::scope(|scope| {
+        let mut workers = Vec::with_capacity(threads - 1);
+        for lane in 1..threads {
+            workers.push(Worker::start(scope, &g, lane)?);
+        }
+        let mut out = Vec::new();
+        for _ in 0..repeats {
+            for i in 0..k {
+                bfs_walk(&g, word(4 + i), &workers, &mut out)?;
+            }
+        }
+        // Dropping the job senders closes the workers; scope joins them.
+        Ok(out)
+    })
 }

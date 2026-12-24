@@ -44,33 +44,34 @@ fn header_len(input: []const u8, scan: usize) ?usize {
     return 0;
 }
 
+// header_len already checked CRLF framing, including the final blank line.
 fn parse_request(header: []const u8) Request {
-    var lines = std.mem.splitSequence(u8, header, "\r\n");
-    const line = lines.next() orelse return .{};
-    if (line.len < 14 or !std.mem.startsWith(u8, line, "GET /") or
-        !std.mem.endsWith(u8, line, " HTTP/1.1")) return .{};
-    const path = line[4 .. line.len - 9];
-    for (path) |c| {
-        if (c <= 32 or c >= 127 or c == '#') return .{};
+    if (!std.mem.startsWith(u8, header, "GET /")) return .{};
+    var pos: usize = 5;
+    while (pos < header.len and header[pos] != ' ') : (pos += 1) {
+        const c = header[pos];
+        if (c < 33 or c > 126 or c == '#') return .{};
     }
-    var request = Request{
-        .route = if (eq(path, "/plaintext")) .plain else if (eq(path, "/json")) .json else if (eq(path, "/health")) .health else if (eq(path, "/__stop")) .stop else .missing,
-    };
-    request.close = request.route == .stop;
+    const path = header[4..pos];
+    if (header.len - pos < 13 or !std.mem.startsWith(u8, header[pos..], " HTTP/1.1\r\n"))
+        return .{};
+    pos += 11;
     var host = false;
     var length = false;
-    while (lines.next()) |field| {
-        if (field.len == 0) break;
-        const colon = std.mem.indexOfScalar(u8, field, ':') orelse return .{};
-        if (colon == 0) return .{};
-        const name = field[0..colon];
-        for (name) |c| {
-            if (!token(c)) return .{};
-        }
-        const value = trim(field[colon + 1 ..]);
-        for (value) |c| {
+    var close = false;
+    while (pos < header.len - 2) {
+        const start = pos;
+        while (pos < header.len and token(header[pos])) pos += 1;
+        if (pos == start or pos == header.len or header[pos] != ':') return .{};
+        const name = header[start..pos];
+        pos += 1;
+        const first = pos;
+        while (pos < header.len and header[pos] != '\r') : (pos += 1) {
+            const c = header[pos];
             if ((c < 32 and c != 9) or c == 127) return .{};
         }
+        const value = trim(header[first..pos]);
+        pos += 2;
         if (equal_ci(name, "host")) {
             if (host or value.len == 0) return .{};
             host = true;
@@ -82,20 +83,28 @@ fn parse_request(header: []const u8) Request {
                 if (c != '0') return .{};
             }
             length = true;
-        } else if (equal_ci(name, "connection")) {
+        } else if (equal_ci(name, "connection") and !close) {
             var options = std.mem.splitScalar(u8, value, ',');
             while (options.next()) |option| {
-                if (equal_ci(trim(option), "close")) request.close = true;
+                if (equal_ci(trim(option), "close")) {
+                    close = true;
+                    break;
+                }
             }
         }
     }
-    return if (host) request else .{};
+    if (!host or pos != header.len - 2) return .{};
+    var request = Request{
+        .route = if (eq(path, "/plaintext")) .plain else if (eq(path, "/json")) .json else if (eq(path, "/health")) .health else if (eq(path, "/__stop")) .stop else .missing,
+    };
+    request.close = close or request.route == .stop;
+    return request;
 }
 
 const Client = struct {
     fd: posix.socket_t = -1,
-    input: [8192]u8 = undefined,
-    output: [4096]u8 = undefined,
+    input: [8192]u8 = @splat(0),
+    output: [4096]u8 = @splat(0),
     used: usize = 0,
     scan: usize = 0,
     queued: usize = 0,
@@ -273,7 +282,12 @@ pub fn serve(port: []const u8) !void {
                 posix.close(client.fd);
                 client.fd = -1;
                 if (client.stop) return;
-                client.* = .{};
+                client.used = 0;
+                client.scan = 0;
+                client.queued = 0;
+                client.sent = 0;
+                client.close = false;
+                client.writing = false;
             } else if (writing != client.writing) {
                 try register(poll, EPOLL.CTL_MOD, client.fd, index, client.writing);
             }

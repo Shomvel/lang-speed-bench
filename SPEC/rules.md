@@ -8,7 +8,7 @@ overflow checks; the safety tags are not formal guarantees.
 
 | ID | User code | Release build |
 |---|---|---|
-| cpp | unchecked, baseline | clang++ -O3 -march=x86-64-v3 -flto=thin -fno-exceptions -fno-rtti -ffp-contract=off |
+| cpp | unchecked, baseline | clang++ -O3 -march=x86-64-v3 -flto=thin -fno-exceptions -fno-rtti -ffp-contract=off -fno-math-errno |
 | rust | safe | forbid(unsafe_code), opt-level=3, target-cpu=x86-64-v3, lto=thin, codegen-units=1, panic=abort |
 | zig-safe | safe | zig build -Doptimize=ReleaseSafe -Dcpu=x86_64_v3 |
 | zig-fast | unchecked | zig build -Doptimize=ReleaseFast -Dcpu=x86_64_v3 |
@@ -19,8 +19,13 @@ overflow checks. Both Zig builds use exactly the same source. Use the pinned
 environment, including the Rust and Clang LLVM major version. No native CPU
 overrides, PGO, host-specific flags or output caches.
 
-1. Each workload specification freezes algorithms, layouts, capacities and
-   observable behavior. Explain unavoidable differences in the change.
+1. Freeze the algorithm family, asymptotic work, operation sequence, inputs
+   and observable behavior. Preserve algorithmic parameters (fanout, batch
+   size, worker count and safety limits). Express that work idiomatically:
+   typed storage, generics, safe slices, static dispatch, error propagation,
+   buffer ownership and input-derived reservations may differ. Keep safety
+   checks in safe builds. No input-specific shortcuts, precomputed answers,
+   JITs or changes to measured work. Report material implementation choices.
 2. No FFI, intrinsic SIMD, assembly or library implementation of a measured
    operation. Reference libraries belong only to untimed validation.
 3. Thin OS networking and readiness wrappers are allowed for HTTP. User code
