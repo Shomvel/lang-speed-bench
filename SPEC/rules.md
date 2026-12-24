@@ -8,7 +8,7 @@ overflow checks; the safety tags are not formal guarantees.
 
 | ID | User code | Release build |
 |---|---|---|
-| cpp | unchecked, baseline | clang++ -O3 -march=x86-64-v3 -flto=thin -fno-exceptions -fno-rtti |
+| cpp | unchecked, baseline | clang++ -O3 -march=x86-64-v3 -flto=thin -fno-exceptions -fno-rtti -ffp-contract=off |
 | rust | safe | forbid(unsafe_code), opt-level=3, target-cpu=x86-64-v3, lto=thin, codegen-units=1, panic=abort |
 | zig-safe | safe | zig build -Doptimize=ReleaseSafe -Dcpu=x86_64_v3 |
 | zig-fast | unchecked | zig build -Doptimize=ReleaseFast -Dcpu=x86_64_v3 |

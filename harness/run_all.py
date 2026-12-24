@@ -14,10 +14,12 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from env.verify import verify, DATA
+from env import extras
 from harness import build, measure, report
 from harness.oracles import inflate, queries, http
 
 ARTIFACTS = ("env.json", "samples.jsonl", "summary.json", "report.md")
+DEFAULT = ("zlib", "jq", "http", "btree", "bfs", "raster2d", "cdcl-sat")
 HOT = {"jq": ["parse_value", "parseValue", "json_tape", "jq.main.", "jq::", ".jq."],
        "http": ["header_len", "parse_request", "bench_http(", "http.main.", "::http::", ".http.", "Client::"],
        "zlib": ["inflate_block", "inflate_gzip", "Huff::", "Huff.", ".zlib.", "zlib::",
@@ -68,17 +70,31 @@ def execute(args):
     out.mkdir(parents=True, exist_ok=False)
     env = verify()
     env.update(revision=args.revision, started_utc=time.strftime("%FT%TZ", time.gmtime()),
-               warmups=2, rounds=args.rounds, checks=[], profiles={})
+               warmups=2, rounds=args.rounds, checks=[], profiles={}, workloads=args.workloads)
     names = sorted(build.plugins())
     if args.rounds not in (3 * len(names), 5 * len(names)):
         raise ValueError("use 3 or 5 complete cycles of all variants")
-    src = {s: ROOT / "workloads" / "atomic" / s for s in args.workloads}
+    if len(set(args.workloads)) != len(args.workloads):
+        raise ValueError("duplicate workload")
+    src, hot, registered = {}, {}, {}
+    modules = extras.discover()
+    for slug in args.workloads:
+        if slug in HOT:
+            src[slug] = ROOT / "workloads" / "atomic" / slug
+            hot[slug] = HOT[slug]
+        else:
+            src[slug] = modules[slug].parent
+            registered[slug] = extras.load(modules[slug], DATA / slug)
+            _, records = registered[slug]
+            for record in records:
+                env["inputs"][slug + "/" + record["file"]] = record["sha256"]
+            hot[slug] = sorted({hint for rec in records for hint in rec["hot"]})
     env["sources"] = {str(p.relative_to(ROOT)): build.digest(p)
-                      for d in [ROOT / "harness", *src.values()] for p in sorted(d.rglob("*"))
+                      for d in [ROOT / "env", ROOT / "harness", *src.values()] for p in sorted(d.rglob("*"))
                       if p.is_file() and "__pycache__" not in p.parts}
     with tempfile.TemporaryDirectory(prefix="aligned-") as tmp:
         scratch = Path(tmp)
-        bins, env["builds"] = build.build_all(scratch / "build", src, {s: HOT[s] for s in src})
+        bins, env["builds"] = build.build_all(scratch / "build", src, hot)
         env["columns"] = list(bins)
         print("Running independent oracles", flush=True)
         cases = []
@@ -94,8 +110,21 @@ def execute(args):
             services = http.check(bins, env["checks"])
             env["latency_client"] = http.prepare(scratch, services)
             cases.extend(services)
+        for slug, (workload, records) in registered.items():
+            for record in records:
+                print("Checking", record["name"], flush=True)
+                folder = DATA / slug
+                expected = None if record.get("reject") else workload.oracle(folder, record)
+                paths = [folder / record["file"]]
+                gate(slug, record["mode"], paths, expected, cores=record["cores"])
+                if record["timed"]:
+                    cases.append(dict(name=record["name"], slug=slug, mode=record["mode"],
+                                      paths=paths, cores=record["cores"]))
         if not cases or len({c["name"] for c in cases}) != len(cases):
             raise ValueError("no benchmark cases or duplicate labels")
+        env["case_order"] = [case["name"] for case in cases]
+        if {c["slug"] for c in cases} != set(src):
+            raise ValueError("workload has no timed cases")
         events = env["perf"]["supported"]
         for case in cases:
             print("Profiling", case["name"], flush=True)
@@ -119,7 +148,7 @@ def execute(args):
                         f.write(json.dumps(row, allow_nan=False) + "\n")
                     f.flush()
                     print(f"{case['name']} round {i + 1}/{args.rounds}", flush=True)
-    summary = report.summarize(samples, [c["name"] for c in cases], names, args.rounds)
+    summary = report.summarize(samples, env["case_order"], names, args.rounds)
     write(out / "summary.json", summary)
     (out / "report.md").write_text(report.markdown(summary, env))
     (out / "SHA256SUMS").write_text("".join(f"{build.digest(out / p)}  {p}\n" for p in ARTIFACTS))
@@ -130,5 +159,5 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, default=Path("out"))
     parser.add_argument("--revision", required=True)
     parser.add_argument("--rounds", type=int, default=25)
-    parser.add_argument("--workloads", nargs="+", choices=tuple(HOT), default=["zlib", "jq", "http"])
+    parser.add_argument("--workloads", nargs="+", choices=DEFAULT, default=DEFAULT)
     execute(parser.parse_args())

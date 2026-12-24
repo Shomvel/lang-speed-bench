@@ -6,8 +6,11 @@ locked Rust HTTP dependencies. Do not benchmark under CPU emulation.
 
 ```sh
 docker build --platform linux/amd64 -f env/Dockerfile -t lang-speed-bench:v1 .
+docker build --platform linux/amd64 -f env/extras.Dockerfile -t lang-speed-bench:full .
 docker run --rm --network=none --cpuset-cpus=0-7 --memory=16g \
-  -v "$PWD:/src:ro" -w /src lang-speed-bench:v1 python3 -B env/verify.py
+  -v "$PWD:/src:ro" -w /src lang-speed-bench:full python3 -B env/verify.py
+docker run --rm --network=none --cpuset-cpus=0-7 --memory=16g \
+  -v "$PWD:/src:ro" -w /src lang-speed-bench:full python3 -B env/extras.py verify
 ```
 
 The first stage installs Clang/LLD 21.1.8, Rust 1.94.1 (LLVM 21.1.8),

@@ -1,0 +1,327 @@
+namespace bench.cdcl_sat
+
+struct Solver {
+    cursor: u64 = 0, conflicts: u32 = 0, originals: u64 = 0, recent: u64 = 0,
+    contradiction: bool = false,
+    arena: Vec<u32> = Vec.new<u32>(), head: Vec<u32>,
+    value: Vec<u32>, level: Vec<u32>, reason: Vec<u32>, stamp: Vec<u32>, phase: Vec<u32>,
+    heap: Vec<u32>, position: Vec<u32>, score: Vec<u32>,
+    trail: Vec<u32> = Vec.new<u32>(), limits: Vec<u32> = Vec.new<u32>(),
+    learned: Vec<u32> = Vec.new<u32>(),
+}
+
+fn zeros(n: u64) -> Vec<u32> { Vec.filled(n, 0u32) }
+
+fn Solver.new(n: u64) -> Solver {
+    let heap: Vec<u32> = Vec.with_capacity(n)
+    let position: Vec<u32> = Vec.with_capacity(n)
+    for v in 0..n {
+        heap.push(v.to_u32())
+        position.push(v.to_u32())
+    }
+    Solver {
+        arena: zeros(1), head: zeros(2 * n), value: zeros(n), level: zeros(n),
+        reason: zeros(n), stamp: zeros(n), phase: zeros(n), score: zeros(n),
+        heap: move heap, position: move position,
+    }
+}
+
+fn Solver.higher(s: Solver, a: u32, b: u32) -> bool {
+    let x = s.score[a.to_u64()]
+    let y = s.score[b.to_u64()]
+    x > y || (x == y && a < b)
+}
+
+fn Solver.put(mut s: Solver, i: u64, v: u32) {
+    s.heap[i] = v
+    s.position[v.to_u64()] = i.to_u32()
+}
+
+fn Solver.up(mut s: Solver, start: u64, v: u32) {
+    let i = start
+    while i != 0 && s.higher(v, s.heap[(i - 1) / 2]) {
+        let x = s.heap[(i - 1) / 2]
+        s.put(i, x)
+        i = (i - 1) / 2
+    }
+    s.put(i, v)
+}
+
+fn Solver.down(mut s: Solver, start: u64, v: u32) {
+    let i = start
+    while i * 2 + 1 < s.heap.len() {
+        let j = i * 2 + 1
+        if j + 1 < s.heap.len() && s.higher(s.heap[j + 1], s.heap[j]) { j += 1 }
+        let child = s.heap[j]
+        if !s.higher(child, v) { break }
+        s.put(i, child)
+        i = j
+    }
+    s.put(i, v)
+}
+
+fn Solver.decide(mut s: Solver) -> u32 {
+    while s.heap.len() != 0 {
+        let v = s.heap[0].to_u64()
+        let last = s.heap.pop() ?? 0u32
+        s.position[v] = 4294967295u32
+        if s.heap.len() != 0 { s.down(0, last) }
+        if s.value[v] == 0 { return 2 * v.to_u32() + s.phase[v] }
+    }
+    4294967295u32
+}
+
+fn Solver.state(s: Solver, lit: u32) -> u32 {
+    let x = s.value[(lit / 2).to_u64()]
+    if x == 0 { return 0 }
+    if x == 1 + (lit & 1) { 1u32 } else { 2u32 }
+}
+
+fn Solver.assign(mut s: Solver, lit: u32, cause: u32) {
+    let v = (lit / 2).to_u64()
+    s.value[v] = 1 + (lit & 1)
+    s.phase[v] = lit & 1
+    s.level[v] = s.limits.len().to_u32()
+    s.reason[v] = cause
+    s.trail.push(lit)
+}
+
+fn Solver.rewind_to(mut s: Solver, depth: u64) {
+    if s.limits.len() <= depth { return }
+    while s.trail.len() > s.limits[depth].to_u64() {
+        let v = (s.trail.pop() ?? 0u32) / 2
+        s.value[v.to_u64()] = 0
+        if s.position[v.to_u64()] == 4294967295u32 {
+            s.heap.push(v)
+            let end = s.heap.len() - 1
+            s.up(end, v)
+        }
+    }
+    s.cursor = s.trail.len()
+    s.limits.truncate(depth)
+}
+
+fn Solver.attach(mut s: Solver, off: u64) {
+    for slot in 0u64..2u64 {
+        let lit = s.arena[off + 3 + slot].to_u64()
+        s.arena[off + 1 + slot] = s.head[lit]
+        s.head[lit] = (off * 2 + slot).to_u32()
+    }
+}
+
+fn Solver.append_clause(mut s: Solver) -> u32 {
+    let off = s.arena.len()
+    s.arena.push(s.learned.len().to_u32())
+    s.arena.push(0)
+    s.arena.push(0)
+    for i in 0..s.learned.len() { s.arena.push(s.learned[i]) }
+    if s.learned.len() >= 2 { s.attach(off) }
+    off.to_u32()
+}
+
+fn Solver.propagate(mut s: Solver) -> u32 {
+    while s.cursor < s.trail.len() {
+        let lit = (s.trail[s.cursor] ^ 1).to_u64()
+        s.cursor += 1
+        let watch = s.head[lit].to_u64()
+        let prev = 0u64
+        while watch != 0 {
+            let off = watch / 2
+            let slot = watch & 1
+            let link = off + 1 + slot
+            let next = s.arena[link].to_u64()
+            let base = off + 3
+            let other = s.arena[base + (1 - slot)]
+            if s.state(other) != 1 {
+                let k = 2u64
+                while k < s.arena[off].to_u64() && s.state(s.arena[base + k]) == 2 {
+                    k += 1
+                }
+                if k < s.arena[off].to_u64() {
+                    let fresh = s.arena[base + k].to_u64()
+                    s.arena[base + slot] = fresh.to_u32()
+                    s.arena[base + k] = lit.to_u32()
+                    if prev != 0 { s.arena[prev] = next.to_u32() }
+                    else { s.head[lit] = next.to_u32() }
+                    s.arena[link] = s.head[fresh]
+                    s.head[fresh] = watch.to_u32()
+                    watch = next
+                    continue
+                }
+                if s.state(other) == 2 { return off.to_u32() }
+                s.assign(other, off.to_u32())
+            }
+            prev = link
+            watch = next
+        }
+    }
+    0u32
+}
+
+fn Solver.analyze(mut s: Solver, conflict: u32) {
+    s.conflicts += 1
+    s.learned.clear()
+    s.learned.push(0)
+    let count = 0u64
+    let idx = s.trail.len()
+    let back = 0u64
+    let off = conflict.to_u64()
+    let pivot = 0u32
+    while true {
+        let size = s.arena[off].to_u64()
+        for j in 0..size {
+            let lit = s.arena[off + 3 + j]
+            let v = (lit / 2).to_u64()
+            if s.level[v] == 0 || s.stamp[v] == s.conflicts { continue }
+            s.stamp[v] = s.conflicts
+            s.score[v] += 65536
+            let pos = s.position[v]
+            if pos != 4294967295u32 { s.up(pos.to_u64(), v.to_u32()) }
+            if s.level[v].to_u64() == s.limits.len() { count += 1 }
+            else {
+                s.learned.push(lit)
+                if s.level[v].to_u64() > back {
+                    back = s.level[v].to_u64()
+                    s.learned.swap(1, s.learned.len() - 1)
+                }
+            }
+        }
+        idx -= 1
+        while s.stamp[(s.trail[idx] / 2).to_u64()] != s.conflicts { idx -= 1 }
+        pivot = s.trail[idx]
+        count -= 1
+        if count == 0 { break }
+        off = s.reason[(pivot / 2).to_u64()].to_u64()
+    }
+    s.learned[0] = pivot ^ 1
+    s.rewind_to(back)
+    let why = s.append_clause()
+    s.assign(pivot ^ 1, why)
+    if s.conflicts % 32 == 0 {
+        for j in 0..s.score.len() { s.score[j] = s.score[j] >> 1 }
+        let i = s.heap.len() / 2
+        while i > 0 {
+            i -= 1
+            let v = s.heap[i]
+            s.down(i, v)
+        }
+    }
+}
+
+fn Solver.restart(mut s: Solver) {
+    s.rewind_to(0)
+    if s.conflicts % 512 == 384 { s.recent = s.arena.len() }
+    if s.conflicts % 512 != 0 { return }
+    let dst = s.originals
+    let src = dst
+    while src < s.arena.len() {
+        let size = s.arena[src].to_u64() + 3
+        if size <= 6 || src >= s.recent {
+            for j in 0..size {
+                s.arena[dst] = s.arena[src + j]
+                dst += 1
+            }
+        }
+        src += size
+    }
+    s.arena.truncate(dst)
+    for j in 0..s.head.len() { s.head[j] = 0 }
+    let p = 1u64
+    while p < dst {
+        if s.arena[p] >= 2 { s.attach(p) }
+        p += s.arena[p].to_u64() + 3
+    }
+    s.cursor = 0
+}
+
+fn Solver.solve(mut s: Solver) -> bool {
+    if s.contradiction { return false }
+    while true {
+        let why = s.propagate()
+        if why != 0 {
+            if s.limits.len() == 0 { return false }
+            s.analyze(why)
+            if s.conflicts % 128 == 0 { s.restart() }
+        } else {
+            let lit = s.decide()
+            if lit == 4294967295u32 { return true }
+            s.limits.push(s.trail.len().to_u32())
+            s.assign(lit, 0)
+        }
+    }
+    false
+}
+
+struct Reader { pos: u64 = 0 }
+
+fn Reader.skip(mut r: Reader, b: [u8]) {
+    while r.pos < b.len() {
+        let c = b[r.pos]
+        if c == 99 {
+            while r.pos < b.len() && b[r.pos] != 10 { r.pos += 1 }
+        } else if c == 32 || c == 10 || c == 13 || c == 9 { r.pos += 1 }
+        else { break }
+    }
+}
+
+fn Reader.number(mut r: Reader, b: [u8]) -> u32 {
+    let start = r.pos
+    let x = 0u32
+    while r.pos < b.len() && b[r.pos] >= 48 && b[r.pos] <= 57 {
+        x = x * 10 + b[r.pos].to_u32() - 48
+        if x > 1000000 { return 1000001 }
+        r.pos += 1
+    }
+    if start == r.pos || (r.pos < b.len() && b[r.pos] > 32) { return 1000001 }
+    x
+}
+
+pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {
+    if mode != "solve" { return false }
+    let r = Reader {}
+    r.skip(input)
+    let header: [u8; 6] = [112, 32, 99, 110, 102, 32]
+    if r.pos + 6 > input.len() { return false }
+    for k in 0u64..6u64 {
+        if input[r.pos] != header[k] { return false }
+        r.pos += 1
+    }
+    let vars = r.number(input)
+    if vars == 0 || vars > 1000000 { return false }
+    r.skip(input)
+    let clauses = r.number(input)
+    if clauses > 1000000 { return false }
+    let s = Solver.new(vars.to_u64())
+    let seen = zeros(vars.to_u64())
+    for i in 1u64..=clauses.to_u64() {
+        s.learned.clear()
+        while true {
+            r.skip(input)
+            let neg = r.pos < input.len() && input[r.pos] == 45
+            if neg { r.pos += 1 }
+            let x = r.number(input)
+            if x > vars || (neg && x == 0) { return false }
+            if x == 0 { break }
+            let v = x.to_u64() - 1
+            if seen[v] == i.to_u32() { return false }
+            seen[v] = i.to_u32()
+            let sign = if neg { 1u32 } else { 0u32 }
+            s.learned.push(2 * (x - 1) + sign)
+        }
+        if s.learned.len() == 0 { s.contradiction = true }
+        else if s.learned.len() == 1 {
+            let lit = s.learned[0]
+            if s.state(lit) == 2 { s.contradiction = true }
+            else if s.state(lit) == 0 { s.assign(lit, 0) }
+        } else { let _ = s.append_clause() }
+    }
+    r.skip(input)
+    if r.pos != input.len() { return false }
+    s.originals = s.arena.len()
+    if s.solve() {
+        output.push_str("SAT\n")
+        for j in 0..s.value.len() { output.push(if s.value[j] == 1 { 49u8 } else { 48u8 }) }
+        output.push(10u8)
+    } else { output.push_str("UNSAT\n") }
+    true
+}

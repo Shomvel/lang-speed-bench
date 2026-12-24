@@ -40,8 +40,17 @@ def verify(directory, revision=None, rounds=None):
             if any(row[k] != v for k, v in parse_wrk(row["wrk"]).items()):
                 raise ValueError("HTTP throughput differs from wrk log")
     cases = list(dict.fromkeys(r["case"] for r in samples))
-    if set(cases) != set(env["profiles"]):
+    if set(cases) != set(env["profiles"]) or cases != env.get("case_order", cases):
         raise ValueError("incomplete case list")
+    selected = {case.split("/", 1)[0] for case in cases}
+    if selected != set(env.get("workloads", selected)) or selected != {c["workload"] for c in env["checks"]}:
+        raise ValueError("missing workload coverage")
+    events = set(env["perf"]["supported"])
+    for profiles in env["profiles"].values():
+        if sorted(profiles) != names:
+            raise ValueError("missing profile")
+        if any(set(counters or {}) != events for counters in profiles.values()):
+            raise ValueError("wrong hardware event set")
     summary = summarize(samples, cases, names, env["rounds"])
     if summary != json.loads(data["summary.json"]):
         raise ValueError("summary differs from samples")

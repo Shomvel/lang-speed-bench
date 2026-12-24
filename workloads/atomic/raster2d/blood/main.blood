@@ -1,0 +1,253 @@
+namespace bench.raster2d
+
+@derive(Copy)
+struct Point { x: i32, y: i32 }
+
+@derive(Copy)
+struct Color {
+    r: u8,
+    g: u8,
+    b: u8,
+    opacity: u8,
+}
+
+struct Reader { pos: u64 = 4 }
+
+fn Reader.word(mut r: Reader, src: [u8]) -> u32 {
+    let i = r.pos
+    r.pos += 2
+    src[i].to_u32() + src[i + 1].to_u32() * 256
+}
+
+fn Reader.count(mut r: Reader, src: [u8]) -> u32 {
+    let lo = r.word(src)
+    let hi = r.word(src)
+    lo + hi * 65536
+}
+
+fn Reader.point(mut r: Reader, src: [u8], w: u32, h: u32) -> Option<Point> {
+    if r.pos + 4 > src.len() { return .None }
+    let x = r.word(src)
+    let y = r.word(src)
+    if x > w * 16 || y > h * 16 { return .None }
+    .Some(Point { x: x.to_i32(), y: y.to_i32() })
+}
+
+fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+// Eight equal pieces keep all three interpolation levels exact in f32.
+fn cubic(a: i32, b: i32, c: i32, d: i32, t: f32) -> i32 {
+    let ab = lerp(a.to_f32(), b.to_f32(), t)
+    let bc = lerp(b.to_f32(), c.to_f32(), t)
+    let cd = lerp(c.to_f32(), d.to_f32(), t)
+    let half: f32 = 0.5
+    (lerp(lerp(ab, bc, t), lerp(bc, cd, t), t) + half).to_i32()
+}
+
+@derive(Copy)
+struct Edge {
+    x0: i32, y0: i32,
+    dx: i32, dy: i32,
+    stop: u32,
+    winding: i32,
+    next: u32,
+}
+
+@derive(Copy)
+struct Crossing { x: u32, winding: i32 }
+
+struct Canvas {
+    width: u32, height: u32,
+    heads: Vec<u32>,
+    edges: Vec<Edge> = Vec.new<Edge>(),
+    active: Vec<u32> = Vec.new<u32>(),
+    events: Vec<Crossing> = Vec.new<Crossing>(),
+    coverage: Vec<u8>,
+    first: u32 = 0, last: u32 = 0,
+    left: u32 = 0, right: u32 = 0,
+}
+
+fn Canvas.new(w: u32, h: u32) -> Canvas {
+    Canvas {
+        width: w, height: h,
+        heads: Vec.filled(h.to_u64() * 4, 0u32),
+        coverage: Vec.filled(w.to_u64() * 16, 0u8),
+    }
+}
+
+fn Canvas.add(mut s: Canvas, p: Point, q: Point) {
+    let a = if p.y < q.y { p } else { q }
+    let b = if p.y < q.y { q } else { p }
+    // Keep sample centers y = 4k + 2 in the half-open vertical extent.
+    let first = (a.y.to_u32() + 1) / 4
+    let stop = (b.y.to_u32() + 1) / 4
+    if first == stop { return }
+    if first < s.first { s.first = first }
+    if stop > s.last { s.last = stop }
+    let winding: i32 = if p.y < q.y { 1 } else { -1 }
+    let edge = Edge {
+        x0: a.x, y0: a.y, dx: b.x - a.x, dy: b.y - a.y,
+        stop: stop, winding: winding, next: s.heads[first.to_u64()],
+    }
+    s.edges.push(edge)
+    s.heads[first.to_u64()] = s.edges.len().to_u32()
+}
+
+fn Canvas.subdivide(mut s: Canvas, a: Point, b: Point, c: Point, d: Point) {
+    let p = a
+    let eighth: f32 = 0.125
+    for step in 1u32..9u32 {
+        let t = step.to_f32() * eighth
+        let q = Point {
+            x: cubic(a.x, b.x, c.x, d.x, t),
+            y: cubic(a.y, b.y, c.y, d.y, t),
+        }
+        s.add(p, q)
+        p = q
+    }
+}
+
+fn Canvas.path(mut s: Canvas, mut r: Reader, src: [u8], count: u32) -> bool {
+    s.edges.clear()
+    s.first = s.height * 4
+    s.last = 0
+    let .Some(start) = r.point(src, s.width, s.height) else { return false }
+    let p = start
+    for _ in 0u32..count {
+        if r.pos >= src.len() { return false }
+        let kind = src[r.pos]
+        r.pos += 1
+        if kind == 1 {
+            let .Some(q) = r.point(src, s.width, s.height) else { return false }
+            s.add(p, q)
+            p = q
+        } else if kind == 3 {
+            let .Some(b) = r.point(src, s.width, s.height) else { return false }
+            let .Some(c) = r.point(src, s.width, s.height) else { return false }
+            let .Some(d) = r.point(src, s.width, s.height) else { return false }
+            s.subdivide(p, b, c, d)
+            p = d
+        } else { return false }
+    }
+    p.x == start.x && p.y == start.y
+}
+
+fn Canvas.crossings(mut s: Canvas, y: u32) {
+    // Consume each bucket once; zero terminates the 1-based chain.
+    let link = s.heads[y.to_u64()]
+    s.heads[y.to_u64()] = 0
+    while link != 0 {
+        s.active.push(link - 1)
+        link = s.edges[link.to_u64() - 1].next
+    }
+    s.events.clear()
+    let sy = (y * 4 + 2).to_i32()
+    // Retire expired edges in place, preserving active order.
+    let keep = 0u64
+    for i in 0..s.active.len() {
+        let id = s.active[i]
+        let e = s.edges[id.to_u64()]
+        if y >= e.stop { continue }
+        s.active[keep] = id
+        keep += 1
+        // Quantize X after the exact signed intersection calculation.
+        let num = (e.x0 + 2) * e.dy + (sy - e.y0) * e.dx
+        let hit = Crossing { x: (num / (4 * e.dy)).to_u32(), winding: e.winding }
+        let j = s.events.len()
+        s.events.push(hit)
+        while j > 0 && s.events[j - 1].x > hit.x {
+            s.events[j] = s.events[j - 1]
+            j -= 1
+        }
+        s.events[j] = hit
+    }
+    s.active.truncate(keep)
+}
+
+fn Canvas.span(mut s: Canvas, y: u32, start: u32, stop: u32) {
+    if start / 64 < s.left { s.left = start / 64 }
+    if (stop + 63) / 64 > s.right { s.right = (stop + 63) / 64 }
+    let pos = start
+    while pos < stop {
+        let x = pos / 4
+        let next = if stop < x * 4 + 4 { stop } else { x * 4 + 4 }
+        let i = ((x / 16) * 256 + (y % 16) * 16 + x % 16).to_u64()
+        s.coverage[i] += (next - pos).to_u8()
+        pos = next
+    }
+}
+
+fn over(src: u8, dst: u8, a: u32) -> u8 {
+    ((src.to_u32() * a + dst.to_u32() * (255 - a) + 127) / 255).to_u8()
+}
+
+fn Canvas.blend_tiles(mut s: Canvas, band: u32, color: Color, mut frame: Vec<u8>) {
+    if s.left >= s.right { return }
+    // Tile-major coverage; row-major output, including partial final bands.
+    for tile in s.left.to_u64()..s.right.to_u64() {
+        for y in 0u64..16u64 {
+            let base = tile * 256 + y * 16
+            let row = ((band.to_u64() * 16 + y) * s.width.to_u64() + tile * 16) * 4
+            for x in 0u64..16u64 {
+                let hits = s.coverage[base + x]
+                if hits == 0 { continue }
+                s.coverage[base + x] = 0
+                let alpha = (color.opacity.to_u32() * hits.to_u32() + 8) / 16
+                let i = row + x * 4
+                frame[i] = over(color.r, frame[i], alpha)
+                frame[i + 1] = over(color.g, frame[i + 1], alpha)
+                frame[i + 2] = over(color.b, frame[i + 2], alpha)
+                frame[i + 3] = over(255, frame[i + 3], alpha)
+            }
+        }
+    }
+}
+
+fn Canvas.rasterize(mut s: Canvas, color: Color, mut frame: Vec<u8>) {
+    if s.first >= s.last { return }
+    s.active.clear()
+    s.left = s.width / 16
+    s.right = 0
+    for y in s.first..s.last {
+        s.crossings(y)
+        let prev = 0u32
+        let winding: i32 = 0
+        for j in 0..s.events.len() {
+            let hit = s.events[j]
+            if winding != 0 && prev < hit.x { s.span(y / 4, prev, hit.x) }
+            winding += hit.winding
+            prev = hit.x
+        }
+        if y % 64 == 63 || y + 1 == s.last {
+            s.blend_tiles(y / 64, color, mut frame)
+            s.left = s.width / 16
+            s.right = 0
+        }
+    }
+}
+
+pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {
+    if mode != "fill" || input.len() < 12 { return false }
+    if input[0] != 82 || input[1] != 50 || input[2] != 68 || input[3] != 49 { return false }
+    let r = Reader {}
+    let w = r.word(input)
+    let h = r.word(input)
+    let n = r.count(input)
+    if w == 0 || h == 0 || w > 1024 || h > 1024 || w % 16 != 0 || h % 16 != 0 { return false }
+    if n > 65535 { return false }
+    let s = Canvas.new(w, h)
+    output.resize_u8(w.to_u64() * h.to_u64() * 4, 0)
+    for _ in 0u32..n {
+        if r.pos + 12 > input.len() { return false }
+        let i = r.pos
+        let color = Color {
+            r: input[i], g: input[i + 1],
+            b: input[i + 2], opacity: input[i + 3],
+        }
+        r.pos += 4
+        let count = r.count(input)
+        if count > 65535 || !s.path(mut r, input, count) { return false }
+        s.rasterize(color, mut output)
+    }
+    r.pos == input.len()
+}
