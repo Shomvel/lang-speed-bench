@@ -10,7 +10,8 @@ main() {
         exit 2
     fi
     repo=$(git rev-parse --show-toplevel)
-    revision=$(git -C "$repo" rev-parse --verify HEAD)
+    checkout=$(git -C "$repo" rev-parse --verify HEAD)
+    revision=$(git -C "$repo" rev-parse --verify --end-of-options "${LANGBENCH_REVISION:-$checkout}^{commit}")
     out=$1
     shift
     rounds=${1:-25}
@@ -20,7 +21,13 @@ main() {
     snapshot=$(mktemp -d)
     id=
     trap 'if [[ -n $id ]]; then docker rm -f "$id" >/dev/null || true; fi; rm -rf -- "$snapshot"' EXIT
-    git -C "$repo" archive "$revision" harness | tar -xf - -C "$snapshot"
+    replay=$revision
+    # The first pilot predates the standalone verifier.
+    if [[ -z $(git -C "$repo" ls-tree --name-only "$replay" harness/verify_results.py) ]]; then
+        replay=$checkout
+    fi
+    git -C "$repo" archive "$replay" harness | LC_ALL=C tar -xf - -C "$snapshot"
+    [[ -f $snapshot/harness/verify_results.py ]]
     if [[ -n ${LANGBENCH_ADAPTER:-} ]]; then
         "$LANGBENCH_ADAPTER" "$repo" "$revision" "$out" "$rounds" "$@"
     else

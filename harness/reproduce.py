@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Rebuild and run the exact revision and schedule behind one verified receipt."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from harness.verify_results import verify
+
+
+def image_for(revision, workloads):
+    # Feed Docker the committed files, not an unrelated or dirty checkout.
+    context = subprocess.check_output(
+        ["git", "archive", revision, ".dockerignore", "env", "harness", "workloads"], cwd=ROOT)
+    base = "lang-speed-bench:" + revision + "-base"
+    image = base
+    cmd = ["docker", "build", "--platform", "linux/amd64"]
+    subprocess.run([*cmd, "-f", "env/Dockerfile", "-t", base, "-"], input=context, check=True)
+    if set(workloads) - {"zlib", "jq", "http"}:
+        image = "lang-speed-bench:" + revision + "-full"
+        subprocess.run([*cmd, "--build-arg", "BASE=" + base, "-f", "env/extras.Dockerfile",
+                        "-t", image, "-"], input=context, check=True)
+    return subprocess.check_output(["docker", "image", "inspect", "-f", "{{.Id}}", image],
+                                   text=True).strip()
+
+
+def contract(receipt):
+    # Exclude ephemeral paths, nondeterministic worker connection assignment,
+    # binary identities, host and timing observations. A different speed is
+    # not a failure to reproduce the experiment.
+    fixed = {k: receipt.get(k) for k in (
+        "revision", "sources", "tools", "tool_lock_sha256", "image_recipe_sha256", "inputs",
+        "rounds", "warmups", "columns", "workloads", "case_order")}
+    fixed["builds"] = {k: v["safety"] for k, v in receipt["builds"].items()}
+    fixed["checks"] = [{k: v for k, v in check.items() if k != "variants"}
+                       for check in receipt["checks"]]
+    return fixed
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("baseline", type=Path, help="receipt directory for a trusted commit in this clone")
+    parser.add_argument("output", type=Path, help="new directory for the independent run")
+    args = parser.parse_args()
+    if args.output.exists():
+        parser.error("output already exists")
+    baseline, _ = verify(args.baseline, git=True)
+    revision = baseline["revision"]
+    workloads = baseline.get("workloads") or list(dict.fromkeys(c["workload"] for c in baseline["checks"]))
+    env = dict(os.environ, LANGBENCH_REVISION=revision)
+    if not (env.get("LANGBENCH_ADAPTER") or env.get("LANGBENCH_IMAGE")):
+        env["LANGBENCH_IMAGE"] = image_for(revision, workloads)
+    subprocess.run([ROOT / "harness/sandbox_run.sh", args.output.resolve(),
+                    str(baseline["rounds"]), *workloads], cwd=ROOT, env=env, check=True)
+    current, _ = verify(args.output, revision, baseline["rounds"], git=True)
+    expected, actual = contract(baseline), contract(current)
+    drift = [k for k in expected if expected[k] != actual[k]]
+    if drift:
+        raise ValueError(f"experiment differs from baseline: {drift}")
+    print("Verified the original inputs, tools, build matrix, schedule and oracle outputs.")
+
+
+if __name__ == "__main__":
+    main()

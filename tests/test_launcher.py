@@ -46,6 +46,7 @@ Path(output, "record").write_text(value + ":" + rounds)
 """)
         adapter.chmod(0o755)
         self.env = dict(os.environ, TMPDIR=str(self.scratch), LANGBENCH_ADAPTER=str(adapter))
+        self.env.pop("LANGBENCH_REVISION", None)
         for args in (["init", "-q"], ["add", "harness"],
                      ["-c", "user.name=Test", "-c", "user.email=test@example.org",
                       "-c", "commit.gpgSign=false", "commit", "-qm", "test"]):
@@ -68,3 +69,13 @@ Path(output, "record").write_text(value + ":" + rounds)
 
     def test_mismatched_receipt_fails_after_checkout_change(self):
         self.assertEqual(self.launch("corrupt").returncode, 31)
+
+    def test_older_revision_uses_its_own_verifier(self):
+        (self.root / "harness/verify_results.py").write_text("raise SystemExit(99)")
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                        "-c", "commit.gpgSign=false", "commit", "-qam", "different verifier"],
+                       cwd=self.root, check=True)
+        self.env["LANGBENCH_REVISION"] = self.revision
+        proc = self.launch("ok")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), "replayed " + self.revision)

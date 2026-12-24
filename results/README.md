@@ -40,6 +40,29 @@ original commits in the clone; omit the flag for offline statistics replay
 from a standalone directory. These checks establish consistency, not
 independent attestation of a host.
 
+## Rerun the experiment
+
+On the native Linux host described in the [environment guide](../env/README.md),
+choose one of the published directories and a new output path. For example:
+
+```sh
+python3 -B harness/reproduce.py results/20261224-linux-x86_64-v3-m4 ./out
+```
+
+This executes code from the recorded Git revision. It checks the baseline
+first, builds its image from Git, runs it offline, and compares the new
+receipt against the original inputs, tools, build variants, schedule and
+expected output digests. Times, binary digests, process IDs and connection
+placement can vary. Use `LANGBENCH_IMAGE` to supply a matching image or
+`LANGBENCH_ADAPTER` to select a different isolated backend. The adapter
+must honor the revision argument even if HEAD has moved.
+
+The lower-level launcher accepts a commit in `LANGBENCH_REVISION` (default
+HEAD). It snapshots that commit's verifier before dispatch. M1 predates
+the separate verifier; the launcher uses its starting checkout's committed
+verifier in that case. Reproduction needs the recorded commits, so keep
+the source history when integrating the stack.
+
 ## Export for analysis
 
 Use one directory at a time. The exporter checks the original receipts
