@@ -82,12 +82,16 @@ by zero on evaluated rows, bad bindings and nonunique build keys.
 
 ## Execution contract
 
-- Materialize contiguous 32-bit columns. Bulk-load an immutable B+ tree per
+- Reserve space for the declared dictionary after checking its size.
+  Check that all of a column's bytes are present before decoding its
+  contiguous 32-bit cells. Bulk-load an immutable B+ tree per
   indexed column by stable counting sort of row IDs. Pack leaves in runs
   of 64; append levels of up to 32 children per node, storing high fences.
   Intersect restrictions on the first applicable index into a half-open
   interval using lower-bound descents. Push residual filters to their scans.
-- Scan 1,024 rows per batch. Retain per-table row IDs and compact active
+- Reuse the same 1,024-row batch across queries. Each scan resets its
+  active count, lane list and base row IDs before reading them. Allocate
+  fresh join and group state for each query. Retain per-table row IDs and compact active
   lanes after each filter or join. Build one linear-probing hash table per
   joined relation in SQL order. Round twice the unfiltered build row count
   up to a power of two; store row IDs plus one, reserving zero for empty.

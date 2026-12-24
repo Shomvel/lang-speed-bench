@@ -49,8 +49,9 @@ invariant. The timed path decodes offsets and neighbors into owned u32 arrays.
   Merge the local queues in lane order after joining. No lock is taken
   during discovery. Queue order can differ; distances cannot.
 * In `4t` reuse one four-lane team across **all levels and all roots** of
-  a graph. The caller executes lane zero. C++ and Zig notify three persistent
-  workers with semaphores. Rust sends an `Arc` to each of three scoped workers
+  a graph. The caller executes lane zero. C++ uses one condition variable per
+  worker and 64-byte-aligned mailboxes and batches. Zig uses semaphores.
+  Rust sends an `Arc` to each of three scoped workers
   over bounded channels. The graph, marks, queue and bitmap are shared, never
   copied per dispatch. Blood's `std.tasks.run_workers` uses the process pool
   (set `BLOOD_THREADS=4`; fail if width is below four). All four lanes finish
@@ -80,6 +81,16 @@ eight passes and one, divided by seven, estimates the incremental cost of
 another complete root list. This includes allocations, merging and output,
 and may reflect cache reuse. Do not treat it as a direct kernel timer or
 subtract a one-core decode sample from a four-core run.
+
+In paired-v2, warm up each mode and build twice. Rotate modes and builds
+for 15 rounds immediately before scored BFS. Keep all 375 measurements
+and probe every worker CPU after each invocation. Withhold estimates if
+a contributing series fails the [probe rules](rules.md#paired-comparisons-paired-v2),
+or the times or differences have a central 8% split, P80/P20 − 1 ≥ 20%,
+IQR/median ≥ 10%, or a nonpositive difference. Flag drift when the median
+one-pass time differs by ≥ 8% from its scored median, or when the median
+decode time reaches the full scored 1t median. These checks protect the
+diagnostic table only; they do not discard scored samples.
 
 ## Oracle
 

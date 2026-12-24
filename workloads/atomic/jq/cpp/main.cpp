@@ -52,14 +52,18 @@ struct Parser {
         }
         p = i;
     }
-    [[gnu::cold]] void reserve_document() {
-        tape.reserve(std::clamp<size_t>((src.size() + 3) / 4, 8192, 1 << 20));
-    }
-    void push(Kind kind, uint32_t off = 0, uint32_t len = 0) {
+    [[gnu::cold, gnu::noinline]] void grow_and_push(Token token) {
         // Only a large individual value warrants a file-sized estimate.
-        if (tape.size() == 4096) [[unlikely]]
-            reserve_document();
-        tape.push_back({kind, off, len, uint32_t(tape.size() + 1)});
+        if (tape.size() == 4096)
+            tape.reserve(std::clamp<size_t>((src.size() + 3) / 4, 8192, 1 << 20));
+        tape.push_back(token);
+    }
+    [[gnu::always_inline]] void push(Kind kind, uint32_t off = 0, uint32_t len = 0) {
+        const auto size = tape.size();
+        const Token token{kind, off, len, uint32_t(size + 1)};
+        if (size == 4096 || size == tape.capacity()) [[unlikely]]
+            return grow_and_push(token);
+        tape.push_back(token);
     }
     bool hex4(uint32_t &u) {
         u = 0;

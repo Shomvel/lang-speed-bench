@@ -114,10 +114,10 @@ fn Tree.recycle<K>(mut t: Tree<K>, p: u64) {
 
 fn Tree.split<K: Key + std.Copy>(mut t: Tree<K>, p: u64) -> u64 {
     let r = t.allocate()
-    for j in 0..B/2 {
-        t.pages[r].keys[j] = t.pages[p].keys[B/2+j]
-        t.pages[r].values[j] = t.pages[p].values[B/2+j]
-    }
+    let keys = t.pages[p].keys
+    let values = t.pages[p].values
+    let _ = std.slice.copy_from(mut t.pages[r].keys[0..B/2], keys[B/2..B])
+    let _ = std.slice.copy_from(mut t.pages[r].values[0..B/2], values[B/2..B])
     t.pages[p].count = B/2
     t.pages[r].count = B/2
     t.pages[r].next = t.pages[p].next

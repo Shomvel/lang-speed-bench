@@ -1,6 +1,8 @@
 # Alignment of the ten implementations
 
-Scope: the **paired-v1** implementation. For the previous, mechanically
+Scope: the **paired-v2** implementation. See also the
+[paired-v1 notes](https://github.com/Shomvel/lang-speed-bench/blob/e4a77dbfbab0a2c6fed03d8b00a4c2a6f1bd8525/SPEC/alignment.md).
+For the previous, mechanically
 aligned baseline, read the [original notes at 11668ab](https://github.com/Shomvel/lang-speed-bench/blob/11668abf53987ab2d223abc7956137a72b7a1d14/SPEC/alignment.md)
 and the [fairness audit of 9392ed5](fairness.md).
 The unit under test is a release application, including its driver,
@@ -52,16 +54,16 @@ same. In particular, short SAT commands are sensitive to startup costs.
 
 | Workload | Files per language | C++ lines | Rust lines | Zig lines | Blood lines |
 |---|---:|---:|---:|---:|---:|
-| zlib | 1 | 202 | 306 | 242 | 223 |
-| jq | 1 | 388 | 409 | 298 | 315 |
-| http | 1 | 318 | 360 | 297 | 341 |
-| btree | 1 | 284 | 314 | 303 | 318 |
-| bfs | 1 | 213 | 244 | 224 | 150 |
-| raster2d | 1 | 252 | 274 | 270 | 253 |
-| cdcl-sat | 1 | 284 | 337 | 336 | 327 |
-| mini-wasm | 8 | 1,828 | 2,209 | 1,648 | 1,570 |
-| mini-sql | 6 | 863 | 1,204 | 862 | 878 |
-| mini-uv | 7 | 663 | 847 | 697 | 637 |
+| zlib | 1 | 202 | 308 | 242 | 223 |
+| jq | 1 | 411 | 415 | 299 | 316 |
+| http | 1 | 318 | 361 | 297 | 341 |
+| btree | 1 | 284 | 320 | 306 | 323 |
+| bfs | 1 | 244 | 245 | 224 | 154 |
+| raster2d | 1 | 253 | 277 | 272 | 253 |
+| cdcl-sat | 1 | 291 | 338 | 337 | 328 |
+| mini-wasm | 8 | 1,833 | 2,216 | 1,647 | 1,575 |
+| mini-sql | 6 | 874 | 1,200 | 865 | 881 |
+| mini-uv | 7 | 669 | 847 | 698 | 638 |
 
 Physical lines include comments, blank lines and headers, excluding the
 generated driver, manifests, data and references. They describe source
@@ -77,52 +79,73 @@ Blood package files are not separate translation units in the Rust sense.
 - **B+ tree:** both key widths select a specialized implementation once,
   using C++ templates, Rust generics, Zig `comptime` and Blood generic
   pages. Typed keys and values occupy separate 32-slot arrays within
-  each page. Page borrows, overlapping suffix moves and the shape of
-  binary search are local choices. Both words of composite keys remain
-  significant; both builds, all operations and all seven folds still run.
-- **Inflate:** a local Rust cursor lets the compiler reason about match
-  bounds. A failed bit read cannot supply a real zero. Bit readers can
+  each page. All four ports use a narrowing binary search. Rust no longer
+  requests the standard library's unpredictable selection on every step.
+  Blood scans a bounded leaf slice and copies the two fixed half-page
+  slices on a split. A variable-length merge moves only the occupied
+  entries. Both words of composite keys remain significant; both widths,
+  all operations and all seven folds still run.
+- **Inflate:** initialize one output of the declared size per member.
+  Rust reserves capacity then resizes, and checks addition of each match
+  length before the forward copy. Memory reuse by the system allocator
+  can still differ between processes. A failed bit read cannot supply a
+  real zero. Bit readers can
   mark failure and check it at the next decision point instead of returning
   a result from each hot operation. The implementations validate lengths,
   copy overlapping matches forward and run the same separate CRC pass.
 - **JSON:** the parser reuses 512 u32 indexes, clearing logical depth
   between records. Compare decoded key length before testing equality.
   The [tape size hint](02-jq.md) starts only when one value outgrows
-  4,096 slots. The four processes parse their own complete line ranges;
+  4,096 slots. C++ and Rust keep this reservation off the common path.
+  C++ scans with local cursors and emits a fixed tape range. The
+  projection output hint is one eighth of the input; the compact and
+  entries hints use its full size. The four processes parse their own complete line ranges;
   concatenated output must match jq on the original unsplit input.
 - **HTTP:** a slot owns its inline 4 KiB output array. After incremental
   CRLF framing, validate request-line and header bytes as they are
   scanned. Each server emits punctuation and quotes the same two printable
-  ASCII strings for each JSON response. No response cache. C++ uses POSIX,
+  ASCII strings for each JSON response. Rust uses constant array lengths,
+  Zig compile-time arguments. Compilers may fold these loops; the source
+  does not cache a response. C++ uses POSIX,
   Rust uses `rustix` 1.1.6, Zig uses `std.posix` and Blood uses
   `std.sys.Net` / `std.sys.Poll`. The kernel assigns connections to
   listeners. Health uses a single connection, even with four listeners.
   Read [the client contract](03-http.md) before interpreting throughput.
 - **BFS:** reuse three helper lanes with the caller as lane zero for
-  all roots and levels. C++ and Zig use semaphores, Rust scoped threads
-  and channels, Blood its task pool. The [thread traces](../results/diagnostics/bfs/)
+  all roots and levels. C++ uses aligned batches, blocking condition
+  variables and local CSR ranges. Zig uses semaphores, Rust scoped threads
+  and channels, Blood its task pool. The [v1 thread traces](../results/diagnostics/bfs/)
   show three extra OS threads for C++, Rust and Zig and four for Blood,
   whose runtime also starts a rescue thread. The [extra passes](05-bfs.md#separate-diagnostics)
   estimate traversal cost separately from the scored process time.
 - **Raster:** nonnegative span endpoints, tile indexes and compositing
   arithmetic use unsigned integers. Edge deltas, signed winding and
-  crossing arithmetic retain their signs. C++ uses spans and local data
-  pointers. Bounds checks and compiler alias information can still differ.
+  crossing arithmetic retain their signs. C++ uses native-width tile and
+  byte offsets. Rust and Zig slice 16 coverage bytes and 64 destination
+  bytes per row. Rust walks disjoint four-byte chunks. No SIMD intrinsics.
 - **SAT:** the four DIMACS readers recognize the same four whitespace
-  bytes. Small formulas include process startup. A short elapsed time
-  alone is weak evidence about propagation or conflict analysis.
+  bytes. Cache each watched clause's length; C++ keeps stable arrays
+  separate from the growing trail. The startup rule in [paired-v2](rules.md#paired-comparisons-paired-v2)
+  withholds ratios for millisecond-scale process launches.
 - **Wasm:** the interpreter dispatches with each language's switch or
   match, using typed scalar accesses after checking guest memory bounds.
-  C++ uses `back`, `pop_back` and suffix erasure for frames and operands;
-  fixed-size copies permit unaligned accesses. Stack reuse may differ.
+  Each port handles memory opcodes directly, distinguishes local.set and
+  local.tee, and updates the surviving operand in place for select, numeric
+  instructions and memory growth. Blood borrows a frame to advance the PC;
+  it does not retain the borrow across a call. Stores use fixed widths.
   The spec gate exercises binary modules; 430 malformed quoted text
   assertions have no binary representation.
-- **SQL:** reserve the C++ column before decoding cells into it. Retain
+- **SQL:** reuse one 1,024-lane batch across queries, reserve the declared
+  dictionary size and check the column extent before decoding. C++ uses
+  overwrite allocations for cells and row IDs; Rust uses string slices
+  for LIKE and zips fields with group and batch columns. Retain
   index construction and query planning on every invocation. Money
   and rates use fixed-point integers. AVG converts to binary64 for output.
 - **Resolver:** reserve growable package, release and edge arrays from
   [bounded input-length estimates](10-mini-uv.md#format-and-algorithm).
-  Validate names as they are scanned. Keep fresh solver state per project,
+  Validate names as they are scanned. C++ parses short comparator and
+  version fields directly. Reserve pending clause space on backjump.
+  Keep fresh solver state per project,
   with one selected version per package.
 
 ## Toolchain and library boundaries
@@ -141,19 +164,24 @@ measured operation.
   Wasm does not observe errno. Rust forbids unsafe user code, uses ThinLTO
   through the release profile, and uses the default
   system allocator. Its release arithmetic can wrap.
-- Zig links libc and passes `std.heap.c_allocator` in both modes. ReleaseSafe
-  and ReleaseFast differ in enabled runtime checks. Blood's release build
-  requests symbols for inspection. Its standard library and native task
-  pool remain part of the executable. Safety tags describe user code,
+- Zig links libc and passes `std.heap.c_allocator` in both modes. In Zig
+  0.14.1 ReleaseSafe, writes of undefined storage may become 0xAA fills,
+  including unused capacity requested for input, JSON tapes, output and
+  the resolver index. This can touch pages that ReleaseFast never uses.
+  These fills are subject to optimization; neither allocation counts nor
+  page faults alone identify them. Keep the checked allocator path and
+  the same bounded hints in both builds. Blood's standard library and
+  native task pool remain part of the executable. Safety tags describe user code,
   not a formal equivalence of safety properties.
 - The harness records `ldd` lines and selected undefined allocation symbols
   from `nm -D`. System C++ allocation operators, malloc-family routines,
-  aligned allocation and memory mappings can appear. These imports show
+  sized and aligned delete, aligned allocation and memory mappings can appear. These imports show
   what a binary can call, not how often it allocates. The dependency check
   rejects missing libraries and common compression, JSON, database, server
   and replacement allocator libraries.
 - Each variant has a fresh build directory and its own application outputs.
-  Build time covers compiler and link commands, not staging or inspection.
+  [Build time](rules.md#release-build-budget) covers compiler and link
+  commands on CPUs 0–7, including up to eight concurrent C++ compiles.
   The single-file edit changes an observable driver version and is verified
   by running both executables. C++ reuses unmodified objects, Cargo can
   reuse dependencies, and some compilers rebuild the application as a unit.
@@ -162,7 +190,10 @@ measured operation.
 ## Reading the instruction evidence
 
 The [inspection step](../harness/build.py) runs `objdump -dC` on the
-unstripped clean executable. It keeps up to eight matching emitted symbols
+measured clean executable. The v2 Zig and Blood commands omit DWARF and
+also strip local symbols. Static totals are still available; function
+names from other binaries must not be substituted. The harness keeps up
+to eight matching emitted symbols
 per workload. Use [the symbol export](../results/README.md#export-for-analysis)
 for exact demangled names and counts. A missing standalone loop can be
 inlined into its caller, while a large function can include unexecuted

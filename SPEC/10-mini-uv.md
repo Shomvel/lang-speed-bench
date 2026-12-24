@@ -66,7 +66,9 @@ required unresolved package and its highest remaining version. Resolve a
 conflict against the cause of its latest satisfier, unioning the pivot masks
 (retaining any non-universal residual) and intersecting other shared terms.
 Learn the resulting incompatibility, backjump to the highest remaining
-decision level and replay the clauses. An empty incompatibility proves
+decision level and replay the clauses. The replay knows the clause count:
+reserve that many pending slots before filling them, or use a sized range.
+An empty incompatibility proves
 no solution.
 
 Emit `# name@version` for each project, followed by `!` on failure to

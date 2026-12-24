@@ -17,7 +17,9 @@ boundaries away from byte boundaries. No compression timing.
   symbol and consumed bit count; a branch stores base and suffix width. Check
   oversubscription, lengths, repeats and end-of-block. Accept a single-bit
   singleton distance code and a never-used empty distance alphabet.
-- Allocate one ISIZE output (limit 64 MiB/file). Use the preceding up to
+- Allocate and initialize one ISIZE output (limit 64 MiB/file) for each
+  member, without sharing a scratch buffer across files. The allocator
+  and OS may still reuse pages. Use the preceding up to
   32 KiB of this output as history. Copy matches forward, including overlap,
   with no speculative overwrite. Compute reflected CRC32 (0xedb88320) in a
   separate byte pass using a 256-entry table. Reject wrong sizes, checksums,

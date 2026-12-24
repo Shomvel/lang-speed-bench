@@ -51,7 +51,8 @@ workers one by one on new connections.
 
 Start fresh servers for each measurement. Pin one server to CPU 2 or four
 servers individually to 0–3. The [native client](../harness/latency.cpp)
-runs on CPUs 4–7. Plaintext and JSON use four client threads, 64 connections
+pins thread i to CPU 4+i for both measurements. A placement error fails
+the run. Plaintext and JSON use four client threads, 64 connections
 and 32 requests per client burst at both worker counts. A server still
 handles at most 16 requests per output batch. Health uses one thread and one
 connection with one outstanding request, including with four listeners:
@@ -81,7 +82,9 @@ requests per plaintext or JSON batch. This p99 is not the latency of a
 32-request throughput burst.
 Each connection sends the next batch after receiving the full preceding
 response. Compare every response with the wire oracle. No rate correction.
-Record 16,384 batches, evenly divided among the connections. Count elapsed
+On the same socket, validate and discard the first 32 batches per connection
+before collecting latency. An invalid warmup response fails the run.
+Record 16,384 further batches, evenly divided among the connections. Count elapsed
 time from before sending a batch to receiving its last response. Use the
 nearest-rank 99th percentile of 100 ns buckets (upper edges), retaining
 the histogram per round. Report the median of these percentiles across

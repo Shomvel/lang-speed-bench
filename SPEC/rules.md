@@ -50,7 +50,11 @@ Keep profiling separate from timing. Never present a count of static instruction
 as dynamic hardware events. Include both a clean release build and the rebuild
 after the same observable, single-source driver change.
 
-## Paired comparisons (paired-v1)
+## Paired comparisons (paired-v2)
+
+Version 2 retains the paired-v1 ordering, primary metrics and ratio estimator.
+It extends the probe test, checks HTTP tail stability and treats very short
+invocations as startup diagnostics. No existing raw run is relabelled.
 
 Before timing, set the build order from the sorted variant IDs. In each
 cycle of five rounds use offsets 0, +1, −1, +2, −2 modulo five, shifting
@@ -69,12 +73,23 @@ a comparison meeting any of these predeclared sensitivity checks:
 - **spread**: paired IQR is at least 10% of the paired median.
 - **drift**: dividing the old ratio of medians by the paired median gives
   a value at least 0.05 away from one.
-- **probe**: the split test fires on either build's core-speed probes or
-  on the two series pooled together.
-  After every scored serial file invocation a separate process on CPU 2 times
-  one million dependent integer steps with thread CPU time. The harness
-  checks its output. This is a speed indicator, not a direct measurement
-  of clock frequency. Guest frequency controls need not be available.
+- **probe**: after every measured file command or HTTP throughput window,
+  separately time one million dependent integer steps using thread CPU time.
+  Start one process per worker CPU (2 for one lane, 0–3 concurrently for
+  four) and check its result. For HTTP, do this after server shutdown and
+  before the separate latency run. Save all values in `probe_cpus_ns` and
+  their median in `probe_ns`. For **each CPU** check the two builds separately
+  and the same CPU pooled across the two builds. Flag a central split as
+  above, P80/P20 − 1 ≥ 8%, **or** IQR/median ≥ 5%. Percentiles use linear
+  interpolation at (n − 1)p, including the observed endpoints. A continuous
+  change can trip the last two tests without a single large step. This is
+  a speed indicator, not a clock frequency measurement or a time correction.
+- **tail**: in either HTTP series the separately measured batch p99s have a
+  central split, P80/P20 − 1 ≥ 20%, or IQR/median ≥ 10%. Keep p99 and
+  throughput observations but withhold that comparison's throughput ratio.
+- **startup**: the median full file invocation on either side is below 5 ms.
+  Report process times only. This covers short SAT and JSON commands alike;
+  it does not estimate or subtract any particular loader cost.
 - **client**: in either pipelined HTTP series the client uses a median
   of at least 3.6 of its four cores. Below this threshold, scheduling,
   connection distribution and the loopback stack can still limit rates.
@@ -88,6 +103,31 @@ Flagged comparisons retain raw samples, medians, spreads and reasons;
 do not trim slow observations or retry individual variants to rescue a
 score. A rerun is a new experiment. Historical receipts without this
 policy retain their original rotation and ratio-of-medians semantics.
+
+### Paired comparisons (paired-v1)
+
+The [frozen v1 contract](https://github.com/Shomvel/lang-speed-bench/blob/e4a77dbfbab0a2c6fed03d8b00a4c2a6f1bd8525/SPEC/rules.md)
+used only the split test for serial file probes. It had no worker probes
+for HTTP or four-core commands, no `tail` or `startup` flag, and five
+unwarmed BFS diagnostic rounds. The verifier replays those receipts using
+the original rules; the v1 oracle manifest still covers exactly the same
+98 independent checks and 36 timed invocations for v2.
+
+## Release build budget
+
+Use exactly CPUs 0–7 for all builds. Measure a clean application build and
+then the observable driver edit, one variant at a time. Compile independent
+C++ translation units with up to eight concurrent processes; collect every
+success before linking. Rebuild only the driver and relink on edit. Cargo,
+Zig and Blood choose their own job schedules within the same CPU budget.
+Measure staging and inspection outside both clocks.
+
+Do not request DWARF. Zig uses `.strip = true`, Blood omits `--symbols`,
+and C++ and Rust use their release defaults. Reject measured ELFs with
+nonzero `.debug_*` or `.zdebug_*` bytes. Ordinary linker symbol tables may
+remain. Disassemble the actual measured ELF; missing symbols are unavailable,
+not zero-sized functions. Never attribute code from a different symbols-on
+build to that executable.
 
 ## What a sample includes
 
