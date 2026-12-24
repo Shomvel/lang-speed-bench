@@ -21,7 +21,7 @@ the input generator nor the independent reference is linked into a contender.
 | [JSON](../workloads/atomic/jq) | 17 / 31 | Iterative parser, four-word tokens, decoded-string arena, fixed filters, ordered serialization | [jq](../harness/oracles/queries.py) runs on the whole document, including for the four-process projections; depth 512 uses a known compact fixture |
 | [HTTP](../workloads/atomic/http) | 6 / 2 | Nonblocking epoll, 128 slots per process, 8 KiB input and 4 KiB output, 16-response batches, user code handles framing, routes and writes | [Wire transcript](../harness/oracles/http.py) at each worker count, including fragmented and invalid requests, slow reader and reuse-port distribution |
 | [B+ tree](../workloads/atomic/btree) | 2 / 4 | 32 slots per page, two key widths, split before descent, borrow then merge, free list and root collapse | [Direct addressing](../workloads/atomic/btree/bench.py), ordered scans and seven folds over each trace |
-| [BFS](../workloads/atomic/bfs) | 2 / 7 | CSR decode, queue/bitmap switching, scout thresholds 15 and 18, private frontiers and atomic discovery in four-thread mode | [FIFO traversal](../workloads/atomic/bfs/bench.py) checks whole distance histograms, including unreachable vertices, plus separate decode and repeated-traversal modes |
+| [BFS](../workloads/atomic/bfs) | 2 / 7 | CSR decode, queue/bitmap switching, scout thresholds 15 and 18, private frontiers and atomic discovery in four-lane mode | [FIFO traversal](../workloads/atomic/bfs/bench.py) checks whole distance histograms, including unreachable vertices, plus separate decode and repeated-traversal modes |
 | [Raster](../workloads/atomic/raster2d) | 1 / 2 | FP32 cubic subdivision, active edges, 4 × 4 coverage, 16 × 16 premultiplied tiles | [Integer Bernstein evaluation](../workloads/atomic/raster2d/bench.py) and full RGBA frame, including a translucent test scene |
 | [CDCL](../workloads/atomic/cdcl-sat) | 3 / 3 | Two watches in a clause arena, first UIP, integer VSIDS heap, phase saving, restarts and stable compaction | [Clause and proof checker](../workloads/atomic/cdcl-sat/bench.py) validates two assignments and 788 RUP steps for UNSAT |
 | [Wasm](../workloads/subsystems/mini-wasm) | 1 / 2 | Decode, validate, lower, link, interpret 172 MVP opcodes using explicit frames and a value stack | [Spec and V8](08-mini-wasm.md): 18,903 records, then fixed-clock CoreMark result plus full exported memory; no text parser |
@@ -100,7 +100,9 @@ Blood package files are not separate translation units in the Rust sense.
   Read [the client contract](03-http.md) before interpreting throughput.
 - **BFS:** reuse three helper lanes with the caller as lane zero for
   all roots and levels. C++ and Zig use semaphores, Rust scoped threads
-  and channels, Blood its task pool. The [extra passes](05-bfs.md#separate-diagnostics)
+  and channels, Blood its task pool. The [thread traces](../results/diagnostics/bfs/)
+  show three extra OS threads for C++, Rust and Zig and four for Blood,
+  whose runtime also starts a rescue thread. The [extra passes](05-bfs.md#separate-diagnostics)
   estimate traversal cost separately from the scored process time.
 - **Raster:** nonnegative span endpoints, tile indexes and compositing
   arithmetic use unsigned integers. Edge deltas, signed winding and

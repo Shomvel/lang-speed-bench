@@ -64,9 +64,10 @@ the final burst drained per connection. The median p99 is over the **25
 batch p99s**, not the pooled requests. See the [client calibration](diagnostics/http/)
 and the [same-guest implementation comparison](diagnostics/implementation/).
 The [thread CPU diagnostic](diagnostics/http/#can-one-client-thread-still-be-saturated)
-also samples each native client worker. These are separate diagnostics with
-their own builds and schedules.
-They contribute no observations to a scored run.
+also samples each native client worker. A separate [BFS thread trace](diagnostics/bfs/)
+checks worker reuse across levels, roots and repeated traversals. These
+experiments have their own builds and schedules. They contribute no
+observations to a scored run.
 
 ### Sensitivity to round order
 

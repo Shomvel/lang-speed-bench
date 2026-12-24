@@ -1,0 +1,172 @@
+{
+  "archive": "165b99360f3ecb79e8e58d1d5dc92c851019fa314b277b19fc99b1c664f79311",
+  "builds": {
+    "blood": "0d60bdca621dfdf80204940dc210743cb9a204f28f18e1b63144040b0ce52073",
+    "cpp": "cd26d8a9062d95f13dcbde5f7e0f00d22100bf805de98246de0cafb5949596bb",
+    "rust": "8ee63a11b351231b5394475b0ca50d4da4ef095b9669377b47e3e4bac6b05a23",
+    "zig-fast": "4fc18ef52082de1915f66e9c89168a6cd05ae0bfcab3e653e3f8693d7c949a3a",
+    "zig-safe": "112f3a1bea9b7da632a196675505226bbdf689d3adbfb202882d7632247267ec"
+  },
+  "command_exit": 0,
+  "control": {
+    "created": 6,
+    "created_by_leader": 6,
+    "exited": 6,
+    "lost": 0,
+    "peak_helpers": 3,
+    "trace": "C1 C2 C3 E3 E1 E2 C4 C5 C6 E4 E6 E5"
+  },
+  "csv_sha256": "928cb290ed6d5301b013f834779158fb2892b6f9fb616daf39c31f1748c448b6",
+  "fifo_gates_per_build": 7,
+  "graphs": {
+    "path-repeat.csr": {
+      "arcs": 2046,
+      "bytes": 12336,
+      "input_sha256": "3fc12196a9f2126c1e6f39658cc72a9c5d78ea0f220ff0e04fb5d857c8a6471a",
+      "levels_per_pass": 6402,
+      "max_depth": 1023,
+      "root_sequence": [
+        0,
+        1023,
+        512,
+        0,
+        1024,
+        256,
+        1023,
+        0
+      ],
+      "sequence_repeats": 1,
+      "sha256": "e551477f03d75754a3d23cb954927fbe08784b26d9a62fbdb305c6230cafd61b",
+      "vertices": 1025
+    },
+    "rmat20.csr": {
+      "arcs": 31403494,
+      "bytes": 129808316,
+      "input_sha256": "ead3c195bad9e4d9dcd99a1d3ebafdc140eae1b0ca30aaf27589f983eecd4c3a",
+      "levels_per_pass": 25,
+      "max_depth": 6,
+      "output_per_pass": "010000000b2706000600000001000000b101000027b00300310b0600d51b000016000000020000000b270600060000000100000007000000b76e0000934a08005e1e010045010000030000000b27060007000000010000000f000000ecaf0000a157080075d00000e200000001000000050000000b27060006000000010000008900000048f40100509b0700994800003a000000",
+      "root_sequence": [
+        1,
+        2,
+        3,
+        5
+      ],
+      "sequence_repeats": 1,
+      "sha256": "5b4cd30ef82bb59d9dff9da53bf921be03e3808f4234318d7310736fe236306f",
+      "vertices": 1048576
+    },
+    "star64.csr": {
+      "arcs": 4096,
+      "bytes": 24860,
+      "input_sha256": "f13a4e88d9010800718a3a24ca6c013fdcb5abf7e731c33e12b9629fae764123",
+      "levels_per_pass": 144,
+      "max_depth": 2,
+      "root_sequence": [
+        0,
+        2049,
+        1,
+        2048
+      ],
+      "sequence_repeats": 16,
+      "sha256": "be4953263a9bdfea5bd213a42cd7e2a1ddc6ddc387d1e8008d6234b26f749fd2",
+      "vertices": 2050
+    }
+  },
+  "guest": {
+    "cpus": 8,
+    "network": "offline",
+    "ram_mib": 16384,
+    "removed_code": 404
+  },
+  "inputs": 40,
+  "launch": {
+    "artifacts": {
+      "child.py": "2f074fed353e1040a95af737d99ca826f9eace1043af5d80e73ba4c1d27886e3",
+      "fixtures.py": "24edc402c200db0c603534b3ced928e5c36d20b14bd640fabd1b5f2530787fd1",
+      "guest.py": "f52dcc14e6b607a2221994960c4184cad580d0889568af2760d17227f1a0ff44",
+      "worker_observer.py": "584b04b7756fc418f8ba9240ddeec3433017f7b34c93b438495b32303439bdd0"
+    },
+    "command_sha256": "f58b2886c2be2e6d48479f9ccf08b6abccf02f059517648f51bcf3f9e41376f1",
+    "execution": "taskset -c MASK env BLOOD_THREADS=LANES BINARY bfs MODE FILE",
+    "interval_sleep_ms": 1,
+    "masks": {
+      "1t": "2",
+      "4t": "0-3",
+      "4tx8": "0-3"
+    },
+    "observer": "4-7",
+    "perf": "perf record -q -B -N -e dummy:u -o TRACE -- CHILD",
+    "perf_task_records": "FORK and EXIT; only the child process; no system-wide collection",
+    "probes": "Own child: /proc task list, thread starttime, affinity and schedstat runtime"
+  },
+  "method": "3baeeb7e97d920b767ddaaa673a99244bdc64fc733b3b900e7a84d7fbd2a6e88",
+  "modes": {
+    "1t": {
+      "all_threads_progressed_in_one_interval": 6,
+      "complete_team_observed": 15,
+      "created": 0,
+      "exited": 0,
+      "lost": 0,
+      "mask_mismatches": 0,
+      "max_created": 0,
+      "min_created": 0,
+      "n": 15,
+      "peak_helpers": [
+        0
+      ],
+      "polling_missed_entire_run": 0,
+      "root_visits": 380,
+      "total_levels": 32855
+    },
+    "4t": {
+      "all_threads_progressed_in_one_interval": 14,
+      "complete_team_observed": 15,
+      "created": 48,
+      "exited": 48,
+      "lost": 0,
+      "mask_mismatches": 0,
+      "max_created": 4,
+      "min_created": 3,
+      "n": 15,
+      "peak_helpers": [
+        3,
+        4
+      ],
+      "polling_missed_entire_run": 0,
+      "root_visits": 380,
+      "total_levels": 32855
+    },
+    "4tx8": {
+      "all_threads_progressed_in_one_interval": 15,
+      "complete_team_observed": 15,
+      "created": 48,
+      "exited": 48,
+      "lost": 0,
+      "mask_mismatches": 0,
+      "max_created": 4,
+      "min_created": 3,
+      "n": 15,
+      "peak_helpers": [
+        3,
+        4
+      ],
+      "polling_missed_entire_run": 0,
+      "root_visits": 3040,
+      "total_levels": 262840
+    }
+  },
+  "perf": {
+    "sha256": "050e40b20bd060ba1422c538bcb59e0b5ebf6dc83b93b828cb18cacd9c3621fb",
+    "version": "perf version 6.8.12"
+  },
+  "raw_files": {
+    "out/SHA256SUMS": "026bacaa7cf822583c77dbcddbb58c97b80dadb3d54ac83ffe5d03839dc6c1bb",
+    "out/candidate.json": "0a4e3d285b67cca7f231a4a563ee2a3d338cc0789d7a0a900eedc4b6a520baf4",
+    "out/raw.jsonl": "b77341d3c0fb2ebf1f56c72b4b04e2def56881348d92bccaa41b3a18689a5805"
+  },
+  "revision": "43316d3d789d64cadabe8f345751bb1e6c438ffc",
+  "sources": 46,
+  "tools": "cad77829896c3f1bf42e3acc2bbe95efc18aecdf3929cbd999646b74de8a9697",
+  "tree": "ae0d77a01d213994423b3711abf916bd9080f162"
+}

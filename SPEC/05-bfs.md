@@ -57,6 +57,13 @@ invariant. The timed path decodes offsets and neighbors into owned u32 arrays.
   before any frontier mutation. Include pool startup and teardown in the
   command. In `1t` run inline without helper threads, with `BLOOD_THREADS=1`.
 
+The budget is four **logical lanes** on CPUs 0–3. It does not require
+identical kernel task counts. In the [thread lifetime check](../results/diagnostics/bfs/),
+C++, Rust and both Zig builds added three threads to the caller. Blood
+0.0.21 also started a runtime rescue thread. This thread manages the pool;
+it is not a fifth traversal lane. The runtime shares the same four CPUs
+and its costs remain in the end-to-end measurement.
+
 ## Separate diagnostics
 
 The main `1t` and `4t` measurements remain end to end. Three extra modes
