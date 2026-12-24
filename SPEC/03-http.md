@@ -37,12 +37,26 @@ A valid control GET /__stop must send the health response with close and then
 exit 0. This route is used only after measurement. The harness shuts down
 workers one by one on new connections.
 
-Use the pinned TechEmpower pipeline script with wrk --latency for 2 s per
+Use the pinned TechEmpower pipeline script with wrk for 2 s per
 sample: 4 threads, c16/p16 for plaintext and JSON; 1 thread, c1/p1 for health.
 Start fresh servers each time; exclude listener startup and shutdown from
 throughput. Run one worker on CPU 2 and four workers
 on CPUs 0–3 (one core per worker); wrk runs on CPUs 4–7. The four-worker health
 case still measures a single connection. Reject socket, timeout, non-2xx and
 protocol errors. This is a workload inspired by TFB, not an official TFB score.
-The latency distribution is wrk's: pipelined measurements cover a batch.
-Do not interpret its p99 as the latency of one independent request.
+
+## Latency
+
+wrk 4.1.0 corrects its histogram using request counts, but its pipelined
+observations are batches. This can even print a zero p99 below a positive
+median. Use wrk **only for throughput**. After each throughput run, start a
+fresh server group and run the separate [latency probe](../harness/latency.cpp)
+on CPUs 4–7 with the same worker, thread, connection and pipeline counts.
+Each connection sends the next batch after receiving the full preceding
+response. Compare every response with the wire oracle. No rate correction.
+Record 16,384 batches, evenly divided among the connections. Count elapsed
+time from before sending a batch to receiving its last response. Use the
+nearest-rank 99th percentile of 100 ns buckets (upper edges), retaining
+the histogram per round. Report the median of these percentiles across
+rounds. This is a **16-request batch** for plaintext and JSON, and **one
+request** for health. Resource counters describe the wrk run only.

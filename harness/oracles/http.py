@@ -1,5 +1,6 @@
 """Byte oracle and wrk lifecycle. All services remain on guest loopback."""
 from concurrent.futures import ThreadPoolExecutor
+from collections import Counter
 from contextlib import ExitStack
 import hashlib
 import os
@@ -7,13 +8,16 @@ from pathlib import Path
 import re
 import signal
 import socket
+import struct
 import subprocess
 import tempfile
 import time
 
 from harness.measure import hwm, pinned, reap, totals
+from harness.build import digest
 
 PIPELINE = Path(__file__).resolve().parents[1] / "pipeline.lua"
+LATENCY_COUNT = 16384
 CASES = [dict(name=f"http/{route}/{workers}w", slug="http", cores=workers, route=route,
               connections=1 if route == "health" else 16, pipeline=1 if route == "health" else 16)
          for workers in (1, 4) for route in ("plaintext", "json", "health")]
@@ -222,19 +226,62 @@ def check(bins, checks):
             raise ValueError("inconsistent HTTP transcript")
         checks.append(dict(workload="http", mode="protocol", cores=workers, variants=variants,
                            sha256=variants["cpp"]["sha256"], reject=False))
-    return CASES
+    return [case.copy() for case in CASES]
 
 
 def parse_wrk(text):
     if "Socket errors:" in text or "Non-2xx or 3xx" in text:
         raise ValueError(f"wrk errors: {text}")
     rps = re.search(r"^Requests/sec:\s+([0-9]+(?:\.[0-9]+)?)\s*$", text, re.M)
-    p99 = re.search(r"^\s*99%\s+([0-9]+(?:\.[0-9]+)?)(us|ms|s)\s*$", text, re.M)
     requests = re.search(r"([0-9]+) requests in ", text)
-    if not rps or not p99 or not requests or not float(rps[1]) or not int(requests[1]):
+    if not rps or not requests or not float(rps[1]) or not int(requests[1]):
         raise ValueError(f"invalid wrk output: {text}")
-    scale = {"us": 1, "ms": 1000, "s": 1000000}[p99[2]]
-    return dict(rps=float(rps[1]), p99_us=float(p99[1]) * scale, requests=int(requests[1]))
+    return dict(rps=float(rps[1]), requests=int(requests[1]))
+
+
+def prepare(scratch, cases):
+    """The latency probe is a separate client, never part of a contender."""
+    client = scratch / "latency"
+    cmd = ["clang++", "-std=c++20", "-O3", "-pthread", "-fno-exceptions", "-fno-rtti",
+           str(PIPELINE.with_name("latency.cpp")), "-o", str(client)]
+    subprocess.run(cmd, check=True, timeout=120)
+    for case in cases:
+        case["client"] = client
+        for label, fn in [("request", request), ("response", response)]:
+            path = scratch / (case["route"] + "." + label)
+            path.write_bytes(fn(case["route"]) * case["pipeline"])
+            case[label] = path
+    return dict(command=cmd, sha256=digest(client), samples=LATENCY_COUNT,
+                bucket_ns=100, method="closed loop, nearest rank, upper bucket edge")
+
+
+def percentile(histogram):
+    total = 0
+    previous = 0
+    p99 = None
+    for upper, count in histogram:
+        if type(upper) is not int or upper <= previous or type(count) is not int or count < 1:
+            raise ValueError("invalid latency histogram")
+        previous = upper
+        total += count
+        if p99 is None and total * 100 >= 99 * LATENCY_COUNT:
+            p99 = upper / 10
+    if total != LATENCY_COUNT:
+        raise ValueError("incomplete latency histogram")
+    return p99
+
+
+def latency(binary, case):
+    clients = case["connections"]
+    with Server(binary, case["cores"]) as server:
+        args = ["taskset", "-c", "4-7", case["client"], str(server.port), str(min(clients, 4)),
+                str(clients), str(LATENCY_COUNT // clients), case["request"], case["response"]]
+        result = subprocess.run(args, capture_output=True, check=True, timeout=15)
+    if result.stderr or len(result.stdout) != 8 * LATENCY_COUNT:
+        raise ValueError(f"bad latency capture: {len(result.stdout)} bytes, {result.stderr[:200]!r}")
+    bins = Counter((ns + 99) // 100 for ns, in struct.iter_unpack("<Q", result.stdout))
+    histogram = sorted(bins.items())
+    return dict(p99_us=percentile(histogram), latency_100ns=histogram)
 
 
 def sample(binary, case, events=None):
@@ -246,7 +293,7 @@ def sample(binary, case, events=None):
                                      ",".join(events), "-p", ids], stderr=perf_data)
             time.sleep(.15)
         clients = case["connections"]
-        args = ["taskset", "-c", "4-7", "wrk", "--latency", "-t", str(min(clients, 4)),
+        args = ["taskset", "-c", "4-7", "wrk", "-t", str(min(clients, 4)),
                 "-c", str(clients), "-d", "2s", "-s", PIPELINE,
                 f"http://127.0.0.1:{server.port}/{case['route']}", "--", str(case["pipeline"])]
         try:
@@ -268,4 +315,4 @@ def sample(binary, case, events=None):
             if not set(events).issubset(counters):
                 raise ValueError(f"cannot profile servers: {text}")
             return counters
-    return dict(wall_s=elapsed, **load, **server.stats, wrk=job.stdout)
+    return dict(wall_s=elapsed, **load, **server.stats, wrk=job.stdout, **latency(binary, case))

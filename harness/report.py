@@ -58,11 +58,14 @@ def markdown(summary, env):
         raise ValueError("build list does not match report columns")
     builds = {k: env["builds"][k] for k in columns}
     heading = " | ".join(f"{k} [{v['safety']}]" for k, v in builds.items())
+    latency = ("p99 is the median of separately measured batch p99s (16 requests for "
+               "plaintext and JSON, one for health). " if "latency_client" in env
+               else "HTTP cells also include median p99 latency. ")
     rows = ["# Aligned Native", "",
             f"Source: `{env['revision']}`. {summary['rounds']} measured rounds, "
             f"{summary['count']} samples. Two warmups discarded. No outlier removal.", "",
             "Median ± MAD in ms or requests/s; parenthesized values are speedups vs C++. "
-            "HTTP cells also include median p99 latency. IQR and range are in summary.json.", "",
+            + latency + "IQR and range are in summary.json.", "",
             f"| Case | Unit | {heading} |", "|---|---|" + "---:|" * len(builds)]
     for case, group in summary["results"].items():
         metric = group["metric"]

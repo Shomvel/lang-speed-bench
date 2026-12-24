@@ -8,6 +8,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from harness.report import summarize, markdown
+from harness.oracles.http import parse_wrk, percentile
 
 
 def verify(directory, revision=None, rounds=None):
@@ -32,6 +33,12 @@ def verify(directory, revision=None, rounds=None):
                     (code <= 0 if check["reject"] else code != 0) for code in v["exit"]):
                 raise ValueError("invalid oracle receipt")
     samples = [json.loads(line) for line in data["samples.jsonl"].splitlines()]
+    for row in samples:
+        if row["case"].startswith("http/"):
+            if percentile(row["latency_100ns"]) != row["p99_us"]:
+                raise ValueError("HTTP latency differs from histogram")
+            if any(row[k] != v for k, v in parse_wrk(row["wrk"]).items()):
+                raise ValueError("HTTP throughput differs from wrk log")
     cases = list(dict.fromkeys(r["case"] for r in samples))
     if set(cases) != set(env["profiles"]):
         raise ValueError("incomplete case list")

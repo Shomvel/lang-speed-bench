@@ -19,7 +19,7 @@ from harness.oracles import inflate, queries, http
 
 ARTIFACTS = ("env.json", "samples.jsonl", "summary.json", "report.md")
 HOT = {"jq": ["parse_value", "parseValue", "json_tape", "jq.main.", "jq::", ".jq."],
-       "http": ["header_len", "parse_request", "bench_http", "http.main.", "http::", ".http.", "Client::"],
+       "http": ["header_len", "parse_request", "bench_http(", "http.main.", "::http::", ".http.", "Client::"],
        "zlib": ["inflate_block", "inflate_gzip", "Huff::", "Huff.", ".zlib.", "zlib::",
                 "huff_build", "inflateGzip", "zlib.main."]}
 
@@ -91,7 +91,9 @@ def execute(args):
         if "jq" in src:
             cases.extend(queries.check(DATA, scratch, gate))
         if "http" in src:
-            cases.extend(http.check(bins, env["checks"]))
+            services = http.check(bins, env["checks"])
+            env["latency_client"] = http.prepare(scratch, services)
+            cases.extend(services)
         if not cases or len({c["name"] for c in cases}) != len(cases):
             raise ValueError("no benchmark cases or duplicate labels")
         events = env["perf"]["supported"]

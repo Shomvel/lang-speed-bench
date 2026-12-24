@@ -75,7 +75,9 @@ def disassembly(binary, workloads):
     matches = {}
     for slug, hints in workloads.items():
         selected = [s for s in ranked
-                    if not any(x in s for x in ("miniz_oxide", "std.compress", "compress.flate", "std::io"))
+                    if not any(x in s for x in ("miniz_oxide", "std.compress", "compress.flate",
+                                               "compress.zlib.", "std::io", "core::ptr::drop_in_place",
+                                               "array_list.ArrayListAligned"))
                     and any(h.lower() in s.lower() for h in hints)]
         matches[slug] = {s: names[s] for s in selected[:8]}
     return dict(instructions=sum(names.values()), by_workload=matches,
