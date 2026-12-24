@@ -5,10 +5,48 @@ import unittest
 from unittest.mock import patch
 
 from harness import provenance, recount
-from harness.verify_results import verify_profiles
+from harness.report import POLICY
+from harness.verify_results import checked_cases, verify_profiles, verify_sample
 
 
 class Receipts(unittest.TestCase):
+    def test_timed_mode_must_match_its_own_positive_check(self):
+        original = Path(__file__).resolve().parents[1] / "results/20261224-linux-x86_64-v3/env.json"
+        checks = [g for g in json.loads(original.read_bytes())["checks"] if g["workload"] == "btree"]
+        cases = [dict(name=f"btree/ycsb10m-{m}", mode=m, paths=["ycsb10m.bin"], slug="btree", cores=1)
+                 for m in ("u64", "key16")]
+        env = dict(workloads=["btree"], checks=checks, case_order=[c["name"] for c in cases])
+        checked_cases(env, cases)
+        with self.assertRaisesRegex(ValueError, "independent checks"):
+            checked_cases(dict(env, checks=checks[1:]))
+        for change in (dict(mode="key16"), dict(paths=["small.bin"]), dict(cores=4)):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "invocation"):
+                checked_cases(env, [dict(cases[0], **change), cases[1]])
+
+    def test_count_processes_not_threads(self):
+        sample = dict(worker_peaks_kib=[123], wall_s=1, user_s=.9, system_s=.1,
+                      minor_faults=1, major_faults=0, voluntary_switches=1, involuntary_switches=1)
+        verify_sample(dict(sample, case="bfs/rmat20-4t"), 4)
+        for case in ("jq/access/name/4t", "http/json/4w"):
+            with self.subTest(case=case), self.assertRaisesRegex(ValueError, "measured workers"):
+                verify_sample(dict(sample, case=case), 4)
+        for metric in ("rps", "p99_us"):
+            with self.subTest(metric=metric), self.assertRaisesRegex(ValueError, "HTTP metric"):
+                verify_sample(dict(sample, case="bfs/rmat20-4t", **{metric: 100}), 4)
+
+    def test_profile_counts_drained_batches_separately_from_throughput(self):
+        case = "http/json/4w"
+        load = dict(throughput="125000 2000000000 5600000000\n", client_cores=2.8,
+                    client_cpu_s=5.6, requests=2_001_024, drained_requests=1024, rps=1_000_000)
+        env = dict(perf={"supported": ["instructions"]}, profiles={case: {"cpp": {"instructions": 40}}},
+                   accounting={}, comparison=POLICY, profile_loads={case: {"cpp": load}},
+                   latency_client={"cases": {case: dict(connections=64, pipeline=16)}})
+        verify_profiles(env, ["cpp"])
+        for key in ("requests", "drained_requests", "client_cores", "rps"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "profile load"):
+                with patch.dict(load, {key: load[key] + 1}):
+                    verify_profiles(env, ["cpp"])
+
     def test_different_committed_source_invalidates_well_formed_run(self):
         pilot = Path(__file__).resolve().parents[1] / "results/20261224-linux-x86_64-v3-m1"
         env = json.loads((pilot / "env.json").read_bytes())

@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import time
 
+from harness.build_contract import ALLOCATOR
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 
@@ -54,9 +56,8 @@ def inspect(binary):
     stripped = binary.with_suffix(".stripped")
     subprocess.run(["strip", "-o", stripped, binary], check=True)
     imports = subprocess.check_output(["nm", "-D", "--undefined-only", binary], text=True)
-    allocator = sorted({line.split()[-1] for line in imports.splitlines() if line.strip()
-                        and re.search(r"\b(malloc|calloc|free|realloc|posix_memalign|aligned_alloc|"
-                                      r"mmap(?:64)?|munmap|malloc_usable_size|_Znwm|_Znam|_ZdlPv|_ZdaPv)(?:@|$)", line)})
+    allocator = sorted({fields[-1] for line in imports.splitlines()
+                        if (fields := line.split()) and ALLOCATOR.fullmatch(fields[-1])})
     return dict(bytes=binary.stat().st_size, stripped_bytes=stripped.stat().st_size, text_bytes=text,
                 sha256=digest(binary), ldd=deps.splitlines(), allocator_imports=allocator)
 

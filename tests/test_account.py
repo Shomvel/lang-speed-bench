@@ -50,6 +50,9 @@ print('stdout from contender')
             self.assertGreater(row["peak_rss_kib"], 0)
         self.assertTrue(all(f.is_file() for f in case["shards"]))
 
+    def test_fixed_work_probe_runs_separately(self):
+        self.assertGreater(measure.probe(self.base["account"]), 0)
+
     def test_never_accept_failed_children(self):
         for mode in ["stderr", "fail"]:
             with self.subTest(mode=mode), self.assertRaises(RuntimeError):

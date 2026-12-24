@@ -6,6 +6,9 @@ import subprocess
 import tempfile
 
 from harness.build import digest
+from harness import report
+
+PROBE_RESULT = 0x8318eac34ad39d38
 
 
 def hwm(pid):
@@ -62,6 +65,15 @@ def prepare(scratch, cases):
                 memory="sum of wait4 worker peaks; live VmHWM for HTTP")
 
 
+def probe(executable):
+    job = subprocess.run(["taskset", "-c", "2", executable, "probe"], check=True,
+                         timeout=5, capture_output=True)
+    ns, result = map(int, job.stdout.split())
+    if job.stderr or ns <= 0 or result != PROBE_RESULT:
+        raise ValueError("invalid core speed sentinel")
+    return ns
+
+
 def sample(binary, case):
     paths = case.get("shards") or case["paths"]
     mode = "shards" if case.get("shards") else ("threads" if case["cores"] == 4 else "serial")
@@ -81,6 +93,16 @@ def sample(binary, case):
                             involuntary_switches=involuntary))
     peaks = [worker["peak_rss_kib"] for worker in workers]
     return dict(wall_s=int(wall) / 1e9, worker_peaks_kib=peaks, **totals(workers))
+
+
+def bfs_diagnostics(bins, cases):
+    """In a separate block, vary traversals per read without changing scored samples."""
+    modes = {c["mode"]: c for c in cases}
+    rows = []
+    for i, variant, order in report.bfs_schedule(sorted(bins)):
+        rows.append(dict(round=i, variant=variant, measurements=[
+            dict(mode=mode, **sample(bins[variant], modes[mode])) for mode in order]))
+    return rows
 
 
 def profile(binary, case, events):

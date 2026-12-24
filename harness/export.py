@@ -21,6 +21,13 @@ def cases(env, summary):
                        rounds=summary["rounds"], metric=metric,
                        **{k: dist[k] for k in ("median", "mad", "iqr", "min", "max")},
                        speedup_vs_cpp=scores["speedup"])
+            if "paired" in scores:
+                row.update(paired_median=scores["paired"]["median"],
+                           paired_iqr=scores["paired"]["iqr"],
+                           ratio_of_medians=scores["ratio_of_medians"],
+                           flags=",".join(scores["flags"]),
+                           client_cores=scores.get("client_cores", {}).get("median"),
+                           probe_ns=scores.get("probe_ns", {}).get("median"))
             # The pipeline depth describes the *separate* tail latency capture.
             batch = None
             if "p99_us" in scores:
@@ -79,10 +86,17 @@ def rotations(summary, samples):
             ref = median(groups[case, i, "cpp"])
             for variant in variants:
                 value = median(groups[case, i, variant])
-                yield dict(case=case, variant=variant, rotation=i + 1,
+                ratio = value / ref if metric == "rps" else ref / value
+                row = dict(case=case, variant=variant, rotation=i + 1,
                            first_round=i * width + 1, last_round=(i + 1) * width,
-                           metric=metric, median=value, cpp_median=ref,
-                           speedup_vs_cpp=value / ref if metric == "rps" else ref / value)
+                           metric=metric, median=value, cpp_median=ref, speedup_vs_cpp=ratio)
+                if "paired" in variants[variant]:
+                    pairs = zip(groups[case, i, variant], groups[case, i, "cpp"], strict=True)
+                    paired = median(x / y if metric == "rps" else y / x for x, y in pairs)
+                    flags = variants[variant]["flags"]
+                    row.update(paired_median=paired, ratio_of_medians=ratio,
+                               flags=",".join(flags), speedup_vs_cpp=None if flags else paired)
+                yield row
 
 
 TABLES = {"cases": cases, "builds": builds, "symbols": symbols}

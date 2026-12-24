@@ -349,5 +349,6 @@ def sample(binary, case, events=None):
                 raise ValueError(f"cannot profile servers: {text}")
             # perf covers the complete process, including the drained batches.
             load["requests"] += load["drained_requests"]
+            load["throughput"] = job.stdout
             return {key: counters[key] for key in events}, load
     return dict(wall_s=elapsed, **load, **server.stats, throughput=job.stdout, **latency(binary, case))

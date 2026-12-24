@@ -8,8 +8,51 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from harness.report import summarize, markdown
-from harness.oracles.http import CASES, WINDOW_NS, parse_throughput, parse_wrk, percentile
+from harness.report import POLICY, summarize, markdown
+from harness.build_contract import checked_plans
+from harness.oracles.http import CASES, LATENCY_COUNT, WINDOW_NS, parse_throughput, parse_wrk, percentile
+
+
+def checked_cases(env, timed=None):
+    """Bind the timed commands to the full oracle set, not just a workload name."""
+    lock = json.loads((Path(__file__).parent / "oracles" / "paired-v1.json").read_bytes())
+    gates = {}
+    for slug in env["workloads"]:
+        expected = lock[slug]
+        checks = [{k: v for k, v in row.items() if k != "variants"}
+                  for row in env["checks"] if row["workload"] == slug]
+        payload = json.dumps(checks, sort_keys=True, separators=(",", ":")).encode()
+        if len(checks) != expected["checks"] or hashlib.sha256(payload).hexdigest() != expected["sha256"]:
+            raise ValueError(f"missing or changed independent checks for {slug}")
+        # Ordinals refer to the ordered oracle transcript within this workload.
+        for name, ordinal in expected["timed_checks"].items():
+            gate = checks[ordinal - 1]
+            if gate["reject"] or name in gates:
+                raise ValueError(f"no unique successful check for {name}")
+            gates[name] = gate
+    if gates.keys() != set(env["case_order"]) or len(gates) != len(env["case_order"]):
+        raise ValueError("timed cases differ from the oracle contract")
+    if timed is not None:
+        if [case["name"] for case in timed] != env["case_order"]:
+            raise ValueError("wrong timed case order")
+        for case in timed:
+            name = case["name"]
+            gate = gates[name]
+            if gate["workload"] == "http":
+                matches = all(case.get(k) == v for k, v in next(c for c in CASES if c["name"] == name).items())
+            else:
+                shards = case.get("shards") or []
+                expected_shards = []
+                if gate["workload"] == "jq" and gate["cores"] == 4:
+                    stem = Path(gate["files"][0]).stem
+                    expected_shards = [f"{stem}-{i}.ndjson" for i in range(4)]
+                matches = (case["mode"] == gate["mode"]
+                           and [Path(p).name for p in shards] == expected_shards
+                           and len({Path(p).parent for p in shards or case["paths"]}) == 1
+                           and [Path(p).name for p in case["paths"]] == gate["files"])
+            if not matches or case["slug"] != gate["workload"] or case["cores"] != gate["cores"]:
+                raise ValueError(f"timed invocation differs from check for {name}")
+    return {name: gate["cores"] for name, gate in gates.items()}
 
 
 def verify_profiles(env, names):
@@ -35,6 +78,32 @@ def verify_profiles(env, names):
                 if (type(load["requests"]) is not int or load["requests"] <= 0
                         or not math.isfinite(load["rps"]) or load["rps"] <= 0):
                     raise ValueError("invalid HTTP profile load")
+                if env.get("comparison") == POLICY:
+                    config = env["latency_client"]["cases"][case]
+                    expected = parse_throughput(load["throughput"], config)
+                    expected["requests"] += expected["drained_requests"]
+                    if any(load[k] != v for k, v in expected.items()):
+                        raise ValueError("inconsistent HTTP profile load")
+
+
+def verify_sample(row, cores):
+    case = row["case"]
+    workers = cores if case.startswith(("jq/", "http/")) else 1
+    peaks = row["worker_peaks_kib"]
+    if len(peaks) != workers or any(type(p) is not int or p < 0 for p in peaks):
+        raise ValueError("wrong number of measured workers or invalid peak")
+    if not case.startswith("http/"):
+        if row.keys() & {"rps", "throughput", "client_cores", "client_cpu_s", "requests",
+                         "drained_requests", "p99_us", "latency_100ns", "wrk"}:
+            raise ValueError("HTTP metric on file workload")
+        if cores == 1 and (type(row.get("probe_ns")) is not int or row["probe_ns"] <= 0):
+            raise ValueError("missing serial speed sentinel")
+    if not math.isfinite(row["wall_s"]) or row["wall_s"] <= 0:
+        raise ValueError("invalid elapsed time")
+    for key in ("user_s", "system_s", "minor_faults", "major_faults",
+                "voluntary_switches", "involuntary_switches"):
+        if key not in row or not math.isfinite(row[key]) or row[key] < 0:
+            raise ValueError("missing or invalid process accounting")
 
 
 def verify(directory, revision=None, rounds=None, *, git=False, include_samples=False):
@@ -62,23 +131,41 @@ def verify(directory, revision=None, rounds=None, *, git=False, include_samples=
         raise ValueError("wrong schedule")
     if not env["checks"] or not env["profiles"]:
         raise ValueError("missing checks or profiles")
+    paired = env.get("comparison") == POLICY
+    if env.get("comparison") not in (None, POLICY) or (
+            not paired and "harness/oracles/paired-v1.json" in env["sources"]):
+        raise ValueError("unknown or missing comparison policy")
     for check in env["checks"]:
         if sorted(check["variants"]) != names:
             raise ValueError("missing correctness run")
         workers = check["cores"] if check["workload"] in ("jq", "http") else 1
         for v in check["variants"].values():
             if v["sha256"] != check["sha256"] or len(v["exit"]) != workers or any(
-                    (code <= 0 if check["reject"] else code != 0) for code in v["exit"]):
+                    type(code) is not int or (code <= 0 if check["reject"] else code != 0)
+                    for code in v["exit"]):
                 raise ValueError("invalid oracle receipt")
+            if paired and check["workload"] == "http":
+                accepted = v["accepted"]
+                if (len(accepted) != workers or sum(accepted) != (128 if workers == 1 else 96)
+                        or any(type(n) is not int or n <= 0 for n in accepted) or v["malformed"] != 32):
+                    raise ValueError("incomplete HTTP protocol check")
     samples = [json.loads(line) for line in data["samples.jsonl"].splitlines()]
+    if paired:
+        checked_plans(env)
+        cores = checked_cases(env)
+        if "accounting" not in env:
+            raise ValueError("missing worker accounting")
     client = env.get("latency_client", {})
     native = "throughput_ns" in client
     if native:
         expected = {c["name"]: dict(connections=c["connections"], pipeline=c["pipeline"],
                                     threads=min(c["connections"], 4)) for c in CASES}
-        if client["throughput_ns"] != WINDOW_NS or client["cases"] != expected:
+        if (client["throughput_ns"] != WINDOW_NS or client["cases"] != expected
+                or client["samples"] != LATENCY_COUNT or client["bucket_ns"] != 100):
             raise ValueError("wrong HTTP load configuration")
     for row in samples:
+        if paired:
+            verify_sample(row, cores[row["case"]])
         if "accounting" in env:
             if not row["worker_peaks_kib"] or sum(row["worker_peaks_kib"]) != row["peak_rss_kib"]:
                 raise ValueError("inconsistent memory accounting")
@@ -96,7 +183,10 @@ def verify(directory, revision=None, rounds=None, *, git=False, include_samples=
     if selected != set(env.get("workloads", selected)) or selected != {c["workload"] for c in env["checks"]}:
         raise ValueError("missing workload coverage")
     verify_profiles(env, names)
-    summary = summarize(samples, cases, names, env["rounds"])
+    if paired:
+        if native != ("http" in selected) or ("bfs_diagnostics" in env) != ("bfs" in selected):
+            raise ValueError("missing or unexpected native client or BFS diagnostics")
+    summary = summarize(samples, cases, names, env["rounds"], paired=paired)
     if summary != json.loads(data["summary.json"]):
         raise ValueError("summary differs from samples")
     if markdown(summary, env).encode() != data["report.md"]:

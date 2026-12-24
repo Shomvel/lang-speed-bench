@@ -44,24 +44,34 @@ cache a serialized JSON body or a complete response. Each response
 is exactly `HTTP/1.1 STATUS\r\nContent-Type: TYPE\r\nContent-Length: N\r\nConnection: keep-alive\r\n\r\nBODY`
 with `close` substituted when applicable, decimal N. No variable headers.
 A valid control GET /__stop must send the health response with close and then
-exit 0. This route is used only after measurement. The harness shuts down
+exit 0. A failed write closes only that connection. This route is used only after measurement. The harness shuts down
 workers one by one on new connections.
 
-Use the pinned TechEmpower pipeline script with wrk for 2 s per
-sample: 4 threads, c16/p16 for plaintext and JSON; 1 thread, c1/p1 for health.
-Start fresh servers each time; exclude listener startup and shutdown from
-throughput. Run one worker on CPU 2 and four workers
-on CPUs 0–3 (one core per worker); wrk runs on CPUs 4–7. The four-worker health
-case still measures a single connection. Reject socket, timeout, non-2xx and
-protocol errors. This is a workload inspired by TFB, not an official TFB score.
+## Throughput
+
+Start fresh servers for each measurement. Pin one server to CPU 2 or four
+servers individually to 0–3. The [native client](../harness/latency.cpp)
+runs on CPUs 4–7. Plaintext and JSON use four client threads, 64 connections
+and 16 requests per batch. Health deliberately uses one thread and one
+connection with one outstanding request, including with four listeners:
+it does not measure aggregate four-worker capacity.
+
+All connections must open before releasing a common start gate. Count
+complete, byte-validated batches in a two-second monotonic interval.
+There is one batch in flight per connection. Drain and validate the final
+batch on each connection without adding it to the numerator. Any timeout,
+socket error or incorrect response invalidates the sample. The client emits
+batch count, window nanoseconds and consumed process CPU nanoseconds.
+Record client core usage separately from the servers. Server resource
+accounting includes setup and teardown; the throughput window excludes both.
+Separate perf runs include drained requests in their own request count.
+The older wrk c16/p16 receipts measure a different client and concurrency;
+do not pool them with these data. This is not an official TFB score.
 
 ## Latency
 
-wrk 4.1.0 corrects its histogram using request counts, but its pipelined
-observations are batches. This can even print a zero p99 below a positive
-median. Use wrk **only for throughput**. After each throughput run, start a
-fresh server group and run the separate [latency probe](../harness/latency.cpp)
-on CPUs 4–7 with the same worker, thread, connection and pipeline counts.
+After each throughput run start a fresh server group. Run the same client
+in its separate latency mode with the same connection and pipeline counts.
 Each connection sends the next batch after receiving the full preceding
 response. Compare every response with the wire oracle. No rate correction.
 Record 16,384 batches, evenly divided among the connections. Count elapsed
@@ -69,4 +79,4 @@ time from before sending a batch to receiving its last response. Use the
 nearest-rank 99th percentile of 100 ns buckets (upper edges), retaining
 the histogram per round. Report the median of these percentiles across
 rounds. This is a **16-request batch** for plaintext and JSON, and **one
-request** for health. Resource counters describe the wrk run only.
+request** for health. Resource counters describe the throughput run only.

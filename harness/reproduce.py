@@ -9,6 +9,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from harness.verify_results import verify
+from harness.build_contract import checked_plans
+from harness.report import POLICY
 
 
 def image_for(revision, workloads):
@@ -33,8 +35,11 @@ def contract(receipt):
     # not a failure to reproduce the experiment.
     fixed = {k: receipt.get(k) for k in (
         "revision", "sources", "tools", "tool_lock_sha256", "image_recipe_sha256", "inputs",
-        "rounds", "warmups", "columns", "workloads", "case_order")}
-    fixed["builds"] = {k: v["safety"] for k, v in receipt["builds"].items()}
+        "rounds", "warmups", "columns", "workloads", "case_order", "comparison")}
+    client = receipt.get("latency_client", {})
+    fixed["load"] = {k: client.get(k) for k in ("cases", "throughput_ns", "samples", "bucket_ns")}
+    fixed["builds"] = (checked_plans(receipt) if receipt.get("comparison") == POLICY else
+                       {k: v["safety"] for k, v in receipt["builds"].items()})
     fixed["checks"] = [{k: v for k, v in check.items() if k != "variants"}
                        for check in receipt["checks"]]
     return fixed

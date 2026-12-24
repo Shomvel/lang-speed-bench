@@ -45,8 +45,26 @@ static void launch(char **args, int lane, int lanes, int parallel, int output, p
     _exit(126);
 }
 
+// Optional speed sentinel. Run as a separate command on the serial core,
+// never inside a measured interval. The dependent integer chain has fixed
+// work; CPU time excludes ordinary descheduling. This is not a MHz reading.
+static int probe(void) {
+    struct timespec before, after;
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &before)) return 1;
+    uint64_t x = 1;
+    for (int i = 0; i < 1000000; ++i) {
+        x ^= x >> 31;
+        x *= UINT64_C(0x9e3779b97f4a7c15);
+    }
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &after)) return 1;
+    long long ns = (after.tv_sec - before.tv_sec) * 1000000000LL + after.tv_nsec - before.tv_nsec;
+    printf("%lld %llu\n", ns, (unsigned long long)x);
+    return fflush(stdout) != 0 || ns <= 0;
+}
+
 // Usage: account serial|threads|shards /abs/path/to/binary slug mode file ...
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "probe")) return probe();
     if (argc < 6) return 2;
     int lanes = !strcmp(argv[1], "shards") ? 4 : 1;
     int parallel = !strcmp(argv[1], "threads");

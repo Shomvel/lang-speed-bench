@@ -17,6 +17,8 @@ from env.verify import verify, DATA
 from env import extras
 from harness import build, measure, report
 from harness.oracles import inflate, queries, http
+from harness.verify_results import checked_cases
+from harness.build_contract import checked_plans
 
 ARTIFACTS = ("env.json", "samples.jsonl", "summary.json", "report.md")
 DEFAULT = ("zlib", "jq", "http", "btree", "bfs", "raster2d", "cdcl-sat",
@@ -71,7 +73,8 @@ def execute(args):
     out.mkdir(parents=True, exist_ok=False)
     env = verify()
     env.update(revision=args.revision, started_utc=time.strftime("%FT%TZ", time.gmtime()),
-               warmups=2, rounds=args.rounds, checks=[], profiles={}, workloads=args.workloads)
+               warmups=2, rounds=args.rounds, checks=[], profiles={}, workloads=list(args.workloads),
+               comparison=report.POLICY)
     names = sorted(build.plugins())
     if args.rounds not in (3 * len(names), 5 * len(names)):
         raise ValueError("use 3 or 5 complete cycles of all variants")
@@ -111,20 +114,27 @@ def execute(args):
             services = http.check(bins, env["checks"])
             env["latency_client"] = http.prepare(scratch, services)
             cases.extend(services)
+        diagnostics = []
         for slug, (workload, records) in registered.items():
-            for record in records:
+            folder = DATA / slug
+            extra = workload.diagnostic_cases(folder) if slug == "bfs" else []
+            for record in [*records, *extra]:
                 print("Checking", record["name"], flush=True)
-                folder = DATA / slug
                 expected = None if record.get("reject") else workload.oracle(folder, record)
                 paths = [folder / record["file"]]
                 gate(slug, record["mode"], paths, expected, cores=record["cores"])
+                case = dict(name=record["name"], slug=slug, mode=record["mode"],
+                            paths=paths, cores=record["cores"])
                 if record["timed"]:
-                    cases.append(dict(name=record["name"], slug=slug, mode=record["mode"],
-                                      paths=paths, cores=record["cores"]))
+                    cases.append(case)
+                if slug == "bfs" and (record["timed"] or record in extra):
+                    diagnostics.append(case)
         if not cases or len({c["name"] for c in cases}) != len(cases):
             raise ValueError("no benchmark cases or duplicate labels")
         env["case_order"] = [case["name"] for case in cases]
-        env["accounting"] = measure.prepare(scratch, cases)
+        checked_plans(env)
+        checked_cases(env, cases)
+        env["accounting"] = measure.prepare(scratch, cases + diagnostics)
         if {c["slug"] for c in cases} != set(src):
             raise ValueError("workload has no timed cases")
         events = env["perf"]["supported"]
@@ -139,24 +149,28 @@ def execute(args):
             else:
                 for variant, binary in bins.items():
                     profiles[variant] = measure.profile(binary, case, events)
+        if diagnostics:
+            env["bfs_diagnostics"] = measure.bfs_diagnostics(bins, diagnostics)
         write(out / "env.json", env)
         samples = []
         with (out / "samples.jsonl").open("x") as f:
             for case in cases:
                 print("Timing", case["name"], flush=True)
                 sample = http.sample if case["slug"] == "http" else measure.sample
-                for order in list(report.orders(names, len(names)))[:2]:
+                for order in list(report.orders(names, len(names), paired=True))[:2]:
                     for name in order:
                         sample(bins[name], case)
-                for i, order in enumerate(report.orders(names, args.rounds)):
+                for i, order in enumerate(report.orders(names, args.rounds, paired=True)):
                     for pos, name in enumerate(order):
                         row = dict(case=case["name"], variant=name, round=i, position=pos,
                                    **sample(bins[name], case))
+                        if case["slug"] != "http" and case["cores"] == 1:
+                            row["probe_ns"] = measure.probe(case["account"])
                         samples.append(row)
                         f.write(json.dumps(row, allow_nan=False, separators=(",", ":")) + "\n")
                     f.flush()
                     print(f"{case['name']} round {i + 1}/{args.rounds}", flush=True)
-    summary = report.summarize(samples, env["case_order"], names, args.rounds)
+    summary = report.summarize(samples, env["case_order"], names, args.rounds, paired=True)
     write(out / "summary.json", summary)
     (out / "report.md").write_text(report.markdown(summary, env))
     (out / "SHA256SUMS").write_text("".join(f"{build.digest(out / p)}  {p}\n" for p in ARTIFACTS))
