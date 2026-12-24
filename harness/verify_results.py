@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -11,25 +12,62 @@ from harness.report import summarize, markdown
 from harness.oracles.http import parse_wrk, percentile
 
 
-def verify(directory, revision=None, rounds=None):
+def verify_profiles(env, names):
+    events = set(env["perf"]["supported"])
+    loads = env.get("profile_loads", {})
+    # The early pilot format did not store the request count that goes
+    # with a particular server profile. Never pair it with a timed sample.
+    required = {c for c in env["profiles"] if c.startswith("http/")
+                and events and "accounting" in env}
+    if set(loads) != required:
+        raise ValueError("wrong set of HTTP profile loads")
+    for case, profiles in env["profiles"].items():
+        if sorted(profiles) != names:
+            raise ValueError("missing profile")
+        for counters in profiles.values():
+            if set(counters or {}) != events or any(
+                    type(v) is not int or v < 0 for v in (counters or {}).values()):
+                raise ValueError("invalid hardware counter set")
+        if case in required:
+            if sorted(loads[case]) != names:
+                raise ValueError("missing HTTP profile load")
+            for load in loads[case].values():
+                if (type(load["requests"]) is not int or load["requests"] <= 0
+                        or not math.isfinite(load["rps"]) or load["rps"] <= 0):
+                    raise ValueError("invalid HTTP profile load")
+
+
+def verify(directory, revision=None, rounds=None, *, git=False):
     files = ("env.json", "samples.jsonl", "summary.json", "report.md")
     data = {name: (directory / name).read_bytes() for name in files}
     manifest = "".join(f"{hashlib.sha256(blob).hexdigest()}  {name}\n" for name, blob in data.items())
     if manifest != (directory / "SHA256SUMS").read_text():
         raise ValueError("receipt digest mismatch")
     env = json.loads(data["env.json"])
+    collection = directory / "collection.json"
+    record = None
+    if collection.exists():
+        record = json.loads(collection.read_bytes())
+        if (record["receipt_sha256"] != hashlib.sha256(manifest.encode()).hexdigest()
+                or record["revision"] != env["revision"]
+                or record["image_recipe_sha256"] != env["image_recipe_sha256"]
+                or record["network"] != "offline" or record["command_exit"] != 0
+                or record["guest_removed"] is not True):
+            raise ValueError("inconsistent collection record")
     if env["network_policy"] != "offline" or (revision and env["revision"] != revision):
         raise ValueError("wrong sandbox policy or revision")
-    if (rounds and rounds != env["rounds"]) or env["warmups"] != 2:
-        raise ValueError("wrong schedule")
     names = sorted(env["builds"])
+    if ((rounds is not None and rounds != env["rounds"]) or env["warmups"] != 2
+            or "cpp" not in names or env["rounds"] not in (3 * len(names), 5 * len(names))):
+        raise ValueError("wrong schedule")
     if not env["checks"] or not env["profiles"]:
         raise ValueError("missing checks or profiles")
     for check in env["checks"]:
         if sorted(check["variants"]) != names:
             raise ValueError("missing correctness run")
+        workers = check["cores"] if check["workload"] in ("jq", "http") else 1
         for v in check["variants"].values():
-            if v["sha256"] != check["sha256"] or not v["exit"] or any(
+            if v["sha256"] != check["sha256"] or len(v["exit"]) != workers or any(
                     (code <= 0 if check["reject"] else code != 0) for code in v["exit"]):
                 raise ValueError("invalid oracle receipt")
     samples = [json.loads(line) for line in data["samples.jsonl"].splitlines()]
@@ -48,17 +86,15 @@ def verify(directory, revision=None, rounds=None):
     selected = {case.split("/", 1)[0] for case in cases}
     if selected != set(env.get("workloads", selected)) or selected != {c["workload"] for c in env["checks"]}:
         raise ValueError("missing workload coverage")
-    events = set(env["perf"]["supported"])
-    for profiles in env["profiles"].values():
-        if sorted(profiles) != names:
-            raise ValueError("missing profile")
-        if any(set(counters or {}) != events for counters in profiles.values()):
-            raise ValueError("wrong hardware event set")
+    verify_profiles(env, names)
     summary = summarize(samples, cases, names, env["rounds"])
     if summary != json.loads(data["summary.json"]):
         raise ValueError("summary differs from samples")
     if markdown(summary, env).encode() != data["report.md"]:
         raise ValueError("report differs from samples")
+    if git:
+        from harness import provenance
+        provenance.check(env, record)
     print(f"verified {len(files)} artifacts, {len(samples)} samples, {len(env['checks'])} checks per build")
 
 
@@ -67,5 +103,7 @@ if __name__ == "__main__":
     p.add_argument("directory", type=Path)
     p.add_argument("--revision")
     p.add_argument("--rounds", type=int)
+    p.add_argument("--git", action="store_true",
+                   help="also check sources, tool and input locks against the recorded Git commit")
     a = p.parse_args()
-    verify(a.directory, a.revision, a.rounds)
+    verify(a.directory, a.revision, a.rounds, git=a.git)
