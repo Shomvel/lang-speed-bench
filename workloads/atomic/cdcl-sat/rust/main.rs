@@ -266,7 +266,9 @@ struct Reader<'a>(&'a [u8]);
 impl Reader<'_> {
     fn skip(&mut self) {
         loop {
-            self.0 = self.0.trim_ascii_start();
+            while matches!(self.0.first(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
+                self.0 = &self.0[1..];
+            }
             if !self.0.starts_with(b"c") { break; }
             let end = self.0.iter().position(|&b| b == b'\n').unwrap_or(self.0.len());
             self.0 = &self.0[end..];

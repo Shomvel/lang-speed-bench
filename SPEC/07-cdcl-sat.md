@@ -20,7 +20,8 @@ prepopulated with those exact files. Downloads occur only during setup.
 
 The benchmark subset uses ASCII `p cnf N M`, 1 ≤ N ≤ 1,000,000, 0 ≤ M ≤
 1,000,000, then M clauses terminated by zero. Variables are numbered 1…N.
-Each appears at most once per clause. Allow comments starting with `c`,
+Each appears at most once per clause. Whitespace between tokens is limited
+to space, horizontal tab, CR and LF. Allow comments starting with `c`,
 empty clauses, unit clauses and an empty formula. Reject out-of-range,
 duplicate or missing literals, a missing terminator, and extra clauses.
 
@@ -60,4 +61,4 @@ only earlier clauses. No solver or oracle runs inside another implementation.
 For additional differential checks, run
 `python3 workloads/atomic/cdcl-sat/verify.py BIN ...`. This checks 500 fixed-seed
 formulas with at most ten variables against model evaluation or exhaustive
-enumeration, and ten malformed inputs.
+enumeration, and thirteen malformed inputs.

@@ -9,7 +9,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from harness.report import summarize, markdown
-from harness.oracles.http import parse_wrk, percentile
+from harness.oracles.http import CASES, WINDOW_NS, parse_throughput, parse_wrk, percentile
 
 
 def verify_profiles(env, names):
@@ -71,6 +71,13 @@ def verify(directory, revision=None, rounds=None, *, git=False, include_samples=
                     (code <= 0 if check["reject"] else code != 0) for code in v["exit"]):
                 raise ValueError("invalid oracle receipt")
     samples = [json.loads(line) for line in data["samples.jsonl"].splitlines()]
+    client = env.get("latency_client", {})
+    native = "throughput_ns" in client
+    if native:
+        expected = {c["name"]: dict(connections=c["connections"], pipeline=c["pipeline"],
+                                    threads=min(c["connections"], 4)) for c in CASES}
+        if client["throughput_ns"] != WINDOW_NS or client["cases"] != expected:
+            raise ValueError("wrong HTTP load configuration")
     for row in samples:
         if "accounting" in env:
             if not row["worker_peaks_kib"] or sum(row["worker_peaks_kib"]) != row["peak_rss_kib"]:
@@ -78,8 +85,10 @@ def verify(directory, revision=None, rounds=None, *, git=False, include_samples=
         if row["case"].startswith("http/"):
             if percentile(row["latency_100ns"]) != row["p99_us"]:
                 raise ValueError("HTTP latency differs from histogram")
-            if any(row[k] != v for k, v in parse_wrk(row["wrk"]).items()):
-                raise ValueError("HTTP throughput differs from wrk log")
+            load = (parse_throughput(row["throughput"], client["cases"][row["case"]])
+                    if native else parse_wrk(row["wrk"]))
+            if any(row[k] != v for k, v in load.items()):
+                raise ValueError("HTTP throughput differs from client log")
     cases = list(dict.fromkeys(r["case"] for r in samples))
     if set(cases) != set(env["profiles"]) or cases != env.get("case_order", cases):
         raise ValueError("incomplete case list")

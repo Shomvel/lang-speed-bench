@@ -173,13 +173,8 @@ fn le32(src: [u8], i: u64) -> u32 {
     src[i].to_u32() | (src[i+1].to_u32() << 8) | (src[i+2].to_u32() << 16) | (src[i+3].to_u32() << 24)
 }
 
-fn inflate_gzip(input: [u8], mut output: Vec<u8>) -> bool {
-    if input.len() < 18 || le32(input, 0) != 0x00088b1f { return false }
-    let end = input.len() - 8
-    let n = le32(input, end+4).to_u64()
-    if n > (64u64 << 20) { return false }
-    output.resize_u8(n, 0)
-    let src = input[10..end]
+fn inflate_blocks(src: [u8], mut output: [u8]) -> bool {
+    let n = output.len()
     let b = Bits {}
     let lit: Vec<u32> = Vec.with_capacity(512)
     let dist: Vec<u32> = Vec.with_capacity(512)
@@ -194,16 +189,26 @@ fn inflate_gzip(input: [u8], mut output: Vec<u8>) -> bool {
             let count = b.take(src, 16)
             if (count ^ b.take(src, 16)) != 65535 || !b.ok || b.have != 0 ||
                 count > n - pos || count > src.len() - b.pos { return false }
-            let _ = std.slice.copy_from(mut output.view_of_mut()[pos..pos+count], src[b.pos..b.pos+count])
+            let _ = std.slice.copy_from(mut output[pos..pos+count], src[b.pos..b.pos+count])
             b.pos += count
             pos += count
         } else {
             if kind == 3 || !trees(mut b, src, kind, mut lit, mut dist) { return false }
-            if !inflate_block(mut b, src, lit, dist, mut output.view_of_mut(), mut pos) { return false }
+            if !inflate_block(mut b, src, lit, dist, mut output, mut pos) { return false }
         }
         if last != 0 { break }
     }
-    b.pos == src.len() && b.have < 8 && pos == n && crc32(output) == le32(input, end)
+    b.pos == src.len() && b.have < 8 && pos == n
+}
+
+fn inflate_gzip(input: [u8], mut output: Vec<u8>) -> bool {
+    if input.len() < 18 || le32(input, 0) != 0x00088b1f { return false }
+    let end = input.len() - 8
+    let n = le32(input, end+4).to_u64()
+    if n > (64u64 << 20) { return false }
+    output.resize_u8(n, 0)
+    if !inflate_blocks(input[10..end], mut output.view_of_mut()) { return false }
+    crc32(output) == le32(input, end)
 }
 
 pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {

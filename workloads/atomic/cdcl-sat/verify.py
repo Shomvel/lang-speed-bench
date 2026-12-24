@@ -49,7 +49,8 @@ def verify(binaries, root, count):
 
     for bad in (b"", b"c", b"p cnf 2", b"p cnf 3 1\n1 2", b"p cnf 3 1\n3 4 0",
                 b"p cnf 3 1\n1 1 0", b"p cnf 3 1\n1 -1 0", b"p cnf 1 1\n-0",
-                b"p cnf 1 1\n1x 0", b"p cnf 2 0\n1 0"):
+                b"p cnf 1 1\n1x 0", b"p cnf 2 0\n1 0", b"p cnf 1 0\x0c",
+                b"\x0bp cnf 1 0", b"p cnf 1 1\n1\x0c0"):
         check(binaries, root, bad, valid=False)
 
 
@@ -60,4 +61,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as scratch:
         verify([p.resolve() for p in args.executables], Path(scratch), args.count)
-    print(f"Verified {args.count} formulas and 10 malformed inputs.")
+    print(f"Verified {args.count} formulas and 13 malformed inputs.")

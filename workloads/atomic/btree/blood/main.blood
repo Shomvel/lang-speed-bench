@@ -58,6 +58,12 @@ fn Page.remove_at<K: std.Copy>(mut page: Page<K>, i: u64) {
     std.slice.copy_within(mut page.values, i, i + 1, n)
 }
 
+// Keep equality on the borrowed page: a nested Vec field as the left
+// operand of generic == can materialize the entire page before indexing.
+fn Page.key_eq<K: std.Eq>(page: Page<K>, i: u64, k: K) -> bool {
+    page.keys[i] == k
+}
+
 // Branches store exact subtree minima. Search for the last minimum <= k,
 // or for the first key >= k at a leaf.
 fn Page.btree_find<K: std.Ord>(page: Page<K>, k: K, branch: bool) -> u64 {
@@ -129,9 +135,9 @@ fn Tree.leaf<K: std.Ord>(t: Tree<K>, k: K) -> u64 {
 }
 
 fn Tree.get<K: std.Ord + std.Eq>(t: Tree<K>, k: K) -> u64 {
-    let page = t.pages[t.leaf(k)]
-    let i = page.btree_find(k, false)
-    if i < page.count && page.keys[i] == k { page.values[i] } else { 0u64 }
+    let p = t.leaf(k)
+    let i = t.pages[p].btree_find(k, false)
+    if i < t.pages[p].count && t.pages[p].key_eq(i, k) { t.pages[p].values[i] } else { 0u64 }
 }
 
 fn Tree.btree_put<K: Key + std.Copy + std.Ord + std.Eq>(mut t: Tree<K>, k: K, v: u64) -> u64 {
@@ -158,7 +164,7 @@ fn Tree.btree_put<K: Key + std.Copy + std.Ord + std.Eq>(mut t: Tree<K>, k: K, v:
         p = child
     }
     let i = t.pages[p].btree_find(k, false)
-    if i < t.pages[p].count && t.pages[p].keys[i] == k {
+    if i < t.pages[p].count && t.pages[p].key_eq(i, k) {
         let old = t.pages[p].values[i]
         t.pages[p].values[i] = v
         return old
@@ -213,7 +219,7 @@ fn Tree.erase<K: std.Copy + std.Ord + std.Eq>(mut t: Tree<K>, k: K) -> u64 {
         p = t.pages[p].values[slots[d]]
     }
     let i = t.pages[p].btree_find(k, false)
-    if i == t.pages[p].count || t.pages[p].keys[i] != k { return 0 }
+    if i == t.pages[p].count || !t.pages[p].key_eq(i, k) { return 0 }
     let old = t.pages[p].values[i]
     t.pages[p].remove_at(i)
     let depth = t.height
@@ -225,7 +231,7 @@ fn Tree.erase<K: std.Copy + std.Ord + std.Eq>(mut t: Tree<K>, k: K) -> u64 {
             t.rebalance(parent, pos)
         } else {
             let min_key = t.pages[p].keys[0]
-            if t.pages[parent].keys[pos] == min_key { break }
+            if t.pages[parent].key_eq(pos, min_key) { break }
             t.pages[parent].keys[pos] = min_key
             if pos != 0 { break }
         }

@@ -15,7 +15,6 @@ fn readInput(path: []const u8) ![]u8 {
     const file = try std.fs.cwd().openFile(path, .{});
     defer file.close();
     const size = (try file.stat()).size;
-    if (size > 2 << 30) return error.FileTooBig;
     const input = try a.alloc(u8, @intCast(size));
     errdefer a.free(input);
     if (try file.readAll(input) != input.len) return error.EndOfStream;

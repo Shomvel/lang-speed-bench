@@ -1,6 +1,20 @@
 import unittest
 
-from harness.oracles.http import parse_wrk, percentile
+from harness.oracles.http import parse_throughput, parse_wrk, percentile
+
+
+class NativeReceipts(unittest.TestCase):
+    def test_only_completed_batches_count_towards_throughput(self):
+        case = dict(connections=64, pipeline=16)
+        load = parse_throughput("125000 2000000000 5600000000\n", case)
+        self.assertEqual(load["requests"], 2_000_000)
+        self.assertEqual(load["rps"], 1_000_000)
+        self.assertEqual(load["drained_requests"], 1024)
+        self.assertEqual(load["client_cores"], 2.8)
+        for raw in ("0 2000000000 200\n", "15 1999999999 200\n", "10 2000000000 0\n",
+                    "10 2000000000 200\nextra", "10 2000000000\n"):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                parse_throughput(raw, case)
 
 
 class WrkReceipts(unittest.TestCase):

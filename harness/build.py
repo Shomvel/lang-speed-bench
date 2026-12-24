@@ -56,7 +56,7 @@ def inspect(binary):
     imports = subprocess.check_output(["nm", "-D", "--undefined-only", binary], text=True)
     allocator = sorted({line.split()[-1] for line in imports.splitlines() if line.strip()
                         and re.search(r"\b(malloc|calloc|free|realloc|posix_memalign|aligned_alloc|"
-                                      r"mmap(?:64)?|munmap|malloc_usable_size|_Znwm|_ZdlPv)(?:@|$)", line)})
+                                      r"mmap(?:64)?|munmap|malloc_usable_size|_Znwm|_Znam|_ZdlPv|_ZdaPv)(?:@|$)", line)})
     return dict(bytes=binary.stat().st_size, stripped_bytes=stripped.stat().st_size, text_bytes=text,
                 sha256=digest(binary), ldd=deps.splitlines(), allocator_imports=allocator)
 
