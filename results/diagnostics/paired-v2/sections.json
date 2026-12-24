@@ -1,0 +1,84 @@
+{
+  "tool_lock_sha256": "cad77829896c3f1bf42e3acc2bbe95efc18aecdf3929cbd999646b74de8a9697",
+  "image_recipe_sha256": "9b1652936668b07ff70088bb9afc7cc7b0e9812c06a42878b60ff0734d37e02e",
+  "network_policy": "offline",
+  "revision": "e4a77dbfbab0a2c6fed03d8b00a4c2a6f1bd8525",
+  "git_trees": {
+    "harness/plugins": "f2c3f17d65f8f765e3d4b0ebff6fce930a78bfdd",
+    "workloads": "ea6094888f452f8dac72511b7a72147b0116cdc4"
+  },
+  "guest_removed": true,
+  "builds": {
+    "blood-default": {
+      "variant": "blood",
+      "mode": "default",
+      "debug_bytes": 0,
+      "symtab": 0,
+      "text_sha256": "c482aea03e7e3dd589f4608d17c4b8feeea9e111e3149ddf813334a4b876ac69",
+      "text_bytes": 577952,
+      "bytes": 676952,
+      "sha256": "1c588f7ca20375482a455a681c917fff09453f9a7a2d294387e437fc850522b8",
+      "command": [
+        "blood",
+        "build",
+        "--release",
+        "-o",
+        "./bench"
+      ]
+    },
+    "blood-symbols": {
+      "variant": "blood",
+      "mode": "symbols",
+      "debug_bytes": 3308596,
+      "symtab": 81240,
+      "text_sha256": "8387b7bc133a1d70603e64fe927ed231ad46d322d086d3254bbf31025d0f84fe",
+      "text_bytes": 577952,
+      "bytes": 4279976,
+      "sha256": "bb2e006599f6b6bd1adc8e25eb34d480e26412be0db136d7e5f8878102469fc2",
+      "command": [
+        "blood",
+        "build",
+        "--release",
+        "--symbols",
+        "-o",
+        "./bench"
+      ]
+    },
+    "zig-fast-default": {
+      "variant": "zig-fast",
+      "mode": "default",
+      "debug_bytes": 2040297,
+      "symtab": 9792,
+      "text_sha256": "c752bad7d73138a8a530ab5aaa23d02934dd066cd7494f53824253d84a284bc0",
+      "text_bytes": 341627,
+      "bytes": 2465272,
+      "sha256": "5293e06211a82f6017a2471c3ece172d240355a0f68dbeaf54c80282c27773f3",
+      "command": [
+        "zig",
+        "build",
+        "-Doptimize=ReleaseFast",
+        "-Dcpu=x86_64_v3"
+      ],
+      "build_zig": "const std = @import(\"std\");\n\npub fn build(b: *std.Build) void {\n    const exe = b.addExecutable(.{\n        .name = \"bench\",\n        .root_source_file = b.path(\"main.zig\"),\n        .target = b.standardTargetOptions(.{}),\n        .optimize = b.standardOptimizeOption(.{}),\n    });\n    exe.linkLibC();\n    b.installArtifact(exe);\n}\n",
+      "build_zig_sha256": "25e20f76a8620320c3a4cb280ed8c9e37c86eff74064aa03a9b731bbc798be8b"
+    },
+    "zig-fast-strip": {
+      "variant": "zig-fast",
+      "mode": "strip",
+      "debug_bytes": 0,
+      "symtab": 0,
+      "text_sha256": "2d2444b9ca19ace95bea720d3d1766a41168d8fa0130c971260955b7d2f66a03",
+      "text_bytes": 185769,
+      "bytes": 220048,
+      "sha256": "b5b65cf44d399f4aee09b3575b0c7f05a2eda188a7ff2f1bc3d65bb6b31d07b7",
+      "command": [
+        "zig",
+        "build",
+        "-Doptimize=ReleaseFast",
+        "-Dcpu=x86_64_v3"
+      ],
+      "build_zig": "const std = @import(\"std\");\n\npub fn build(b: *std.Build) void {\n    const exe = b.addExecutable(.{\n        .name = \"bench\",\n        .root_source_file = b.path(\"main.zig\"),\n        .strip = true,\n        .target = b.standardTargetOptions(.{}),\n        .optimize = b.standardOptimizeOption(.{}),\n    });\n    exe.linkLibC();\n    b.installArtifact(exe);\n}\n",
+      "build_zig_sha256": "34117228f5023be752e83ef2060435530e94e442acf0152061fae89859f5e5c8"
+    }
+  }
+}

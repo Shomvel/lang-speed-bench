@@ -1,0 +1,55 @@
+# What the release compilers changed
+
+[Address data and selected instructions](codegen.json) compare independent
+release builds of [A](https://github.com/Shomvel/lang-speed-bench/tree/e4a77dbfbab0a2c6fed03d8b00a4c2a6f1bd8525) and
+[B](https://github.com/Shomvel/lang-speed-bench/tree/2e12c630612647814259f7d31ea9758958f1dd55). These are **static** observations
+in the locked Linux x86-64-v3 image. They do not count dynamic calls.
+The local symbols marked `symtab` are ordinary symbol-table bytes, not
+DWARF. We did not use the timings or substitute names from a build made
+with different symbol settings.
+
+| Path | A | B |
+|---|---|---|
+| Rust B+ tree, 16-byte key | `cmove` selects the next index at 0x269de. | `cmove` at 0x26c95 combines two comparison results. `test; je` at 0x26c99 determines which boundary to update. LLVM still selects indices with `cmova/cmovbe` in the u64 insertion descent. |
+| C++ BFS, top-down | On a continuing, already-marked edge the loop at 0x10225 has 13 instructions, eight memory loads. A worker calls the semaphore's spin routine. | At 0xfd86, seven instructions and only two loads (neighbor, mark). The worker calls condition-variable wait and notify. This does not imply that every edge follows this path. |
+| C++ and Rust raster blend | Four separate scalar shifts for division in each blend. | The sequences at 0x1243a and 0x1f07f widen four bytes with `vpmovzxbd`, multiply packed channels and store one RGBA pixel with `vmovd`. This is SIMD within a pixel. |
+| jq token push | Four call sites in each of C++ and Rust. The C++ tape code had eight calls to range insertion and one to `strlen`. | Neither build has an outlined token push. The reservation helper is on the cold path. No range insertion or `strlen` calls remain in the selected C++ JSON routines. |
+| C++ resolver | `Index::link` had two `memchr`, four `memset` and four out-of-range throw sites. | Those sites are gone. One `memcmp` and one `bcmp` site remain for variable-length comparisons. |
+| Rust HTTP | The response routine called `Client::quoted` twice. | Constant lengths expose both strings to the optimizer. Immediate byte stores now spell the complete JSON body. The source still serializes on every request. |
+
+## Blood dispatch
+
+Both versions already have separate jump targets for local.set (33) and
+local.tee (34), even though A groups them in source and shares a writeback
+path. The table is evidence against attributing a change in branch misses
+to a formerly single target. The confirmed change is for memory operations:
+all 23 table entries for 40–62 previously shared the numeric default,
+which then tested `opcode - 40 <= 22`. They now jump directly to 0x1dbf9
+and the default is at 0x1dcea. In the [instrumented execution](traces/),
+loads and stores account for 1,353,902 of 14,922,339 events (9.07%).
+
+Inspect the clean pre-edit ELF with `objdump -dC --no-show-raw-insn`,
+`readelf -SW` and `nm -D --undefined-only`. The C++ JSON counts include
+`bench_jq` and `json_tape::` functions; Rust uses `bench_http::jq::`
+and inlines some code into the driver. Follow the actual branch targets,
+not just counts of `cmov` mnemonics. Addresses in the JSON are hexadecimal.
+
+The Blood jump tables were decoded in a separate release rebuild of each
+revision. Its whole .text matched the corresponding correctness-gate
+build byte for byte. The B executable also matched in full; A's full
+debug-bearing ELF hash differed. The table and target fields refer to
+the specified dispatch ELFs. At the indirect jump, read the 69 signed
+little-endian 32-bit offsets starting at the table base in .rodata.
+Add the base address to each offset to recover the target for opcodes
+0 through 68. The JSON includes both the absolute targets and a digest
+of the original offset bytes. Stripped B was read directly.
+
+## Build settings can change executable code
+
+In a separate section check with **A's workloads and drivers on both
+sides**, turning on `.strip = true` for Zig Fast changed .text from
+341,627 to 185,769 bytes. Dropping Blood's `--symbols` kept .text at
+577,952 bytes but changed its digest. The [section check](sections.json)
+includes the exact source and tool locks for this comparison. These are
+not timings. A → B changes include both implementation and build-setting
+effects. A symbols-on rebuild cannot stand in for the measured binary.
