@@ -96,11 +96,11 @@ the benchmark exists to measure and should never be artificially equalized:
 - **Safety-model costs**: `unchecked` (C++, Zig Fast) vs safe wrapping
   arithmetic (Rust) vs safe checked arithmetic and bounds (Blood, Zig Safe).
 - **Standard-library and runtime mechanisms**: genuine differences when dynamic
-  growth is unavoidable (such as glibc `realloc`/`mremap` in `Vec` vs C++
-  `std::vector` lacking trivial relocation), compilation speed, binary size,
-  and short-process startup overhead—reported alongside `user`/`sys` time,
-  minor faults, peak RSS and hardware counters so readers can see *why* a
-  number moved.
+  growth is unavoidable (such as a `Vec` allocation that glibc may remap
+  versus a `std::vector` that allocates new storage and moves the elements),
+  compilation speed, binary size, and short-process startup overhead.
+  Report these alongside `user`/`sys` time, minor faults, peak RSS and
+  hardware counters.
 
 ## Audit of the `9392ed5` baseline
 
@@ -140,13 +140,14 @@ not measure the isolated cost of a single statement. See also the
   how much each contributed. Allow bounded, input-derived reservations
   in all four implementations.
 - **`btree` flat raw-offset arena**:
-  Freezing a single flat `u64` arena indexed by dynamic offsets
-  `a[p + 2 + width * i]` with a runtime `width` field prevents safe languages
-  from using typed pages, per-page slices, or compile-time specialization to
-  eliminate bounds checks and enable vectorization (causing 2.0×–2.7×
-  instruction growth in Rust, Blood and Zig Safe). Under idiomatic-optimal
-  parity, the contract should freeze the B=32 B+ tree algorithm and operation
-  trace while allowing typed pages and compile-time `width` specialization.
+  The original arena used `u64` offsets and a runtime key width. Across
+  the two traces Rust, Blood and Zig Safe retired 1.95–2.71 times as many
+  instructions as C++. These counts do not isolate bounds checks or
+  vectorization. The [current contract](04-btree.md) keeps B=32 and the
+  operation sequence but permits typed pages and key specialization.
+  In the [same-guest profiles](../results/diagnostics/implementation/profiles.csv),
+  instruction counts fell by 12.7–59.2% across the ten build/width pairs;
+  elapsed time did not always fall.
 - **`bfs/4t` serial I/O and threading primitive**:
   Reading and decoding the 123.8 MiB CSR graph was serial in both modes.
   The historical end-to-end 4-thread speedups were 1.01–1.16×; the old

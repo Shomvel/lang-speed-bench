@@ -68,6 +68,31 @@ also samples each native client worker. These are separate diagnostics with
 their own builds and schedules.
 They contribute no observations to a scored run.
 
+### Sensitivity to round order
+
+Run the [order diagnostic](diagnostics/sensitivity.py) on a verified set
+of paired-v1 samples. It prints the names of reportable comparisons that
+meet at least one condition, then counts each condition separately for
+reportable and withheld comparisons. These are descriptive checks; they
+do not replace scores or change which results are shown.
+
+```sh
+python3 -B results/diagnostics/sensitivity.py results/20261224-linux-x86_64-v3-paired-v1
+```
+
+- `balanced_flip`: the paired median changes sides of 1 when keeping
+  only complete forward/reverse cycles (the first 20 of 25 rounds).
+  These balance ordered neighbors within rows as well as positions.
+- `blocks_straddle`: the five separate five-round medians include values
+  on both sides of 1.
+- `omissions_straddle`: the five estimates that each omit a different
+  five-round block include values on both sides of 1.
+- `omission_shift_5pct`: at least one of those estimates differs by 5%
+  or more from the full paired median, relative to that median.
+
+The omissions overlap heavily. Neither a change near parity nor the
+absence of a change establishes statistical significance.
+
 ## Variation in the original full run
 
 The following analysis describes [the original 76-check run](20261224-linux-x86_64-v3/).
