@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build, validate, profile and time every selected workload in a single guest."""
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -14,10 +15,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from env.verify import verify, DATA
 from harness import build, measure, report
-from harness.oracles import inflate
+from harness.oracles import inflate, queries, http
 
 ARTIFACTS = ("env.json", "samples.jsonl", "summary.json", "report.md")
-HOT = {"zlib": ["inflate_block", "inflate_gzip", "Huff::", "Huff.", ".zlib.", "zlib::",
+HOT = {"jq": ["parse_value", "parseValue", "json_tape", "jq.main.", "jq::", ".jq."],
+       "http": ["header_len", "parse_request", "bench_http", "http.main.", "http::", ".http.", "Client::"],
+       "zlib": ["inflate_block", "inflate_gzip", "Huff::", "Huff.", ".zlib.", "zlib::",
                 "huff_build", "inflateGzip", "zlib.main."]}
 
 
@@ -35,14 +38,19 @@ def check(bins, notes, slug, mode, paths, expected, *, cores=1, shards=None):
     case = dict(slug=slug, mode=mode, paths=paths, cores=cores, shards=shards)
     for name, binary in bins.items():
         got = hashlib.sha256()
-        exits = []
-        for cmd in measure.processes_for(binary, case):
-            with tempfile.TemporaryFile() as stdout:
+        with ExitStack() as stack:
+            def run(job):
+                cmd, stdout = job
                 result = subprocess.run(cmd, cwd=(shards or paths)[0].parent, timeout=300,
                                         stdout=stdout, stderr=subprocess.PIPE)
                 if result.stderr or not (result.returncode > 0 if reject else result.returncode == 0):
                     raise RuntimeError(f"{cmd}: exit {result.returncode}, stderr {result.stderr[:500]!r}")
-                exits.append(result.returncode)
+                return result.returncode
+
+            jobs = [(cmd, stack.enter_context(tempfile.TemporaryFile()))
+                    for cmd in measure.processes_for(binary, case)]
+            exits = measure.parallel(run, jobs)
+            for _, stdout in jobs:
                 stdout.seek(0)
                 while chunk := stdout.read(1048576):
                     got.update(chunk)
@@ -70,7 +78,7 @@ def execute(args):
                       if p.is_file() and "__pycache__" not in p.parts}
     with tempfile.TemporaryDirectory(prefix="aligned-") as tmp:
         scratch = Path(tmp)
-        bins, env["builds"] = build.build_all(scratch / "build", src, HOT)
+        bins, env["builds"] = build.build_all(scratch / "build", src, {s: HOT[s] for s in src})
         env["columns"] = list(bins)
         print("Running independent oracles", flush=True)
         cases = []
@@ -80,25 +88,31 @@ def execute(args):
 
         if "zlib" in src:
             cases.extend(inflate.check(DATA, scratch, gate))
+        if "jq" in src:
+            cases.extend(queries.check(DATA, scratch, gate))
+        if "http" in src:
+            cases.extend(http.check(bins, env["checks"]))
         if not cases or len({c["name"] for c in cases}) != len(cases):
             raise ValueError("no benchmark cases or duplicate labels")
         events = env["perf"]["supported"]
         for case in cases:
             print("Profiling", case["name"], flush=True)
             env["profiles"][case["name"]] = {
-                n: measure.profile(bin, case, events) for n, bin in bins.items()}
+                n: (http.sample(binary, case, events) if events and case["slug"] == "http"
+                    else measure.profile(binary, case, events)) for n, binary in bins.items()}
         write(out / "env.json", env)
         samples = []
         with (out / "samples.jsonl").open("x") as f:
             for case in cases:
                 print("Timing", case["name"], flush=True)
+                sample = http.sample if case["slug"] == "http" else measure.sample
                 for order in list(report.orders(names, len(names)))[:2]:
                     for name in order:
-                        measure.sample(bins[name], case)
+                        sample(bins[name], case)
                 for i, order in enumerate(report.orders(names, args.rounds)):
                     for pos, name in enumerate(order):
                         row = dict(case=case["name"], variant=name, round=i, position=pos,
-                                   **measure.sample(bins[name], case))
+                                   **sample(bins[name], case))
                         samples.append(row)
                         f.write(json.dumps(row, allow_nan=False) + "\n")
                     f.flush()
@@ -114,5 +128,5 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, default=Path("out"))
     parser.add_argument("--revision", required=True)
     parser.add_argument("--rounds", type=int, default=25)
-    parser.add_argument("--workloads", nargs="+", choices=tuple(HOT), default=list(HOT))
+    parser.add_argument("--workloads", nargs="+", choices=tuple(HOT), default=["zlib", "jq", "http"])
     execute(parser.parse_args())

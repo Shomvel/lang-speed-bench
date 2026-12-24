@@ -1,4 +1,5 @@
 """Linux process accounting. Profiling runs outside the timing loop."""
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import subprocess
@@ -54,6 +55,14 @@ def processes_for(binary, case):
                    "0-3" if case["cores"] == 4 else "2", case["cores"])]
 
 
+def parallel(fn, items):
+    """Launch independent shards together and return results in input order."""
+    if len(items) == 1:
+        return [fn(items[0])]
+    with ThreadPoolExecutor(len(items)) as pool:
+        return list(pool.map(fn, items))
+
+
 def sample(binary, case):
     procs, times = [], []
     commands = processes_for(binary, case)
@@ -92,9 +101,9 @@ def profile(binary, case, events):
     """Count whole invocations separately; never profile a timed sample."""
     if not events:
         return None
-    counts = {e: 0 for e in events}
     directory = (case.get("shards") or case["paths"])[0].parent
-    for cmd in processes_for(binary, case):
+
+    def count(cmd):
         with tempfile.TemporaryFile() as output:
             profile_cmd = ["perf", "stat", "-x,", "--log-fd", str(output.fileno()),
                            "-e", ",".join(events), "--", *cmd]
@@ -108,6 +117,6 @@ def profile(binary, case, events):
                    if len(f := line.split(",")) > 2 and f[0].isdigit()}
             if not set(events).issubset(got):
                 raise RuntimeError(f"PMU counters unavailable in profile: {raw}")
-            for event in events:
-                counts[event] += got[event]
-    return counts
+            return {event: got[event] for event in events}
+
+    return totals(parallel(count, processes_for(binary, case)))

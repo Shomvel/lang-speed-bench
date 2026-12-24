@@ -1,0 +1,333 @@
+namespace bench.http
+
+const SLOTS: u64 = 128
+const LIMIT: u64 = 8192
+const BATCH: u64 = 16
+
+@derive(Copy, Eq)
+enum Route { Bad, Plain, Json, Health, Missing, Stop }
+
+@derive(Copy)
+struct Request { route: Route, close: bool }
+
+struct Peer {
+    input: std.bytes.Bytes,
+    output: std.bytes.Bytes,
+    scan: u64 = 0,
+    sent: u64 = 0,
+    closing: bool = false,
+    stop: bool = false,
+}
+
+// Zero means incomplete. A bare CR/LF or a full buffer without a header
+// terminator is invalid. Defer a trailing CR until the next read.
+fn header_len(src: [u8], scan: u64) -> u64 {
+    for i in scan .. src.len() {
+        let ch = src[i]
+        if ch == 13 && i + 1 < src.len() && src[i + 1] != 10 { return LIMIT + 1 }
+        if ch == 10 {
+            if i == 0 || src[i - 1] != 13 { return LIMIT + 1 }
+            if i >= 3 && src[i - 2] == 10 && src[i - 3] == 13 { return i + 1 }
+        }
+    }
+    if src.len() == LIMIT { LIMIT + 1 } else { 0 }
+}
+
+fn token_byte(c: u8) -> bool {
+    (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+        || c == 33 || (c >= 35 && c <= 39) || c == 42 || c == 43 || c == 45 || c == 46
+        || c == 94 || c == 95 || c == 96 || c == 124 || c == 126
+}
+
+fn wants_close(value: [u8]) -> bool {
+    let start: u64 = 0
+    for i in 0u64 .. value.len() + 1 {
+        if i == value.len() || value[i] == ',' {
+            let part = std.bytes.trim_ascii(value[start..i])
+            if std.bytes.eq_ignore_ascii_case(part, 0, part.len(), "close") { return true }
+            start = i + 1
+        }
+    }
+    false
+}
+
+fn request(src: [u8]) -> Request {
+    let bad = Request { route: .Bad, close: true }
+    if !std.bytes.starts_with(src, "GET /") { return bad }
+    let pos: u64 = 5
+    while pos < src.len() && src[pos] != 32 {
+        let c = src[pos]
+        if c < 33 || c > 126 || c == '#' { return bad }
+        pos += 1
+    }
+    let target = src[4..pos]
+    if src.len() - pos < 13 || !std.bytes.eq(src[pos..pos + 11], " HTTP/1.1\r\n") {
+        return bad
+    }
+    pos += 11
+
+    let host = false
+    let length = false
+    let close = false
+    while pos < src.len() - 2 {
+        let start = pos
+        while pos < src.len() && token_byte(src[pos]) { pos += 1 }
+        if start == pos || pos == src.len() || src[pos] != ':' { return bad }
+        let key = src[start..pos]
+        pos += 1
+        let first = pos
+        while pos < src.len() && src[pos] != 13 {
+            let ch = src[pos]
+            if (ch < 32 && ch != 9) || ch == 127 { return bad }
+            pos += 1
+        }
+        let value = std.bytes.trim_ascii(src[first..pos])
+        pos += 2
+        if std.bytes.eq_ignore_ascii_case(key, 0, key.len(), "host") {
+            if host || value.len() == 0 { return bad }
+            host = true
+        } else if std.bytes.eq_ignore_ascii_case(key, 0, key.len(), "content-length") {
+            if length || value.len() == 0 { return bad }
+            for ch in value { if ch != '0' { return bad } }
+            length = true
+        } else if std.bytes.eq_ignore_ascii_case(key, 0, key.len(), "transfer-encoding") {
+            return bad
+        } else if std.bytes.eq_ignore_ascii_case(key, 0, key.len(), "connection") {
+            close = close || wants_close(value)
+        }
+    }
+    if !host || pos != src.len() - 2 { return bad }
+
+    let route: Route = if std.bytes.eq(target, "/plaintext") { .Plain }
+        else if std.bytes.eq(target, "/json") { .Json }
+        else if std.bytes.eq(target, "/health") { .Health }
+        else if std.bytes.eq(target, "/__stop") { .Stop }
+        else { .Missing }
+    Request { route, close: close || route == .Stop }
+}
+
+fn quoted(mut out: std.bytes.Bytes, src: [u8]) {
+    let hex: [u8] = "0123456789abcdef"
+    out.push_byte(34)
+    for c in src {
+        if c < 32 {
+            out.push_str("\\u00")
+            out.push_byte(hex[(c >> 4).to_u64()])
+            out.push_byte(hex[(c & 15).to_u64()])
+        } else {
+            if c == 34 || c == 92 { out.push_byte(92) }
+            out.push_byte(c)
+        }
+    }
+    out.push_byte(34)
+}
+
+fn response(mut out: std.bytes.Bytes, req: Request) {
+    out.push_str("HTTP/1.1 ")
+    match req.route {
+        .Bad => out.push_str("400 Bad Request"),
+        .Missing => out.push_str("404 Not Found"),
+        _ => out.push_str("200 OK"),
+    }
+    if req.route == .Json {
+        out.push_str("\r\nContent-Type: application/json\r\nContent-Length: 27")
+    } else {
+        out.push_str("\r\nContent-Type: text/plain\r\nContent-Length: ")
+        match req.route {
+            .Plain => out.push_str("13"),
+            .Missing => out.push_str("9"),
+            .Bad => out.push_str("11"),
+            _ => out.push_str("2"),
+        }
+    }
+    if req.close { out.push_str("\r\nConnection: close\r\n\r\n") }
+    else { out.push_str("\r\nConnection: keep-alive\r\n\r\n") }
+    match req.route {
+        .Json => {
+            out.push_byte('{')
+            quoted(mut out, "message")
+            out.push_byte(':')
+            quoted(mut out, "Hello, World!")
+            out.push_byte('}')
+        },
+        .Plain => out.push_str("Hello, World!"),
+        .Missing => out.push_str("Not Found"),
+        .Bad => out.push_str("Bad Request"),
+        _ => out.push_str("OK"),
+    }
+}
+
+// Keep the two backing allocations for the lifetime of the slot. Consume
+// the input prefix once per batch, leaving any partial request in place.
+fn batch(mut peer: Peer) {
+    peer.sent = 0
+    peer.output.clear()
+    let offset: u64 = 0
+    for _ in 0u64 .. BATCH {
+        if offset == peer.input.len() { break }
+        let rest = peer.input.view_range(offset, peer.input.len())
+        let n = header_len(rest, peer.scan)
+        if n == 0 {
+            peer.scan = rest.len() - 1
+            break
+        }
+        peer.scan = 0
+        let req = if n > LIMIT { Request { route: .Bad, close: true } }
+            else { request(rest[0..n]) }
+        response(mut peer.output, req)
+        if req.close {
+            peer.closing = true
+            peer.stop = req.route == .Stop
+            peer.input.clear()
+            return
+        }
+        offset += n
+    }
+    if offset != 0 { peer.input.consume(offset) }
+}
+
+enum Next { Read, Write, Close, Stop }
+
+// Read once per readable notification. A partial write switches the peer
+// to writable-only interest until the entire queue has been sent.
+fn advance(fd: std.os.Fd, mut peer: Peer) -> Next needs { std.sys.Net } {
+    if peer.sent == peer.output.len() {
+        let room = LIMIT - peer.input.len()
+        let n = try {
+            std.sys.Net.recv_upto(fd, mut peer.input, room)?
+        } catch {
+            e => {
+                if e.kind is .WouldBlock { return .Read }
+                return .Close
+            },
+        }
+        if n == 0 { return .Close }
+    }
+    loop {
+        if peer.sent == peer.output.len() {
+            if peer.closing {
+                if peer.stop { return .Stop }
+                return .Close
+            }
+            batch(mut peer)
+            if peer.output.is_empty() { return .Read }
+        }
+        let wrote = try {
+            std.sys.Net.send_from(fd, peer.output, peer.sent)?
+        } catch {
+            e => {
+                if e.kind is .WouldBlock { return .Write }
+                return .Close
+            },
+        }
+        if wrote == 0 { return .Close }
+        peer.sent += wrote
+        if peer.sent < peer.output.len() { return .Write }
+    }
+}
+
+fn close_one(move conn: Option<std.os.Fd>) needs { std.sys.Net } {
+    if move conn is .Some(fd) { std.sys.Net.close_quiet(move fd) }
+}
+
+fn close_all(move sockets: Vec<Option<std.os.Fd>>) needs { std.sys.Net } {
+    for conn in move sockets { close_one(move conn) }
+}
+
+// Token zero is the listener. Keep sockets separate so that the buffers can
+// be changed while the current connection descriptor is borrowed.
+fn accept_one(listener: std.os.Fd, mut poller: std.sys.Poller,
+              mut sockets: Vec<Option<std.os.Fd>>, mut peers: Vec<Peer>) -> bool
+        needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    let fd = try {
+        std.sys.Net.accept_nonblocking(listener)?
+    } catch {
+        e => {
+            if e.kind is .WouldBlock { return false }
+            fail e
+        },
+    }
+    for i in 0u64 .. SLOTS {
+        if sockets[i] is .None {
+            let token = std.sys.Token { raw: i + 1 }
+            try {
+                std.sys.Poll.register_fd(mut poller, fd.borrow(), token, std.sys.Interest.of(.Readable))?
+            } catch {
+                e => {
+                    std.sys.Net.close_quiet(move fd)
+                    fail e
+                },
+            }
+            peers[i].input.clear()
+            peers[i].output.clear()
+            peers[i].scan = 0
+            peers[i].sent = 0
+            peers[i].closing = false
+            peers[i].stop = false
+            close_one(std.mem.replace(mut sockets[i], Option.Some(move fd)))
+            return true
+        }
+    }
+    std.sys.Net.close_quiet(move fd)
+    false
+}
+
+fn handle(event: std.sys.PollEvent, fd: std.os.Fd, mut peer: Peer, mut poller: std.sys.Poller) -> Next
+        needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    if event.error || (event.hangup && !event.readable && !event.writable) { return .Close }
+    let writing = peer.sent < peer.output.len()
+    let next = advance(fd, mut peer)
+    if next is .Read | .Write {
+        let pending = next is .Write
+        if pending != writing {
+            let interest = if pending { std.sys.Interest.of(.Writable) } else { std.sys.Interest.of(.Readable) }
+            std.sys.Poll.modify_fd(mut poller, fd.borrow(), event.token, interest)?
+        }
+    }
+    next
+}
+
+pub fn serve(port: u16) -> u8 needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(port),
+        std.sys.ListenOptions { reuse_addr: true, reuse_port: true, backlog: 128 })?
+    defer { std.sys.Net.close_quiet(move listener) }
+    std.sys.Net.set_nonblocking(listener, true)?
+    let poller = std.sys.Poll.open()?
+    defer { std.sys.Poll.close(mut poller) ?? () }
+    std.sys.Poll.register_fd(mut poller, listener.borrow(), std.sys.Token { raw: 0 },
+        std.sys.Interest.of(.Readable))?
+
+    let sockets: Vec<Option<std.os.Fd>> = Vec.with_capacity(SLOTS)
+    defer { close_all(move sockets) }
+    let peers: Vec<Peer> = Vec.with_capacity(SLOTS)
+    for _ in 0u64 .. SLOTS {
+        sockets.push(.None)
+        peers.push(Peer {
+            input: std.bytes.Bytes.with_capacity(LIMIT),
+            output: std.bytes.Bytes.with_capacity(4096),
+        })
+    }
+
+    let events: Vec<std.sys.PollEvent> = Vec.with_capacity(std.sys.Poll.batch_capacity())
+    loop {
+        let count = std.sys.Poll.wait(mut poller, mut events, .None)?
+        for i in 0u64 .. count {
+            let event = events[i]
+            if event.token.raw == 0 {
+                for _ in 0u64 .. SLOTS {
+                    if !accept_one(listener, mut poller, mut sockets, mut peers)? { break }
+                }
+                continue
+            }
+            let slot = event.token.raw - 1
+            if sockets[slot] is .Some(fd) {
+                let next = handle(event, fd, mut peers[slot], mut poller) ?? Next.Close
+                if next is .Close | .Stop {
+                    std.sys.Poll.deregister_fd(mut poller, fd.borrow()) ?? ()
+                    close_one(std.Option.take(mut sockets[slot]))
+                    if next is .Stop { return 0u8 }
+                }
+            }
+        }
+    }
+}

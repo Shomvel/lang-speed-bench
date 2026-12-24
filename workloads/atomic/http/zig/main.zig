@@ -1,0 +1,282 @@
+const std = @import("std");
+const posix = std.posix;
+const linux = std.os.linux;
+const EPOLL = linux.EPOLL;
+const max_clients = 128;
+const socket_flags = posix.SOCK.NONBLOCK | posix.SOCK.CLOEXEC;
+const enabled: c_int = 1;
+
+const Request = struct {
+    route: enum { bad, missing, plain, json, health, stop } = .bad,
+    close: bool = true,
+};
+
+fn eq(a: []const u8, b: []const u8) bool {
+    return std.mem.eql(u8, a, b);
+}
+
+fn equal_ci(a: []const u8, lower: []const u8) bool {
+    if (a.len != lower.len) return false;
+    for (a, lower) |c, expected| {
+        if (std.ascii.toLower(c) != expected) return false;
+    }
+    return true;
+}
+
+fn trim(input: []const u8) []const u8 {
+    return std.mem.trim(u8, input, " \t");
+}
+
+fn token(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or std.mem.indexOfScalar(u8, "!#$%&'*+-.^_\x60|~", c) != null;
+}
+
+// An incomplete header returns zero. The next read rescans the last byte
+// so a CR at the end of one fragment must be followed by LF in the next.
+fn header_len(input: []const u8, scan: usize) ?usize {
+    for (input[scan..], scan..) |c, i| {
+        if (c == '\r' and i + 1 < input.len and input[i + 1] != '\n') return null;
+        if (c == '\n') {
+            if (i == 0 or input[i - 1] != '\r') return null;
+            if (i >= 3 and input[i - 2] == '\n' and input[i - 3] == '\r') return i + 1;
+        }
+    }
+    return 0;
+}
+
+fn parse_request(header: []const u8) Request {
+    var lines = std.mem.splitSequence(u8, header, "\r\n");
+    const line = lines.next() orelse return .{};
+    if (line.len < 14 or !std.mem.startsWith(u8, line, "GET /") or
+        !std.mem.endsWith(u8, line, " HTTP/1.1")) return .{};
+    const path = line[4 .. line.len - 9];
+    for (path) |c| {
+        if (c <= 32 or c >= 127 or c == '#') return .{};
+    }
+    var request = Request{
+        .route = if (eq(path, "/plaintext")) .plain else if (eq(path, "/json")) .json else if (eq(path, "/health")) .health else if (eq(path, "/__stop")) .stop else .missing,
+    };
+    request.close = request.route == .stop;
+    var host = false;
+    var length = false;
+    while (lines.next()) |field| {
+        if (field.len == 0) break;
+        const colon = std.mem.indexOfScalar(u8, field, ':') orelse return .{};
+        if (colon == 0) return .{};
+        const name = field[0..colon];
+        for (name) |c| {
+            if (!token(c)) return .{};
+        }
+        const value = trim(field[colon + 1 ..]);
+        for (value) |c| {
+            if ((c < 32 and c != 9) or c == 127) return .{};
+        }
+        if (equal_ci(name, "host")) {
+            if (host or value.len == 0) return .{};
+            host = true;
+        } else if (equal_ci(name, "transfer-encoding")) {
+            return .{};
+        } else if (equal_ci(name, "content-length")) {
+            if (length or value.len == 0) return .{};
+            for (value) |c| {
+                if (c != '0') return .{};
+            }
+            length = true;
+        } else if (equal_ci(name, "connection")) {
+            var options = std.mem.splitScalar(u8, value, ',');
+            while (options.next()) |option| {
+                if (equal_ci(trim(option), "close")) request.close = true;
+            }
+        }
+    }
+    return if (host) request else .{};
+}
+
+const Client = struct {
+    fd: posix.socket_t = -1,
+    input: [8192]u8 = undefined,
+    output: [4096]u8 = undefined,
+    used: usize = 0,
+    scan: usize = 0,
+    queued: usize = 0,
+    sent: usize = 0,
+    close: bool = false,
+    stop: bool = false,
+    writing: bool = false,
+
+    fn append(self: *Client, bytes: []const u8) void {
+        @memcpy(self.output[self.queued..][0..bytes.len], bytes);
+        self.queued += bytes.len;
+    }
+
+    fn byte(self: *Client, c: u8) void {
+        self.output[self.queued] = c;
+        self.queued += 1;
+    }
+
+    fn quote(self: *Client, text: []const u8) void {
+        self.byte('"');
+        for (text) |c| {
+            if (c == '"' or c == '\\') self.byte('\\');
+            self.byte(c);
+        }
+        self.byte('"');
+    }
+
+    fn response(self: *Client, r: Request) void {
+        self.close = r.close;
+        self.stop = r.route == .stop;
+        self.append(switch (r.route) {
+            .bad => "HTTP/1.1 400 Bad Request\r\n",
+            .missing => "HTTP/1.1 404 Not Found\r\n",
+            else => "HTTP/1.1 200 OK\r\n",
+        });
+        self.append(if (r.route == .json) "Content-Type: application/json\r\n" else "Content-Type: text/plain\r\n");
+        self.append("Content-Length: ");
+        self.append(switch (r.route) {
+            .json => "27",
+            .plain => "13",
+            .bad => "11",
+            .missing => "9",
+            else => "2",
+        });
+        self.append(if (r.close) "\r\nConnection: close\r\n\r\n" else "\r\nConnection: keep-alive\r\n\r\n");
+        switch (r.route) {
+            .json => {
+                self.byte('{');
+                self.quote("message");
+                self.byte(':');
+                self.quote("Hello, World!");
+                self.byte('}');
+            },
+            .plain => self.append("Hello, World!"),
+            .bad => self.append("Bad Request"),
+            .missing => self.append("Not Found"),
+            else => self.append("OK"),
+        }
+    }
+
+    fn batch(self: *Client) void {
+        var consumed: usize = 0;
+        // Even the longest response fits in 256 bytes per slot.
+        for (0..16) |_| {
+            const rest = self.input[consumed..self.used];
+            const end = header_len(rest, self.scan);
+            self.scan = 0;
+            if (end == null or (end.? == 0 and rest.len == self.input.len)) {
+                self.response(.{});
+                break;
+            }
+            if (end.? == 0) {
+                self.scan = rest.len -| 1;
+                break;
+            }
+            self.response(parse_request(rest[0..end.?]));
+            consumed += end.?;
+            if (self.close) break;
+        }
+        self.used -= consumed;
+        if (self.used != 0 and consumed != 0) {
+            std.mem.copyForwards(u8, self.input[0..self.used], self.input[consumed..][0..self.used]);
+        }
+    }
+
+    fn service(self: *Client) bool {
+        if (!self.writing) {
+            const n = posix.recv(self.fd, self.input[self.used..], 0) catch |err|
+                return err == error.WouldBlock;
+            if (n == 0) return false;
+            self.used += n;
+        }
+        while (true) {
+            if (self.queued == 0) self.batch();
+            if (self.queued == 0) {
+                self.writing = false;
+                return true;
+            }
+            while (self.sent < self.queued) {
+                const n = posix.send(self.fd, self.output[self.sent..self.queued], posix.MSG.NOSIGNAL) catch |err| {
+                    self.writing = err == error.WouldBlock;
+                    return self.writing;
+                };
+                if (n == 0) return false;
+                self.sent += n;
+            }
+            self.sent = 0;
+            self.queued = 0;
+            if (self.close) return false;
+        }
+    }
+};
+
+fn register(poll: i32, op: u32, fd: posix.socket_t, index: usize, writing: bool) !void {
+    var event = linux.epoll_event{
+        .events = if (writing) EPOLL.OUT else EPOLL.IN,
+        .data = .{ .u64 = index },
+    };
+    try posix.epoll_ctl(poll, op, fd, &event);
+}
+
+fn acceptClients(server: posix.socket_t, poll: i32, clients: []Client) !void {
+    while (true) {
+        const fd = posix.accept(server, null, null, socket_flags) catch |err| switch (err) {
+            error.WouldBlock => return,
+            else => return err,
+        };
+        errdefer posix.close(fd);
+        for (clients, 0..) |*client, j| {
+            if (client.fd != -1) continue;
+            try posix.setsockopt(fd, posix.IPPROTO.TCP, posix.TCP.NODELAY, std.mem.asBytes(&enabled));
+            try register(poll, EPOLL.CTL_ADD, fd, j, false);
+            client.fd = fd;
+            break;
+        } else posix.close(fd);
+    }
+}
+
+pub fn serve(port: []const u8) !void {
+    for (port) |c| {
+        if (!std.ascii.isDigit(c)) return error.InvalidPort;
+    }
+    const number = try std.fmt.parseUnsigned(u16, port, 10);
+    if (number == 0) return error.InvalidPort;
+    const address = std.net.Address.initIp4(.{ 127, 0, 0, 1 }, number);
+    const server = try posix.socket(posix.AF.INET, posix.SOCK.STREAM | socket_flags, 0);
+    defer posix.close(server);
+    const poll = try posix.epoll_create1(EPOLL.CLOEXEC);
+    defer posix.close(poll);
+    try posix.setsockopt(server, posix.SOL.SOCKET, posix.SO.REUSEADDR, std.mem.asBytes(&enabled));
+    try posix.setsockopt(server, posix.SOL.SOCKET, posix.SO.REUSEPORT, std.mem.asBytes(&enabled));
+    try posix.bind(server, &address.any, address.getOsSockLen());
+    try posix.listen(server, max_clients);
+    try register(poll, EPOLL.CTL_ADD, server, max_clients, false);
+
+    const clients = try std.heap.c_allocator.alloc(Client, max_clients);
+    defer std.heap.c_allocator.free(clients);
+    for (clients) |*client| client.* = .{};
+    defer for (clients) |*client| {
+        if (client.fd >= 0) posix.close(client.fd);
+    };
+
+    var events: [max_clients + 1]linux.epoll_event = undefined;
+    while (true) {
+        const n = posix.epoll_wait(poll, &events, -1);
+        for (events[0..n]) |event| {
+            const index: usize = @intCast(event.data.u64);
+            if (index == max_clients) {
+                try acceptClients(server, poll, clients);
+                continue;
+            }
+            const client = &clients[index];
+            const writing = client.writing;
+            if (!client.service()) {
+                posix.close(client.fd);
+                client.fd = -1;
+                if (client.stop) return;
+                client.* = .{};
+            } else if (writing != client.writing) {
+                try register(poll, EPOLL.CTL_MOD, client.fd, index, client.writing);
+            }
+        }
+    }
+}
