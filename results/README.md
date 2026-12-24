@@ -41,6 +41,42 @@ original commits in the clone; omit the flag for offline statistics replay
 from a standalone directory. These checks establish consistency, not
 independent attestation of a host.
 
+### Static disassembly supplements
+
+The first inspector keyed code blocks by demangled symbol name. If
+two ranges had the same label, it kept only the last. This can affect
+whole-executable counts and the list of largest functions. It does not
+affect execution, timing, dynamic counters, ELF sizes or output checks.
+
+Where present, `disassembly.json` supplies a separate recount. The original
+four files and `SHA256SUMS` remain byte-for-byte intact. A clean offline
+rebuild used the recorded commit, tools, application paths and plan.
+Only identical executable SHA-256s qualify. Two views from the locked GNU
+objdump (`-dw` and `-dC --no-show-raw-insn`) were joined by instruction
+address, with a width and overlap check. Each collision records all
+occurrences as [section, first address, exclusive end, instruction count].
+The correction adds back every occurrence except the last, then checks
+the resulting total against the sum across sections. `selected` prefixes
+each range with its name, including the original workload filters and
+the top twelve symbols for each executable.
+
+The supplement's `receipt_sha256` binds it to the exact **env.json** file,
+not to the collection record. The verifier checks this identity, both
+binary digests, the omitted ranges, totals and reported changes to symbol
+selection. It does not need to download or execute any binary. The CSV
+export uses the recounted selections and reports their addresses.
+
+All 20 pilot builds matched byte-for-byte. Only Rust's executable totals
+and global top-twelve symbols changed. All 243 selected workload entries
+matched with no ambiguous names.
+
+| Pilot | Rust rows before | Rust rows by address | Omitted ranges | Checked workload entries, all builds |
+|---|---:|---:|---:|---:|
+| [M1](20261224-linux-x86_64-v3-m1/disassembly.json) | 58,215 | 69,618 | 98 | 14 |
+| [M2](20261224-linux-x86_64-v3-m2/disassembly.json) | 62,274 | 73,794 | 101 | 49 |
+| [M3](20261224-linux-x86_64-v3-m3/disassembly.json) | 71,205 | 83,367 | 116 | 131 |
+| [M4](20261224-linux-x86_64-v3-m4/disassembly.json) | 75,837 | 87,939 | 115 | 49 |
+
 ## Rerun the experiment
 
 On the native Linux host described in the [environment guide](../env/README.md),

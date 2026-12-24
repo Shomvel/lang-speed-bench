@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from harness import provenance
+from harness import provenance, recount
 from harness.verify_results import verify_profiles
 
 
@@ -33,3 +33,17 @@ class Receipts(unittest.TestCase):
     def test_unavailable_counters_need_no_load(self):
         env = dict(perf={"supported": []}, profiles={"http/json/4w": {"cpp": None}}, accounting={})
         verify_profiles(env, ["cpp"])
+
+    def test_recount_requires_identical_artifacts_and_complete_ranges(self):
+        run = Path(__file__).resolve().parents[1] / "results/20261224-linux-x86_64-v3-m4"
+        original = (run / "env.json").read_bytes()
+        env = json.loads(original)
+        report = json.loads((run / "disassembly.json").read_bytes())
+        recount.verify(report, env, original)
+        rust = report["builds"]["rust"]
+        changed = dict(rust, rebuilt_sha256="0" * 64)
+        with self.assertRaisesRegex(ValueError, "identical executable"):
+            recount.verify(dict(report, builds=dict(report["builds"], rust=changed)), env, original)
+        rust["collisions"].popitem()
+        with self.assertRaisesRegex(ValueError, "totals disagree"):
+            recount.verify(report, env, original)

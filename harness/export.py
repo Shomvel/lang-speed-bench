@@ -40,18 +40,26 @@ def cases(env, summary):
 
 def builds(env, summary):
     for variant, build in env["builds"].items():
+        recount = env.get("recounts", {}).get(variant, {})
         yield dict(variant=variant, safety=build["safety"], clean_s=build["clean_s"],
                    incremental_s=build["incremental_s"], stripped_bytes=build["stripped_bytes"],
                    text_bytes=build["text_bytes"], binary_sha256=build["sha256"],
+                   recounted_instructions=recount.get("instructions"),
                    allocator_imports=" ".join(build.get("allocator_imports", [])))
 
 
 def symbols(env, summary):
     for variant, build in env["builds"].items():
+        recount = env.get("recounts", {}).get(variant, {})
         for workload, matches in build["static"]["by_workload"].items():
             # Preserve missing symbols (e.g. after inlining) as empty cells.
-            for symbol, count in sorted(matches.items(), key=lambda item: -item[1]) or [(None, None)]:
-                yield dict(variant=variant, workload=workload, symbol=symbol, static_instructions=count)
+            if recount:
+                items = [(s[0], s[2], s[-1]) for s in recount["selected"][workload]]
+            else:
+                items = [(k, None, v) for k, v in sorted(matches.items(), key=lambda p: -p[1])]
+            for symbol, address, count in items or [(None, None, None)]:
+                yield dict(variant=variant, workload=workload, symbol=symbol, address=address,
+                           static_instructions=count)
 
 
 TABLES = {"cases": cases, "builds": builds, "symbols": symbols}

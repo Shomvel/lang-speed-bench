@@ -1,0 +1,1983 @@
+{
+  "builds": {
+    "blood": {
+      "ambiguous_selections": {},
+      "by_section": {
+        ".fini": 4,
+        ".init": 8,
+        ".plt": 144,
+        ".text": 58599
+      },
+      "collisions": {},
+      "instructions": 58755,
+      "largest_entries_checked": 12,
+      "overwritten_instructions": 0,
+      "overwritten_ranges": 0,
+      "rebuilt_sha256": "c9d33cca0bf1d8ce7c026353a13c5df6d03408bb804479d6ecde0d3c6fea515e",
+      "recorded_instructions": 58755,
+      "repeated_names": 0,
+      "selected": {
+        "largest_symbols": [
+          [
+            "__blood_unwind_write",
+            ".text",
+            "0xdd80",
+            "0x10070",
+            2212
+          ],
+          [
+            "blood$bench_bench.mini_sql.Query.parse$a51ed27bcfcd856b2673c9463b31cece",
+            ".text",
+            "0x11840",
+            "0x12b80",
+            1049
+          ],
+          [
+            "blood$bench_bench.mini_uv.install_plan$3decaf9952f264e215a92ca849bfd8b4",
+            ".text",
+            "0x20040",
+            "0x21040",
+            945
+          ],
+          [
+            "blood$bench_bench.mini_wasm.wasm_numeric$abf32a067a774468ccbdad188b1cd49f",
+            ".text",
+            "0x26380",
+            "0x271c0",
+            910
+          ],
+          [
+            "blood$bench_bench.mini_wasm.lower_body$212e702a23de16be97d7106f20203360",
+            ".text",
+            "0x1ac80",
+            "0x1b9c0",
+            861
+          ],
+          [
+            "blood$std.rt.prof_emit_table$3d9fc75bc9ca6e3ff74ef7a2ccc1ee87",
+            ".text",
+            "0x2ad40",
+            "0x2ba80",
+            852
+          ],
+          [
+            "blood$bench_bench.mini_wasm.script_run$2e4ce84e58ae0afa729bf5ed3c300ed8",
+            ".text",
+            "0x169c0",
+            "0x175c0",
+            817
+          ],
+          [
+            "blood$std.find_pair_slice$1baacfd1461a81333bb77a174be47bf8",
+            ".text",
+            "0x368c0",
+            "0x37340",
+            749
+          ],
+          [
+            "blood$bench_bench.mini_wasm.wasm_execute$99feaadd416fbbc5dd41a10416752761",
+            ".text",
+            "0x25800",
+            "0x26380",
+            730
+          ],
+          [
+            "blood$bench_bench.mini_sql.Catalog.load$e936e17d08605aaefb650f529245935d",
+            ".text",
+            "0x1e2c0",
+            "0x1ed80",
+            668
+          ],
+          [
+            "blood$std.bytes.find$04b5014a8d2349829125ca903e6a40a4",
+            ".text",
+            "0x35840",
+            "0x36240",
+            655
+          ],
+          [
+            "blood$bench_bench.mini_sql.Groups.render$1fe0c7cef0c4246b9fabd88256b69a2b",
+            ".text",
+            "0x13140",
+            "0x13b40",
+            649
+          ]
+        ],
+        "mini-sql": [
+          [
+            "blood$bench_bench.mini_sql.sql_evaluate$9fc322253797415d03f7b25d465a611f",
+            ".text",
+            "0x14e00",
+            "0x15640",
+            482
+          ],
+          [
+            "blood$bench_bench.mini_sql.sql_scan$b1367b28d65a16b74c8ab97e902125b6",
+            ".text",
+            "0x15c80",
+            "0x16440",
+            430
+          ],
+          [
+            "blood$bench_bench.mini_sql.sql_execute$3c2b190ecc666b660fdcb810b6d4dbcf",
+            ".text",
+            "0x15640",
+            "0x15980",
+            227
+          ],
+          [
+            "blood$bench_bench.mini_sql.sql_probe$cd3a94d9ca8f28df1f39f166967a4734",
+            ".text",
+            "0x15980",
+            "0x15c80",
+            207
+          ],
+          [
+            "blood$bench_bench.mini_sql.sql_aggregate$c2c0dbd7f2614d60e850845c2fc5f69f",
+            ".text",
+            "0x14380",
+            "0x14580",
+            134
+          ]
+        ],
+        "mini-uv": [
+          [
+            "blood$bench_bench.mini_uv.install_plan$3decaf9952f264e215a92ca849bfd8b4",
+            ".text",
+            "0x20040",
+            "0x21040",
+            945
+          ],
+          [
+            "blood$bench_bench.mini_uv.write_lock$bfdcc4bd24f9e3f9513bde67ac6b5d5f",
+            ".text",
+            "0x23b80",
+            "0x24280",
+            456
+          ],
+          [
+            "blood$bench_bench.mini_uv.label$5b3f9f2e7005d3060245638b300395cd",
+            ".text",
+            "0x215f0",
+            "0x21c00",
+            443
+          ],
+          [
+            "blood$bench_bench.mini_uv.interval$72cb34dac40ba0a627efb2fa27924127",
+            ".text",
+            "0x21040",
+            "0x215f0",
+            412
+          ],
+          [
+            "blood$bench_bench.mini_uv.parse_index$ef5b5e07d4951791ed5ec72435679467",
+            ".text",
+            "0x21f80",
+            "0x22540",
+            406
+          ],
+          [
+            "blood$bench_bench.mini_uv.dependencies$8e7949451118fd2a30da9acbf2d3ceff",
+            ".text",
+            "0x1f6c0",
+            "0x1fc80",
+            390
+          ],
+          [
+            "blood$bench_bench.mini_uv.parse_package$de193b1447fda3d7557d1cb0fb651602",
+            ".text",
+            "0x22540",
+            "0x22a80",
+            346
+          ],
+          [
+            "blood$bench_bench.mini_uv.resolve_conflict$a573411975165737896c6441c73ba9a1",
+            ".text",
+            "0x23200",
+            "0x23600",
+            273
+          ]
+        ],
+        "mini-wasm": [
+          [
+            "blood$bench_bench.mini_wasm.wasm_numeric$abf32a067a774468ccbdad188b1cd49f",
+            ".text",
+            "0x26380",
+            "0x271c0",
+            910
+          ],
+          [
+            "blood$bench_bench.mini_wasm.wasm_execute$99feaadd416fbbc5dd41a10416752761",
+            ".text",
+            "0x25800",
+            "0x26380",
+            730
+          ]
+        ]
+      },
+      "selection_changes": {},
+      "sha256": "c9d33cca0bf1d8ce7c026353a13c5df6d03408bb804479d6ecde0d3c6fea515e",
+      "symbol_ranges": 434,
+      "workload_entries_checked": 15
+    },
+    "cpp": {
+      "ambiguous_selections": {},
+      "by_section": {
+        ".fini": 4,
+        ".init": 8,
+        ".plt": 69,
+        ".text": 24737
+      },
+      "collisions": {},
+      "instructions": 24818,
+      "largest_entries_checked": 12,
+      "overwritten_instructions": 0,
+      "overwritten_ranges": 0,
+      "rebuilt_sha256": "59008d06b798498ad2fce79aead78c5980a8731abfffbcc78fe2b8c2b0f613c1",
+      "recorded_instructions": 24818,
+      "repeated_names": 0,
+      "selected": {
+        "largest_symbols": [
+          [
+            "bench_mini_sql(std::basic_string_view<char, std::char_traits<char> >, std::span<unsigned char const, 18446744073709551615ul>, std::vector<unsigned char, std::allocator<unsigned char> >&)",
+            ".text",
+            "0xf3a0",
+            "0x15210",
+            5547
+          ],
+          [
+            "mini_wasm::instantiate(std::span<unsigned char const, 18446744073709551615ul>, mini_wasm::Reader&, mini_wasm::Store&, mini_wasm::Checker&, mini_wasm::Machine&, unsigned long)",
+            ".text",
+            "0x54b0",
+            "0x8480",
+            2876
+          ],
+          [
+            "bench_mini_uv(std::basic_string_view<char, std::char_traits<char> >, std::span<unsigned char const, 18446744073709551615ul>, std::vector<unsigned char, std::allocator<unsigned char> >&)",
+            ".text",
+            "0x179f0",
+            "0x1a4e0",
+            2392
+          ],
+          [
+            "mini_wasm::lower_body(std::span<unsigned char const, 18446744073709551615ul>, mini_wasm::Reader&, mini_wasm::Store&, mini_wasm::Checker&, mini_wasm::Module const&, unsigned long)",
+            ".text",
+            "0xd220",
+            "0xf3a0",
+            2070
+          ],
+          [
+            "mini_wasm::script_run(std::span<unsigned char const, 18446744073709551615ul>, mini_wasm::Store&, mini_wasm::Checker&, mini_wasm::Machine&, std::vector<unsigned char, std::allocator<unsigned char> >&, bool)",
+            ".text",
+            "0xb530",
+            "0xca90",
+            1341
+          ],
+          [
+            "mini_wasm::wasm_numeric(unsigned long, unsigned long, unsigned long)",
+            ".text",
+            "0xa280",
+            "0xb530",
+            1186
+          ],
+          [
+            "mini_wasm::wasm_execute(mini_wasm::Store&, mini_wasm::Machine&, unsigned long)",
+            ".text",
+            "0x8fb0",
+            "0x9c70",
+            776
+          ],
+          [
+            "mini_uv::Index::link(std::basic_string_view<char, std::char_traits<char> >)",
+            ".text",
+            "0x1a8b0",
+            "0x1b2c0",
+            668
+          ],
+          [
+            "mini_wasm::read_region(std::span<unsigned char const, 18446744073709551615ul>, mini_wasm::Reader&, mini_wasm::Store&, mini_wasm::Module&, unsigned long, bool, unsigned long)",
+            ".text",
+            "0x4a90",
+            "0x5180",
+            418
+          ],
+          [
+            "void std::vector<unsigned char, std::allocator<unsigned char> >::_M_range_insert<char const*>(__gnu_cxx::__normal_iterator<unsigned char*, std::vector<unsigned char, std::allocator<unsigned char> > >, char const*, char const*, std::forward_iterator_tag)",
+            ".text",
+            "0x16d80",
+            "0x17350",
+            394
+          ],
+          [
+            "void std::vector<unsigned char, std::allocator<unsigned char> >::_M_range_insert<char*>(__gnu_cxx::__normal_iterator<unsigned char*, std::vector<unsigned char, std::allocator<unsigned char> > >, char*, char*, std::forward_iterator_tag)",
+            ".text",
+            "0x17350",
+            "0x17920",
+            394
+          ],
+          [
+            "mini_sql::BPlus::build(std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned int)",
+            ".text",
+            "0x152e0",
+            "0x15880",
+            374
+          ]
+        ],
+        "mini-sql": [
+          [
+            "mini_sql::sql_scan(mini_sql::Catalog const&, mini_sql::Scan const&, unsigned int, mini_sql::Batch&)",
+            ".text",
+            "0x168a0",
+            "0x16bb0",
+            216
+          ]
+        ],
+        "mini-uv": [
+          [
+            "bench_mini_uv(std::basic_string_view<char, std::char_traits<char> >, std::span<unsigned char const, 18446744073709551615ul>, std::vector<unsigned char, std::allocator<unsigned char> >&)",
+            ".text",
+            "0x179f0",
+            "0x1a4e0",
+            2392
+          ],
+          [
+            "mini_uv::Index::link(std::basic_string_view<char, std::char_traits<char> >)",
+            ".text",
+            "0x1a8b0",
+            "0x1b2c0",
+            668
+          ],
+          [
+            "mini_uv::Reader::dependencies(mini_uv::Index&, mini_uv::Span&, std::basic_string_view<char, std::char_traits<char> >)",
+            ".text",
+            "0x1b3d0",
+            "0x1b860",
+            296
+          ],
+          [
+            "mini_uv::Solver::add(mini_uv::Term const*, unsigned long)",
+            ".text",
+            "0x1ba80",
+            "0x1bef0",
+            292
+          ],
+          [
+            "mini_uv::Solver::assign(unsigned long, unsigned long, unsigned long)",
+            ".text",
+            "0x1bef0",
+            "0x1c310",
+            245
+          ],
+          [
+            "mini_uv::Reader::project(mini_uv::Index&)",
+            ".text",
+            "0x1a600",
+            "0x1a8b0",
+            193
+          ],
+          [
+            "mini_uv::write_lock(mini_uv::Index const&, std::basic_string_view<char, std::char_traits<char> >, mini_uv::Project const&, mini_uv::Trail const&, bool, std::vector<unsigned char, std::allocator<unsigned char> >&)::{lambda(mini_uv::Span, mini_uv::Span)#1}::operator()(mini_uv::Span, mini_uv::Span) const",
+            ".text",
+            "0x1c310",
+            "0x1c4ad",
+            115
+          ],
+          [
+            "mini_uv::Reader::name(mini_uv::Span&)",
+            ".text",
+            "0x1b2c0",
+            "0x1b3d0",
+            93
+          ]
+        ],
+        "mini-wasm": [
+          [
+            "mini_wasm::wasm_numeric(unsigned long, unsigned long, unsigned long)",
+            ".text",
+            "0xa280",
+            "0xb530",
+            1186
+          ],
+          [
+            "mini_wasm::wasm_execute(mini_wasm::Store&, mini_wasm::Machine&, unsigned long)",
+            ".text",
+            "0x8fb0",
+            "0x9c70",
+            776
+          ]
+        ]
+      },
+      "selection_changes": {},
+      "sha256": "59008d06b798498ad2fce79aead78c5980a8731abfffbcc78fe2b8c2b0f613c1",
+      "symbol_ranges": 97,
+      "workload_entries_checked": 11
+    },
+    "rust": {
+      "ambiguous_selections": {},
+      "by_section": {
+        ".fini": 4,
+        ".init": 8,
+        ".plt": 9,
+        ".text": 87918
+      },
+      "collisions": {
+        "<&T as core::fmt::Debug>::fmt": [
+          [
+            ".text",
+            "0x16a00",
+            "0x16af0",
+            70
+          ],
+          [
+            ".text",
+            "0x16af0",
+            "0x16b00",
+            5
+          ],
+          [
+            ".text",
+            "0x38f0e",
+            "0x38f3d",
+            12
+          ],
+          [
+            ".text",
+            "0x38f3d",
+            "0x38f50",
+            5
+          ],
+          [
+            ".text",
+            "0x38f50",
+            "0x38f74",
+            9
+          ],
+          [
+            ".text",
+            "0x4c990",
+            "0x4ca90",
+            80
+          ],
+          [
+            ".text",
+            "0x4ca90",
+            "0x4cab0",
+            11
+          ]
+        ],
+        "<&T as core::fmt::Display>::fmt": [
+          [
+            ".text",
+            "0x16bc0",
+            "0x16be0",
+            18
+          ],
+          [
+            ".text",
+            "0x38f74",
+            "0x38f7d",
+            2
+          ],
+          [
+            ".text",
+            "0x4cab0",
+            "0x4cad0",
+            18
+          ],
+          [
+            ".text",
+            "0x4cad0",
+            "0x4cb40",
+            39
+          ]
+        ],
+        "<T as core::any::Any>::type_id": [
+          [
+            ".text",
+            "0x3b0c0",
+            "0x3b0d0",
+            6
+          ],
+          [
+            ".text",
+            "0x3b0d0",
+            "0x3b0e0",
+            6
+          ]
+        ],
+        "<core::slice::iter::Iter<T> as core::iter::traits::iterator::Iterator>::any": [
+          [
+            ".text",
+            "0x32150",
+            "0x321d0",
+            47
+          ],
+          [
+            ".text",
+            "0x321d0",
+            "0x32250",
+            47
+          ]
+        ],
+        "<std::io::default_write_fmt::Adapter<T> as core::fmt::Write>::write_str": [
+          [
+            ".text",
+            "0x320e0",
+            "0x32150",
+            44
+          ],
+          [
+            ".text",
+            "0x66d60",
+            "0x66db0",
+            29
+          ],
+          [
+            ".text",
+            "0x66db0",
+            "0x66e20",
+            45
+          ],
+          [
+            ".text",
+            "0x66e20",
+            "0x66ec0",
+            57
+          ],
+          [
+            ".text",
+            "0x66ec0",
+            "0x66fa0",
+            75
+          ]
+        ],
+        "alloc::boxed::Box<T,A>::new_uninit_in": [
+          [
+            ".text",
+            "0x1bb1b",
+            "0x1bb4a",
+            13
+          ],
+          [
+            ".text",
+            "0x1bb4a",
+            "0x1bb79",
+            13
+          ]
+        ],
+        "alloc::raw_vec::RawVec<T,A>::grow_one": [
+          [
+            ".text",
+            "0x16100",
+            "0x16160",
+            33
+          ],
+          [
+            ".text",
+            "0x1bb79",
+            "0x1bbb3",
+            15
+          ],
+          [
+            ".text",
+            "0x1bbb3",
+            "0x1bbed",
+            15
+          ],
+          [
+            ".text",
+            "0x31a40",
+            "0x31ab0",
+            39
+          ],
+          [
+            ".text",
+            "0x31ab0",
+            "0x31b20",
+            39
+          ],
+          [
+            ".text",
+            "0x31b20",
+            "0x31b90",
+            39
+          ],
+          [
+            ".text",
+            "0x31b90",
+            "0x31c00",
+            39
+          ],
+          [
+            ".text",
+            "0x31c00",
+            "0x31c70",
+            39
+          ],
+          [
+            ".text",
+            "0x31c70",
+            "0x31ce0",
+            39
+          ],
+          [
+            ".text",
+            "0x31ce0",
+            "0x31d50",
+            39
+          ],
+          [
+            ".text",
+            "0x31d50",
+            "0x31dc0",
+            39
+          ],
+          [
+            ".text",
+            "0x31dc0",
+            "0x31e30",
+            39
+          ],
+          [
+            ".text",
+            "0x31e30",
+            "0x31ea0",
+            39
+          ],
+          [
+            ".text",
+            "0x31ea0",
+            "0x31f10",
+            39
+          ],
+          [
+            ".text",
+            "0x5c7f0",
+            "0x5c820",
+            19
+          ],
+          [
+            ".text",
+            "0x5c820",
+            "0x5c890",
+            39
+          ],
+          [
+            ".text",
+            "0x5c890",
+            "0x5c900",
+            39
+          ],
+          [
+            ".text",
+            "0x5c900",
+            "0x5c970",
+            39
+          ],
+          [
+            ".text",
+            "0x5c970",
+            "0x5c9e0",
+            39
+          ],
+          [
+            ".text",
+            "0x5c9e0",
+            "0x5ca50",
+            39
+          ],
+          [
+            ".text",
+            "0x5ca50",
+            "0x5cac0",
+            39
+          ],
+          [
+            ".text",
+            "0x5cac0",
+            "0x5cb30",
+            39
+          ],
+          [
+            ".text",
+            "0x5cb30",
+            "0x5cba0",
+            39
+          ],
+          [
+            ".text",
+            "0x5cba0",
+            "0x5cc10",
+            39
+          ],
+          [
+            ".text",
+            "0x5cc10",
+            "0x5cc80",
+            39
+          ],
+          [
+            ".text",
+            "0x5cc80",
+            "0x5ccf0",
+            39
+          ]
+        ],
+        "alloc::raw_vec::RawVecInner<A>::finish_grow": [
+          [
+            ".text",
+            "0x16160",
+            "0x161f0",
+            47
+          ],
+          [
+            ".text",
+            "0x1bc31",
+            "0x1bd24",
+            79
+          ],
+          [
+            ".text",
+            "0x31f10",
+            "0x32060",
+            101
+          ],
+          [
+            ".text",
+            "0x5ccf0",
+            "0x5cd80",
+            45
+          ],
+          [
+            ".text",
+            "0x5cd80",
+            "0x5ce40",
+            68
+          ]
+        ],
+        "alloc::raw_vec::RawVecInner<A>::grow_amortized": [
+          [
+            ".text",
+            "0x1bd24",
+            "0x1bdb7",
+            46
+          ],
+          [
+            ".text",
+            "0x5ce40",
+            "0x5ceb0",
+            35
+          ]
+        ],
+        "alloc::raw_vec::RawVecInner<A>::reserve::do_reserve_and_handle": [
+          [
+            ".text",
+            "0x15659",
+            "0x15680",
+            11
+          ],
+          [
+            ".text",
+            "0x161f0",
+            "0x16270",
+            49
+          ],
+          [
+            ".text",
+            "0x32060",
+            "0x320e0",
+            38
+          ],
+          [
+            ".text",
+            "0x5ceb0",
+            "0x5cf40",
+            54
+          ]
+        ],
+        "alloc::sync::Arc<T,A>::drop_slow": [
+          [
+            ".text",
+            "0x5c640",
+            "0x5c6e0",
+            47
+          ],
+          [
+            ".text",
+            "0x5c6e0",
+            "0x5c750",
+            44
+          ],
+          [
+            ".text",
+            "0x5c750",
+            "0x5c7a0",
+            30
+          ],
+          [
+            ".text",
+            "0x5c7a0",
+            "0x5c7f0",
+            32
+          ]
+        ],
+        "core::cell::once::OnceCell<T>::try_init": [
+          [
+            ".text",
+            "0x4f3e0",
+            "0x4f420",
+            18
+          ],
+          [
+            ".text",
+            "0x4f420",
+            "0x4f480",
+            38
+          ],
+          [
+            ".text",
+            "0x4f480",
+            "0x51740",
+            1961
+          ],
+          [
+            ".text",
+            "0x51740",
+            "0x52660",
+            853
+          ],
+          [
+            ".text",
+            "0x52660",
+            "0x52ed0",
+            484
+          ]
+        ],
+        "core::fmt::Write::write_char": [
+          [
+            ".text",
+            "0x1c230",
+            "0x1c320",
+            71
+          ],
+          [
+            ".text",
+            "0x39038",
+            "0x390f5",
+            60
+          ],
+          [
+            ".text",
+            "0x4cb40",
+            "0x4cca0",
+            111
+          ],
+          [
+            ".text",
+            "0x4cca0",
+            "0x4cdd0",
+            102
+          ],
+          [
+            ".text",
+            "0x4cdd0",
+            "0x4cec0",
+            84
+          ],
+          [
+            ".text",
+            "0x4cec0",
+            "0x4cfa0",
+            79
+          ]
+        ],
+        "core::fmt::Write::write_fmt": [
+          [
+            ".text",
+            "0x17690",
+            "0x176b0",
+            17
+          ],
+          [
+            ".text",
+            "0x1c320",
+            "0x1c340",
+            17
+          ],
+          [
+            ".text",
+            "0x390f5",
+            "0x39108",
+            4
+          ],
+          [
+            ".text",
+            "0x4cfa0",
+            "0x4cfc0",
+            17
+          ],
+          [
+            ".text",
+            "0x4cfc0",
+            "0x4cfe0",
+            17
+          ],
+          [
+            ".text",
+            "0x4cfe0",
+            "0x4d000",
+            17
+          ],
+          [
+            ".text",
+            "0x4d000",
+            "0x4d020",
+            17
+          ],
+          [
+            ".text",
+            "0x4d020",
+            "0x4d040",
+            17
+          ]
+        ],
+        "core::ops::function::FnOnce::call_once{{vtable.shim}}": [
+          [
+            ".text",
+            "0x1c340",
+            "0x1c350",
+            9
+          ],
+          [
+            ".text",
+            "0x4d290",
+            "0x4d310",
+            36
+          ],
+          [
+            ".text",
+            "0x4d310",
+            "0x4d320",
+            7
+          ],
+          [
+            ".text",
+            "0x4d320",
+            "0x4d330",
+            7
+          ],
+          [
+            ".text",
+            "0x4d330",
+            "0x4d340",
+            12
+          ],
+          [
+            ".text",
+            "0x4d340",
+            "0x4d360",
+            12
+          ],
+          [
+            ".text",
+            "0x4d360",
+            "0x4d3b0",
+            25
+          ],
+          [
+            ".text",
+            "0x4d3b0",
+            "0x4d3c0",
+            12
+          ],
+          [
+            ".text",
+            "0x4d3c0",
+            "0x4d450",
+            55
+          ]
+        ],
+        "core::panicking::assert_failed": [
+          [
+            ".text",
+            "0x19ff9",
+            "0x1a030",
+            18
+          ],
+          [
+            ".text",
+            "0x59f0b",
+            "0x59f40",
+            16
+          ]
+        ],
+        "core::slice::sort::shared::pivot::median3_rec": [
+          [
+            ".text",
+            "0x52f20",
+            "0x52fe0",
+            73
+          ],
+          [
+            ".text",
+            "0x52fe0",
+            "0x530f0",
+            101
+          ],
+          [
+            ".text",
+            "0x530f0",
+            "0x531a0",
+            63
+          ],
+          [
+            ".text",
+            "0x531a0",
+            "0x53260",
+            73
+          ],
+          [
+            ".text",
+            "0x53260",
+            "0x53320",
+            73
+          ],
+          [
+            ".text",
+            "0x53320",
+            "0x533e0",
+            73
+          ]
+        ],
+        "core::slice::sort::shared::smallsort::insertion_sort_shift_left": [
+          [
+            ".text",
+            "0x53e10",
+            "0x53ed0",
+            58
+          ],
+          [
+            ".text",
+            "0x53ed0",
+            "0x53f80",
+            54
+          ]
+        ],
+        "core::slice::sort::stable::drift::sort": [
+          [
+            ".text",
+            "0x545e0",
+            "0x54c60",
+            426
+          ],
+          [
+            ".text",
+            "0x54c60",
+            "0x552e0",
+            426
+          ],
+          [
+            ".text",
+            "0x552e0",
+            "0x559c0",
+            469
+          ],
+          [
+            ".text",
+            "0x559c0",
+            "0x560b0",
+            457
+          ],
+          [
+            ".text",
+            "0x560b0",
+            "0x56740",
+            426
+          ]
+        ],
+        "core::slice::sort::stable::driftsort_main": [
+          [
+            ".text",
+            "0x53f80",
+            "0x540c0",
+            96
+          ],
+          [
+            ".text",
+            "0x540c0",
+            "0x54210",
+            96
+          ],
+          [
+            ".text",
+            "0x54210",
+            "0x54350",
+            96
+          ],
+          [
+            ".text",
+            "0x54350",
+            "0x544a0",
+            91
+          ],
+          [
+            ".text",
+            "0x544a0",
+            "0x545e0",
+            96
+          ]
+        ],
+        "core::slice::sort::stable::quicksort::quicksort": [
+          [
+            ".text",
+            "0x56740",
+            "0x57160",
+            657
+          ],
+          [
+            ".text",
+            "0x57160",
+            "0x57b20",
+            643
+          ],
+          [
+            ".text",
+            "0x57b20",
+            "0x58570",
+            715
+          ],
+          [
+            ".text",
+            "0x58570",
+            "0x58f90",
+            659
+          ],
+          [
+            ".text",
+            "0x58f90",
+            "0x59910",
+            646
+          ]
+        ],
+        "core::str::<impl str>::trim_start_matches": [
+          [
+            ".text",
+            "0x39108",
+            "0x3917e",
+            39
+          ],
+          [
+            ".text",
+            "0x4f160",
+            "0x4f2f0",
+            107
+          ]
+        ],
+        "rustc_demangle::v0::Printer::in_binder": [
+          [
+            ".text",
+            "0x37fb6",
+            "0x38139",
+            114
+          ],
+          [
+            ".text",
+            "0x38139",
+            "0x382b3",
+            110
+          ]
+        ],
+        "rustc_demangle::v0::Printer::print_backref": [
+          [
+            ".text",
+            "0x36cbc",
+            "0x36daa",
+            72
+          ],
+          [
+            ".text",
+            "0x36daa",
+            "0x36e98",
+            72
+          ],
+          [
+            ".text",
+            "0x36e98",
+            "0x36f79",
+            67
+          ]
+        ],
+        "rustc_demangle::v0::Printer::print_sep_list": [
+          [
+            ".text",
+            "0x36f79",
+            "0x37010",
+            54
+          ],
+          [
+            ".text",
+            "0x37010",
+            "0x3723d",
+            152
+          ],
+          [
+            ".text",
+            "0x3723d",
+            "0x37416",
+            126
+          ],
+          [
+            ".text",
+            "0x37416",
+            "0x374b8",
+            58
+          ],
+          [
+            ".text",
+            "0x374b8",
+            "0x37605",
+            100
+          ],
+          [
+            ".text",
+            "0x37605",
+            "0x376a2",
+            57
+          ]
+        ],
+        "std::io::Write::write_fmt": [
+          [
+            ".text",
+            "0x1c160",
+            "0x1c210",
+            56
+          ],
+          [
+            ".text",
+            "0x45820",
+            "0x45940",
+            92
+          ],
+          [
+            ".text",
+            "0x45940",
+            "0x45a60",
+            92
+          ]
+        ],
+        "std::io::default_read_to_end::small_probe_read": [
+          [
+            ".text",
+            "0x453d0",
+            "0x454d0",
+            81
+          ],
+          [
+            ".text",
+            "0x454d0",
+            "0x455d0",
+            81
+          ]
+        ],
+        "std::sync::once::Once::call_once_force::{{closure}}": [
+          [
+            ".text",
+            "0x4b3c0",
+            "0x4b410",
+            25
+          ],
+          [
+            ".text",
+            "0x4b410",
+            "0x4b490",
+            36
+          ]
+        ],
+        "std::sync::once_lock::OnceLock<T>::initialize": [
+          [
+            ".text",
+            "0x4bbe3",
+            "0x4bc3b",
+            24
+          ],
+          [
+            ".text",
+            "0x4bc3b",
+            "0x4bc8f",
+            23
+          ]
+        ],
+        "std::sys::backtrace::__rust_end_short_backtrace": [
+          [
+            ".text",
+            "0x4a7b0",
+            "0x4a7c0",
+            10
+          ],
+          [
+            ".text",
+            "0x4a7c0",
+            "0x4a7d0",
+            10
+          ]
+        ],
+        "std::sys::backtrace::_print_fmt::{{closure}}": [
+          [
+            ".text",
+            "0x4a2f0",
+            "0x4a440",
+            89
+          ],
+          [
+            ".text",
+            "0x4a440",
+            "0x4a460",
+            14
+          ]
+        ],
+        "std::sys::helpers::small_c_string::run_with_cstr_allocating": [
+          [
+            ".text",
+            "0x49f50",
+            "0x4a000",
+            54
+          ],
+          [
+            ".text",
+            "0x4a000",
+            "0x4a0c0",
+            66
+          ],
+          [
+            ".text",
+            "0x4a0c0",
+            "0x4a230",
+            99
+          ],
+          [
+            ".text",
+            "0x4a230",
+            "0x4a2f0",
+            66
+          ]
+        ],
+        "std::sys::personality::gcc::find_eh_action::{{closure}}": [
+          [
+            ".text",
+            "0x47500",
+            "0x47510",
+            7
+          ],
+          [
+            ".text",
+            "0x47510",
+            "0x47520",
+            7
+          ]
+        ]
+      },
+      "instructions": 87939,
+      "largest_entries_checked": 12,
+      "overwritten_instructions": 12102,
+      "overwritten_ranges": 115,
+      "rebuilt_sha256": "e40d062b4551ffc82483ba42b017fa38e958fd1a5f51804aa52222e1362b1531",
+      "recorded_instructions": 75837,
+      "repeated_names": 33,
+      "selected": {
+        "largest_symbols": [
+          [
+            "main::mini_sql::run",
+            ".text",
+            "0x22220",
+            "0x28350",
+            5120
+          ],
+          [
+            "main::mini_wasm::script::script_run",
+            ".text",
+            "0x2ad10",
+            "0x2e800",
+            3353
+          ],
+          [
+            "std::backtrace_rs::symbolize::gimli::Cache::with_global",
+            ".text",
+            "0x3deb8",
+            "0x41d00",
+            3288
+          ],
+          [
+            "main::run",
+            ".text",
+            "0x1c950",
+            "0x20990",
+            3235
+          ],
+          [
+            "std::backtrace_rs::symbolize::gimli::Context::new",
+            ".text",
+            "0x41ded",
+            "0x44cd0",
+            2653
+          ],
+          [
+            "gimli::read::dwarf::Unit<R>::new",
+            ".text",
+            "0x61080",
+            "0x63650",
+            2007
+          ],
+          [
+            "core::cell::once::OnceCell<T>::try_init",
+            ".text",
+            "0x4f480",
+            "0x51740",
+            1961
+          ],
+          [
+            "miniz_oxide::inflate::core::decompress",
+            ".text",
+            "0x3269f",
+            "0x33f8b",
+            1653
+          ],
+          [
+            "gimli::read::unit::parse_attribute",
+            ".text",
+            "0x5e360",
+            "0x5f7b0",
+            1346
+          ],
+          [
+            "main::mini_wasm::numeric::wasm_numeric",
+            ".text",
+            "0x301d0",
+            "0x314c0",
+            1100
+          ],
+          [
+            "main::mini_wasm::machine::wasm_execute",
+            ".text",
+            "0x2eb20",
+            "0x2ff90",
+            1089
+          ],
+          [
+            "gimli::read::rnglists::RngListIter<R>::next",
+            ".text",
+            "0x64630",
+            "0x65690",
+            1038
+          ]
+        ],
+        "mini-sql": [
+          [
+            "main::mini_sql::vectors::Batch::sql_scan",
+            ".text",
+            "0x292b0",
+            "0x29950",
+            358
+          ]
+        ],
+        "mini-uv": [
+          [
+            "main::mini_uv::semver::Interval::parse",
+            ".text",
+            "0x216a0",
+            "0x21d80",
+            437
+          ],
+          [
+            "main::mini_uv::index::Reader::dependencies",
+            ".text",
+            "0x20bc0",
+            "0x21120",
+            340
+          ],
+          [
+            "main::mini_uv::index::Reader::project",
+            ".text",
+            "0x21120",
+            "0x21430",
+            207
+          ],
+          [
+            "main::mini_uv::semver::Version::parse",
+            ".text",
+            "0x21430",
+            "0x216a0",
+            148
+          ],
+          [
+            "main::mini_uv::solver::Solver::assign",
+            ".text",
+            "0x21fd0",
+            "0x22220",
+            141
+          ],
+          [
+            "main::mini_uv::solver::Solver::add",
+            ".text",
+            "0x21d80",
+            "0x21fd0",
+            135
+          ],
+          [
+            "main::mini_uv::lock::label",
+            ".text",
+            "0x209b0",
+            "0x20b00",
+            100
+          ],
+          [
+            "main::mini_uv::plan::Ready::push",
+            ".text",
+            "0x20b00",
+            "0x20bc0",
+            63
+          ]
+        ],
+        "mini-wasm": [
+          [
+            "main::mini_wasm::numeric::wasm_numeric",
+            ".text",
+            "0x301d0",
+            "0x314c0",
+            1100
+          ],
+          [
+            "main::mini_wasm::machine::wasm_execute",
+            ".text",
+            "0x2eb20",
+            "0x2ff90",
+            1089
+          ]
+        ]
+      },
+      "selection_changes": {
+        "largest_symbols": {
+          "by_address": [
+            [
+              "main::mini_sql::run",
+              ".text",
+              "0x22220",
+              "0x28350",
+              5120
+            ],
+            [
+              "main::mini_wasm::script::script_run",
+              ".text",
+              "0x2ad10",
+              "0x2e800",
+              3353
+            ],
+            [
+              "std::backtrace_rs::symbolize::gimli::Cache::with_global",
+              ".text",
+              "0x3deb8",
+              "0x41d00",
+              3288
+            ],
+            [
+              "main::run",
+              ".text",
+              "0x1c950",
+              "0x20990",
+              3235
+            ],
+            [
+              "std::backtrace_rs::symbolize::gimli::Context::new",
+              ".text",
+              "0x41ded",
+              "0x44cd0",
+              2653
+            ],
+            [
+              "gimli::read::dwarf::Unit<R>::new",
+              ".text",
+              "0x61080",
+              "0x63650",
+              2007
+            ],
+            [
+              "core::cell::once::OnceCell<T>::try_init",
+              ".text",
+              "0x4f480",
+              "0x51740",
+              1961
+            ],
+            [
+              "miniz_oxide::inflate::core::decompress",
+              ".text",
+              "0x3269f",
+              "0x33f8b",
+              1653
+            ],
+            [
+              "gimli::read::unit::parse_attribute",
+              ".text",
+              "0x5e360",
+              "0x5f7b0",
+              1346
+            ],
+            [
+              "main::mini_wasm::numeric::wasm_numeric",
+              ".text",
+              "0x301d0",
+              "0x314c0",
+              1100
+            ],
+            [
+              "main::mini_wasm::machine::wasm_execute",
+              ".text",
+              "0x2eb20",
+              "0x2ff90",
+              1089
+            ],
+            [
+              "gimli::read::rnglists::RngListIter<R>::next",
+              ".text",
+              "0x64630",
+              "0x65690",
+              1038
+            ]
+          ],
+          "recorded": {
+            "addr2line::function::Function<R>::parse_children": 1036,
+            "gimli::read::dwarf::Unit<R>::new": 2007,
+            "gimli::read::rnglists::RngListIter<R>::next": 1038,
+            "gimli::read::unit::parse_attribute": 1346,
+            "main::mini_sql::run": 5120,
+            "main::mini_wasm::machine::wasm_execute": 1089,
+            "main::mini_wasm::numeric::wasm_numeric": 1100,
+            "main::mini_wasm::script::script_run": 3353,
+            "main::run": 3235,
+            "miniz_oxide::inflate::core::decompress": 1653,
+            "std::backtrace_rs::symbolize::gimli::Cache::with_global": 3288,
+            "std::backtrace_rs::symbolize::gimli::Context::new": 2653
+          }
+        }
+      },
+      "sha256": "e40d062b4551ffc82483ba42b017fa38e958fd1a5f51804aa52222e1362b1531",
+      "symbol_ranges": 572,
+      "workload_entries_checked": 11
+    },
+    "zig-fast": {
+      "ambiguous_selections": {},
+      "by_section": {
+        ".fini": 4,
+        ".init": 8,
+        ".plt": 87,
+        ".text": 62737
+      },
+      "collisions": {},
+      "instructions": 62836,
+      "largest_entries_checked": 12,
+      "overwritten_instructions": 0,
+      "overwritten_ranges": 0,
+      "rebuilt_sha256": "1531e1bddcde7ad5ee354c7f543d08dc5151c49b590bc5e165a773dee3cd012f",
+      "recorded_instructions": 62836,
+      "repeated_names": 0,
+      "selected": {
+        "largest_symbols": [
+          [
+            "debug.Dwarf.ElfModule.load",
+            ".text",
+            "0x1023890",
+            "0x102a2f0",
+            5372
+          ],
+          [
+            "mini-sql.main.run",
+            ".text",
+            "0x1012cd0",
+            "0x10187c0",
+            5282
+          ],
+          [
+            "mini-uv.main.run",
+            ".text",
+            "0x101a470",
+            "0x101ff80",
+            4889
+          ],
+          [
+            "mini-wasm.script.script_run",
+            ".text",
+            "0x100b560",
+            "0x1010700",
+            4866
+          ],
+          [
+            "debug.SelfInfo.unwindFrameDwarf",
+            ".text",
+            "0x1040350",
+            "0x1044c40",
+            4349
+          ],
+          [
+            "io.GenericReader(*compress.flate.inflate.Inflate(.zlib,u32,io.GenericReader(*io.fixed_buffer_stream.FixedBufferStream([]const u8),error{},(function 'read'))),error{EndOfStream,BadGzipHeader,BadZlibHeader,WrongGzipChecksum,WrongGzipSize,WrongZlibChecksum,InvalidCode,OversubscribedHuffmanTree,IncompleteHuffmanTree,MissingEndOfBlockCode,InvalidMatch,InvalidBlockType,WrongStoredBlockNlen,InvalidDynamicBlockHeader},(function 'read')).typeErasedReadFn",
+            ".text",
+            "0x1032c90",
+            "0x1036af0",
+            3700
+          ],
+          [
+            "debug.Dwarf.runLineNumberProgram",
+            ".text",
+            "0x1038820",
+            "0x103c5c0",
+            3496
+          ],
+          [
+            "debug.Dwarf.scanCieFdeInfo",
+            ".text",
+            "0x102b920",
+            "0x102dd00",
+            1995
+          ],
+          [
+            "main",
+            ".text",
+            "0x1008fe0",
+            "0x100b240",
+            1874
+          ],
+          [
+            "debug.Dwarf.expression.StackMachine(.{ .addr_size = 8, .endian = .little, .call_frame_context = true }).run",
+            ".text",
+            "0x103e700",
+            "0x1040350",
+            1732
+          ],
+          [
+            "debug.printLineInfo__anon_10637",
+            ".text",
+            "0x102f7a0",
+            "0x10311c0",
+            1452
+          ],
+          [
+            "debug.Dwarf.getAbbrevTable",
+            ".text",
+            "0x1045910",
+            "0x1046e70",
+            1302
+          ]
+        ],
+        "mini-sql": [
+          [
+            "mini-sql.vectors.sql_scan",
+            ".text",
+            "0x1011f20",
+            "0x1012ab0",
+            631
+          ]
+        ],
+        "mini-uv": [
+          [
+            "mini-uv.index.Reader.dependencies",
+            ".text",
+            "0x1018f60",
+            "0x10197c0",
+            520
+          ],
+          [
+            "mini-uv.solver.Solver.add",
+            ".text",
+            "0x10198c0",
+            "0x1019e70",
+            321
+          ],
+          [
+            "mini-uv.solver.Solver.assign",
+            ".text",
+            "0x1019e70",
+            "0x101a250",
+            237
+          ]
+        ],
+        "mini-wasm": [
+          [
+            "mini-wasm.numeric.wasm_numeric",
+            ".text",
+            "0x1021f50",
+            "0x1022ac0",
+            721
+          ],
+          [
+            "mini-wasm.machine.wasm_execute",
+            ".text",
+            "0x10209b0",
+            "0x1021390",
+            633
+          ]
+        ]
+      },
+      "selection_changes": {},
+      "sha256": "1531e1bddcde7ad5ee354c7f543d08dc5151c49b590bc5e165a773dee3cd012f",
+      "symbol_ranges": 180,
+      "workload_entries_checked": 6
+    },
+    "zig-safe": {
+      "ambiguous_selections": {},
+      "by_section": {
+        ".fini": 4,
+        ".init": 8,
+        ".plt": 81,
+        ".text": 94664
+      },
+      "collisions": {},
+      "instructions": 94757,
+      "largest_entries_checked": 12,
+      "overwritten_instructions": 0,
+      "overwritten_ranges": 0,
+      "rebuilt_sha256": "082f37567358f435172f0e79751fbc3bbbe5a7365fc8187cb73ceb4c4d5ac5e9",
+      "recorded_instructions": 94757,
+      "repeated_names": 0,
+      "selected": {
+        "largest_symbols": [
+          [
+            "debug.Dwarf.ElfModule.load",
+            ".text",
+            "0x10172b0",
+            "0x101e090",
+            5644
+          ],
+          [
+            "mini-sql.main.run",
+            ".text",
+            "0x1044920",
+            "0x104aa60",
+            5228
+          ],
+          [
+            "mini-uv.main.run",
+            ".text",
+            "0x104d320",
+            "0x1053100",
+            4886
+          ],
+          [
+            "main.run",
+            ".text",
+            "0x1053650",
+            "0x1057b90",
+            3865
+          ],
+          [
+            "compress.flate.inflate.Inflate(.zlib,u32,io.GenericReader(*io.fixed_buffer_stream.FixedBufferStream([]const u8),error{},(function 'read'))).get",
+            ".text",
+            "0x1037a70",
+            "0x103b590",
+            3190
+          ],
+          [
+            "mini-wasm.loader.read_section",
+            ".text",
+            "0x105a1f0",
+            "0x105d530",
+            2772
+          ],
+          [
+            "debug.StackIterator.next_internal",
+            ".text",
+            "0x10288e0",
+            "0x102b7e0",
+            2421
+          ],
+          [
+            "debug.Dwarf.scanCieFdeInfo",
+            ".text",
+            "0x101f910",
+            "0x1022340",
+            2368
+          ],
+          [
+            "multi_array_list.MultiArrayList(array_hash_map.ArrayHashMapUnmanaged(u64,debug.Dwarf.CompileUnit.SrcLocCache.LineEntry,array_hash_map.AutoContext(u64),false).Data).sortUnstable__anon_14125",
+            ".text",
+            "0x10340a0",
+            "0x1036830",
+            2281
+          ],
+          [
+            "debug.Dwarf.expression.StackMachine(.{ .addr_size = 8, .endian = .little, .call_frame_context = true }).run",
+            ".text",
+            "0x10314a0",
+            "0x1033990",
+            2191
+          ],
+          [
+            "debug.printSourceAtAddress__anon_7374",
+            ".text",
+            "0x1025e80",
+            "0x1028320",
+            1822
+          ],
+          [
+            "debug.Dwarf.getAbbrevTable",
+            ".text",
+            "0x103b820",
+            "0x103d3d0",
+            1544
+          ]
+        ],
+        "mini-sql": [
+          [
+            "mini-sql.vectors.sql_scan",
+            ".text",
+            "0x1043480",
+            "0x10440a0",
+            633
+          ]
+        ],
+        "mini-uv": [
+          [
+            "mini-uv.solver.Solver.add",
+            ".text",
+            "0x104c150",
+            "0x104c8d0",
+            434
+          ],
+          [
+            "mini-uv.index.Reader.dependencies",
+            ".text",
+            "0x104b7d0",
+            "0x104bed0",
+            429
+          ],
+          [
+            "mini-uv.solver.Solver.assign",
+            ".text",
+            "0x104c8d0",
+            "0x104ce00",
+            312
+          ]
+        ],
+        "mini-wasm": [
+          [
+            "mini-wasm.numeric.wasm_numeric",
+            ".text",
+            "0x105dc30",
+            "0x105ec20",
+            926
+          ],
+          [
+            "mini-wasm.machine.wasm_execute",
+            ".text",
+            "0x1058230",
+            "0x1059030",
+            819
+          ]
+        ]
+      },
+      "selection_changes": {},
+      "sha256": "082f37567358f435172f0e79751fbc3bbbe5a7365fc8187cb73ceb4c4d5ac5e9",
+      "symbol_ranges": 500,
+      "workload_entries_checked": 6
+    }
+  },
+  "objdump_sha256": "667a7e87b556cd4e1cff3a1cc96f5ded6c5ca83206bbf6c96132d5d49bf48223",
+  "receipt_sha256": "9503df4e7ded372e15171288a34cb5e2bdb035fb54633a753caa2d4de620ad88",
+  "revision": "9392ed57c2b3a84aa598d6645c5c85a3c6866cea"
+}

@@ -1,0 +1,1608 @@
+{
+  "builds": {
+    "blood": {
+      "ambiguous_selections": {},
+      "by_section": {
+        ".fini": 4,
+        ".init": 8,
+        ".plt": 144,
+        ".text": 31429
+      },
+      "collisions": {},
+      "instructions": 31585,
+      "largest_entries_checked": 12,
+      "overwritten_instructions": 0,
+      "overwritten_ranges": 0,
+      "rebuilt_sha256": "8f06fabebce6407e8a25a12bea9f8eb6a91e3986b92f8d6e6330a2599f3b650f",
+      "recorded_instructions": 31585,
+      "repeated_names": 0,
+      "selected": {
+        "largest_symbols": [
+          [
+            "__blood_unwind_write",
+            ".text",
+            "0x7d80",
+            "0xa070",
+            2212
+          ],
+          [
+            "blood$bench_bench.main$393992ec1ce3002f0ccd5fbc36322103",
+            ".text",
+            "0xa3c0",
+            "0xbdc0",
+            1458
+          ],
+          [
+            "blood$std.rt.prof_emit_table$3d9fc75bc9ca6e3ff74ef7a2ccc1ee87",
+            ".text",
+            "0x10480",
+            "0x111c0",
+            852
+          ],
+          [
+            "blood$std.validate_utf8_nonascii$aef21c15d11d27406c95dface774d28b",
+            ".text",
+            "0x16b80",
+            "0x17450",
+            531
+          ],
+          [
+            "__blood_fail_report",
+            ".text",
+            "0x6ff0",
+            "0x7790",
+            526
+          ],
+          [
+            "blood$std.rt.cache_drain_batch_small$1a0cccdd3c96576d35789bf85e58835d",
+            ".text",
+            "0xd8f0",
+            "0xe0c0",
+            520
+          ],
+          [
+            "blood$std.rt.prof_emit_exit_to_fd$3af1f193551fc3041ec1247df9ecb4b0",
+            ".text",
+            "0xec00",
+            "0xf400",
+            502
+          ],
+          [
+            "blood$bench_bench.zlib.huff_build$5f413b2dbdf6e510385677bb6a73f861",
+            ".text",
+            "0xc000",
+            "0xc700",
+            437
+          ],
+          [
+            "blood$std.rt.prof_emit_overflow$7952ebae37f41129842fe4d14ebdb939",
+            ".text",
+            "0xf980",
+            "0xff40",
+            418
+          ],
+          [
+            "blood$std.rt.lockdep_reset_graph_after_fork$6eb72d8d8a8e4bdcd482d59c5458fecd",
+            ".text",
+            "0x1d740",
+            "0x1dfc0",
+            388
+          ],
+          [
+            "blood$std.rt.prof_emit_live_section$31791a94b18c2893c3398123a9412dab",
+            ".text",
+            "0xf400",
+            "0xf980",
+            384
+          ],
+          [
+            "blood$std.rt.prof_emit_retain_line$a96125b3f17cfb2f11edf1d5a7a43059",
+            ".text",
+            "0xff40",
+            "0x10480",
+            379
+          ]
+        ],
+        "zlib": [
+          [
+            "blood$bench_bench.zlib.huff_build$5f413b2dbdf6e510385677bb6a73f861",
+            ".text",
+            "0xc000",
+            "0xc700",
+            437
+          ],
+          [
+            "blood$bench_bench.zlib.symbol$13d12f4895f9ace3e15d81905ee748f6",
+            ".text",
+            "0xc780",
+            "0xca00",
+            197
+          ],
+          [
+            "blood$bench_bench.zlib.crc32$bc14a5a3e6adc72e133018e93e628b64",
+            ".text",
+            "0xbdc0",
+            "0xc000",
+            138
+          ],
+          [
+            "blood$bench_bench.zlib.le32$96a951ac831b287f93bc75af88453747",
+            ".text",
+            "0xc700",
+            "0xc780",
+            73
+          ]
+        ]
+      },
+      "selection_changes": {},
+      "sha256": "8f06fabebce6407e8a25a12bea9f8eb6a91e3986b92f8d6e6330a2599f3b650f",
+      "symbol_ranges": 287,
+      "workload_entries_checked": 4
+    },
+    "cpp": {
+      "ambiguous_selections": {},
+      "by_section": {
+        ".fini": 4,
+        ".init": 8,
+        ".plt": 48,
+        ".text": 2174
+      },
+      "collisions": {},
+      "instructions": 2234,
+      "largest_entries_checked": 12,
+      "overwritten_instructions": 0,
+      "overwritten_ranges": 0,
+      "rebuilt_sha256": "9e1324729b5aef8767ec98e28c89f39d4ed7603423f9a12db9775af769ca0220",
+      "recorded_instructions": 2234,
+      "repeated_names": 0,
+      "selected": {
+        "largest_symbols": [
+          [
+            "inflate_gzip(std::span<unsigned char const, 18446744073709551615ul>, std::vector<unsigned char, std::allocator<unsigned char> >&)",
+            ".text",
+            "0x2160",
+            "0x3250",
+            1046
+          ],
+          [
+            "(anonymous namespace)::Huff::build(std::span<unsigned char const, 18446744073709551615ul>, bool)",
+            ".text",
+            "0x34a0",
+            "0x3a90",
+            440
+          ],
+          [
+            "(anonymous namespace)::Huff::decode((anonymous namespace)::Bits&) const",
+            ".text",
+            "0x3a90",
+            "0x3cf0",
+            186
+          ],
+          [
+            "main",
+            ".text",
+            "0x1eb0",
+            "0x2160",
+            185
+          ],
+          [
+            "(anonymous namespace)::crc32(std::span<unsigned char const, 18446744073709551615ul>)",
+            ".text",
+            "0x3250",
+            "0x3470",
+            133
+          ],
+          [
+            "std::vector<unsigned int, std::allocator<unsigned int> >::_M_default_append(unsigned long)",
+            ".text",
+            "0x3cf0",
+            "0x3e3a",
+            89
+          ],
+          [
+            "_start",
+            ".text",
+            "0x1dc0",
+            "0x1df0",
+            23
+          ],
+          [
+            "bench_zlib(std::basic_string_view<char, std::char_traits<char> >, std::span<unsigned char const, 18446744073709551615ul>, std::vector<unsigned char, std::allocator<unsigned char> >&)",
+            ".text",
+            "0x3470",
+            "0x34a0",
+            20
+          ],
+          [
+            "register_tm_clones",
+            ".text",
+            "0x1e20",
+            "0x1e60",
+            16
+          ],
+          [
+            "__do_global_dtors_aux",
+            ".text",
+            "0x1e60",
+            "0x1ea0",
+            16
+          ],
+          [
+            "deregister_tm_clones",
+            ".text",
+            "0x1df0",
+            "0x1e20",
+            11
+          ],
+          [
+            "frame_dummy",
+            ".text",
+            "0x1ea0",
+            "0x1eb0",
+            9
+          ]
+        ],
+        "zlib": [
+          [
+            "inflate_gzip(std::span<unsigned char const, 18446744073709551615ul>, std::vector<unsigned char, std::allocator<unsigned char> >&)",
+            ".text",
+            "0x2160",
+            "0x3250",
+            1046
+          ],
+          [
+            "(anonymous namespace)::Huff::build(std::span<unsigned char const, 18446744073709551615ul>, bool)",
+            ".text",
+            "0x34a0",
+            "0x3a90",
+            440
+          ],
+          [
+            "(anonymous namespace)::Huff::decode((anonymous namespace)::Bits&) const",
+            ".text",
+            "0x3a90",
+            "0x3cf0",
+            186
+          ]
+        ]
+      },
+      "selection_changes": {},
+      "sha256": "9e1324729b5aef8767ec98e28c89f39d4ed7603423f9a12db9775af769ca0220",
+      "symbol_ranges": 30,
+      "workload_entries_checked": 3
+    },
+    "rust": {
+      "ambiguous_selections": {},
+      "by_section": {
+        ".fini": 4,
+        ".init": 8,
+        ".plt": 9,
+        ".text": 69597
+      },
+      "collisions": {
+        "<&T as core::fmt::Debug>::fmt": [
+          [
+            ".text",
+            "0x136d0",
+            "0x137c0",
+            70
+          ],
+          [
+            ".text",
+            "0x137c0",
+            "0x137d0",
+            5
+          ],
+          [
+            ".text",
+            "0x21ebe",
+            "0x21eed",
+            12
+          ],
+          [
+            ".text",
+            "0x21eed",
+            "0x21f00",
+            5
+          ],
+          [
+            ".text",
+            "0x21f00",
+            "0x21f24",
+            9
+          ],
+          [
+            ".text",
+            "0x35a10",
+            "0x35b10",
+            80
+          ],
+          [
+            ".text",
+            "0x35b10",
+            "0x35b30",
+            11
+          ]
+        ],
+        "<&T as core::fmt::Display>::fmt": [
+          [
+            ".text",
+            "0x13890",
+            "0x138b0",
+            18
+          ],
+          [
+            ".text",
+            "0x21f24",
+            "0x21f2d",
+            2
+          ],
+          [
+            ".text",
+            "0x35b30",
+            "0x35b50",
+            18
+          ],
+          [
+            ".text",
+            "0x35b50",
+            "0x35bc0",
+            39
+          ]
+        ],
+        "<T as core::any::Any>::type_id": [
+          [
+            ".text",
+            "0x24070",
+            "0x24080",
+            6
+          ],
+          [
+            ".text",
+            "0x24080",
+            "0x24090",
+            6
+          ]
+        ],
+        "<std::io::default_write_fmt::Adapter<T> as core::fmt::Write>::write_str": [
+          [
+            ".text",
+            "0x4fde0",
+            "0x4fe30",
+            29
+          ],
+          [
+            ".text",
+            "0x4fe30",
+            "0x4fea0",
+            45
+          ],
+          [
+            ".text",
+            "0x4fea0",
+            "0x4ff40",
+            57
+          ],
+          [
+            ".text",
+            "0x4ff40",
+            "0x50020",
+            75
+          ]
+        ],
+        "alloc::boxed::Box<T,A>::new_uninit_in": [
+          [
+            ".text",
+            "0x1875b",
+            "0x1878a",
+            13
+          ],
+          [
+            ".text",
+            "0x1878a",
+            "0x187b9",
+            13
+          ]
+        ],
+        "alloc::raw_vec::RawVec<T,A>::grow_one": [
+          [
+            ".text",
+            "0x187b9",
+            "0x187f3",
+            15
+          ],
+          [
+            ".text",
+            "0x187f3",
+            "0x1882d",
+            15
+          ],
+          [
+            ".text",
+            "0x45870",
+            "0x458a0",
+            19
+          ],
+          [
+            ".text",
+            "0x458a0",
+            "0x45910",
+            39
+          ],
+          [
+            ".text",
+            "0x45910",
+            "0x45980",
+            39
+          ],
+          [
+            ".text",
+            "0x45980",
+            "0x459f0",
+            39
+          ],
+          [
+            ".text",
+            "0x459f0",
+            "0x45a60",
+            39
+          ],
+          [
+            ".text",
+            "0x45a60",
+            "0x45ad0",
+            39
+          ],
+          [
+            ".text",
+            "0x45ad0",
+            "0x45b40",
+            39
+          ],
+          [
+            ".text",
+            "0x45b40",
+            "0x45bb0",
+            39
+          ],
+          [
+            ".text",
+            "0x45bb0",
+            "0x45c20",
+            39
+          ],
+          [
+            ".text",
+            "0x45c20",
+            "0x45c90",
+            39
+          ],
+          [
+            ".text",
+            "0x45c90",
+            "0x45d00",
+            39
+          ],
+          [
+            ".text",
+            "0x45d00",
+            "0x45d70",
+            39
+          ]
+        ],
+        "alloc::raw_vec::RawVecInner<A>::finish_grow": [
+          [
+            ".text",
+            "0x12e30",
+            "0x12ec0",
+            47
+          ],
+          [
+            ".text",
+            "0x18871",
+            "0x18964",
+            79
+          ],
+          [
+            ".text",
+            "0x1b0e0",
+            "0x1b230",
+            101
+          ],
+          [
+            ".text",
+            "0x45d70",
+            "0x45e00",
+            45
+          ],
+          [
+            ".text",
+            "0x45e00",
+            "0x45ec0",
+            68
+          ]
+        ],
+        "alloc::raw_vec::RawVecInner<A>::grow_amortized": [
+          [
+            ".text",
+            "0x18964",
+            "0x189f7",
+            46
+          ],
+          [
+            ".text",
+            "0x45ec0",
+            "0x45f30",
+            35
+          ]
+        ],
+        "alloc::raw_vec::RawVecInner<A>::reserve::do_reserve_and_handle": [
+          [
+            ".text",
+            "0x12389",
+            "0x123b0",
+            11
+          ],
+          [
+            ".text",
+            "0x12ec0",
+            "0x12f40",
+            49
+          ],
+          [
+            ".text",
+            "0x1b230",
+            "0x1b2a0",
+            36
+          ],
+          [
+            ".text",
+            "0x45f30",
+            "0x45fc0",
+            54
+          ]
+        ],
+        "alloc::sync::Arc<T,A>::drop_slow": [
+          [
+            ".text",
+            "0x456c0",
+            "0x45760",
+            47
+          ],
+          [
+            ".text",
+            "0x45760",
+            "0x457d0",
+            44
+          ],
+          [
+            ".text",
+            "0x457d0",
+            "0x45820",
+            30
+          ],
+          [
+            ".text",
+            "0x45820",
+            "0x45870",
+            32
+          ]
+        ],
+        "core::cell::once::OnceCell<T>::try_init": [
+          [
+            ".text",
+            "0x38460",
+            "0x384a0",
+            18
+          ],
+          [
+            ".text",
+            "0x384a0",
+            "0x38500",
+            38
+          ],
+          [
+            ".text",
+            "0x38500",
+            "0x3a7c0",
+            1961
+          ],
+          [
+            ".text",
+            "0x3a7c0",
+            "0x3b6e0",
+            853
+          ],
+          [
+            ".text",
+            "0x3b6e0",
+            "0x3bf50",
+            484
+          ]
+        ],
+        "core::fmt::Write::write_char": [
+          [
+            ".text",
+            "0x21fe8",
+            "0x220a5",
+            60
+          ],
+          [
+            ".text",
+            "0x35bc0",
+            "0x35d20",
+            111
+          ],
+          [
+            ".text",
+            "0x35d20",
+            "0x35e50",
+            102
+          ],
+          [
+            ".text",
+            "0x35e50",
+            "0x35f40",
+            84
+          ],
+          [
+            ".text",
+            "0x35f40",
+            "0x36020",
+            79
+          ]
+        ],
+        "core::fmt::Write::write_fmt": [
+          [
+            ".text",
+            "0x142f0",
+            "0x14310",
+            17
+          ],
+          [
+            ".text",
+            "0x220a5",
+            "0x220b8",
+            4
+          ],
+          [
+            ".text",
+            "0x36020",
+            "0x36040",
+            17
+          ],
+          [
+            ".text",
+            "0x36040",
+            "0x36060",
+            17
+          ],
+          [
+            ".text",
+            "0x36060",
+            "0x36080",
+            17
+          ],
+          [
+            ".text",
+            "0x36080",
+            "0x360a0",
+            17
+          ],
+          [
+            ".text",
+            "0x360a0",
+            "0x360c0",
+            17
+          ]
+        ],
+        "core::ops::function::FnOnce::call_once{{vtable.shim}}": [
+          [
+            ".text",
+            "0x18dc0",
+            "0x18dd0",
+            9
+          ],
+          [
+            ".text",
+            "0x36310",
+            "0x36390",
+            36
+          ],
+          [
+            ".text",
+            "0x36390",
+            "0x363a0",
+            7
+          ],
+          [
+            ".text",
+            "0x363a0",
+            "0x363b0",
+            7
+          ],
+          [
+            ".text",
+            "0x363b0",
+            "0x363c0",
+            12
+          ],
+          [
+            ".text",
+            "0x363c0",
+            "0x363e0",
+            12
+          ],
+          [
+            ".text",
+            "0x363e0",
+            "0x36430",
+            25
+          ],
+          [
+            ".text",
+            "0x36430",
+            "0x36440",
+            12
+          ],
+          [
+            ".text",
+            "0x36440",
+            "0x364d0",
+            55
+          ]
+        ],
+        "core::panicking::assert_failed": [
+          [
+            ".text",
+            "0x16c39",
+            "0x16c70",
+            18
+          ],
+          [
+            ".text",
+            "0x42f8b",
+            "0x42fc0",
+            16
+          ]
+        ],
+        "core::slice::sort::shared::pivot::median3_rec": [
+          [
+            ".text",
+            "0x3bfa0",
+            "0x3c060",
+            73
+          ],
+          [
+            ".text",
+            "0x3c060",
+            "0x3c170",
+            101
+          ],
+          [
+            ".text",
+            "0x3c170",
+            "0x3c220",
+            63
+          ],
+          [
+            ".text",
+            "0x3c220",
+            "0x3c2e0",
+            73
+          ],
+          [
+            ".text",
+            "0x3c2e0",
+            "0x3c3a0",
+            73
+          ],
+          [
+            ".text",
+            "0x3c3a0",
+            "0x3c460",
+            73
+          ]
+        ],
+        "core::slice::sort::shared::smallsort::insertion_sort_shift_left": [
+          [
+            ".text",
+            "0x3ce90",
+            "0x3cf50",
+            58
+          ],
+          [
+            ".text",
+            "0x3cf50",
+            "0x3d000",
+            54
+          ]
+        ],
+        "core::slice::sort::stable::drift::sort": [
+          [
+            ".text",
+            "0x3d660",
+            "0x3dce0",
+            426
+          ],
+          [
+            ".text",
+            "0x3dce0",
+            "0x3e360",
+            426
+          ],
+          [
+            ".text",
+            "0x3e360",
+            "0x3ea40",
+            469
+          ],
+          [
+            ".text",
+            "0x3ea40",
+            "0x3f130",
+            457
+          ],
+          [
+            ".text",
+            "0x3f130",
+            "0x3f7c0",
+            426
+          ]
+        ],
+        "core::slice::sort::stable::driftsort_main": [
+          [
+            ".text",
+            "0x3d000",
+            "0x3d140",
+            96
+          ],
+          [
+            ".text",
+            "0x3d140",
+            "0x3d290",
+            96
+          ],
+          [
+            ".text",
+            "0x3d290",
+            "0x3d3d0",
+            96
+          ],
+          [
+            ".text",
+            "0x3d3d0",
+            "0x3d520",
+            91
+          ],
+          [
+            ".text",
+            "0x3d520",
+            "0x3d660",
+            96
+          ]
+        ],
+        "core::slice::sort::stable::quicksort::quicksort": [
+          [
+            ".text",
+            "0x3f7c0",
+            "0x401e0",
+            657
+          ],
+          [
+            ".text",
+            "0x401e0",
+            "0x40ba0",
+            643
+          ],
+          [
+            ".text",
+            "0x40ba0",
+            "0x415f0",
+            715
+          ],
+          [
+            ".text",
+            "0x415f0",
+            "0x42010",
+            659
+          ],
+          [
+            ".text",
+            "0x42010",
+            "0x42990",
+            646
+          ]
+        ],
+        "core::str::<impl str>::trim_start_matches": [
+          [
+            ".text",
+            "0x220b8",
+            "0x2212e",
+            39
+          ],
+          [
+            ".text",
+            "0x381e0",
+            "0x38370",
+            107
+          ]
+        ],
+        "rustc_demangle::v0::Printer::in_binder": [
+          [
+            ".text",
+            "0x20f66",
+            "0x210e9",
+            114
+          ],
+          [
+            ".text",
+            "0x210e9",
+            "0x21263",
+            110
+          ]
+        ],
+        "rustc_demangle::v0::Printer::print_backref": [
+          [
+            ".text",
+            "0x1fc6c",
+            "0x1fd5a",
+            72
+          ],
+          [
+            ".text",
+            "0x1fd5a",
+            "0x1fe48",
+            72
+          ],
+          [
+            ".text",
+            "0x1fe48",
+            "0x1ff29",
+            67
+          ]
+        ],
+        "rustc_demangle::v0::Printer::print_sep_list": [
+          [
+            ".text",
+            "0x1ff29",
+            "0x1ffc0",
+            54
+          ],
+          [
+            ".text",
+            "0x1ffc0",
+            "0x201ed",
+            152
+          ],
+          [
+            ".text",
+            "0x201ed",
+            "0x203c6",
+            126
+          ],
+          [
+            ".text",
+            "0x203c6",
+            "0x20468",
+            58
+          ],
+          [
+            ".text",
+            "0x20468",
+            "0x205b5",
+            100
+          ],
+          [
+            ".text",
+            "0x205b5",
+            "0x20652",
+            57
+          ]
+        ],
+        "std::io::Write::write_fmt": [
+          [
+            ".text",
+            "0x2e7d0",
+            "0x2e8f0",
+            92
+          ],
+          [
+            ".text",
+            "0x2e8f0",
+            "0x2ea10",
+            92
+          ]
+        ],
+        "std::io::default_read_to_end::small_probe_read": [
+          [
+            ".text",
+            "0x2e380",
+            "0x2e480",
+            81
+          ],
+          [
+            ".text",
+            "0x2e480",
+            "0x2e580",
+            81
+          ]
+        ],
+        "std::sync::once::Once::call_once_force::{{closure}}": [
+          [
+            ".text",
+            "0x34440",
+            "0x34490",
+            25
+          ],
+          [
+            ".text",
+            "0x34490",
+            "0x34510",
+            36
+          ]
+        ],
+        "std::sync::once_lock::OnceLock<T>::initialize": [
+          [
+            ".text",
+            "0x34c63",
+            "0x34cbb",
+            24
+          ],
+          [
+            ".text",
+            "0x34cbb",
+            "0x34d0f",
+            23
+          ]
+        ],
+        "std::sys::backtrace::__rust_end_short_backtrace": [
+          [
+            ".text",
+            "0x33830",
+            "0x33840",
+            10
+          ],
+          [
+            ".text",
+            "0x33840",
+            "0x33850",
+            10
+          ]
+        ],
+        "std::sys::backtrace::_print_fmt::{{closure}}": [
+          [
+            ".text",
+            "0x33370",
+            "0x334c0",
+            89
+          ],
+          [
+            ".text",
+            "0x334c0",
+            "0x334e0",
+            14
+          ]
+        ],
+        "std::sys::helpers::small_c_string::run_with_cstr_allocating": [
+          [
+            ".text",
+            "0x32fd0",
+            "0x33080",
+            54
+          ],
+          [
+            ".text",
+            "0x33080",
+            "0x33140",
+            66
+          ],
+          [
+            ".text",
+            "0x33140",
+            "0x332b0",
+            99
+          ],
+          [
+            ".text",
+            "0x332b0",
+            "0x33370",
+            66
+          ]
+        ],
+        "std::sys::personality::gcc::find_eh_action::{{closure}}": [
+          [
+            ".text",
+            "0x30580",
+            "0x30590",
+            7
+          ],
+          [
+            ".text",
+            "0x30590",
+            "0x305a0",
+            7
+          ]
+        ]
+      },
+      "instructions": 69618,
+      "largest_entries_checked": 12,
+      "overwritten_instructions": 11403,
+      "overwritten_ranges": 98,
+      "rebuilt_sha256": "06de65581e96c4ed9ac531de95ee03522c48fd0b3c93c9ea29b51e6cf1710cb9",
+      "recorded_instructions": 58215,
+      "repeated_names": 32,
+      "selected": {
+        "largest_symbols": [
+          [
+            "std::backtrace_rs::symbolize::gimli::Cache::with_global",
+            ".text",
+            "0x26e68",
+            "0x2acb0",
+            3288
+          ],
+          [
+            "std::backtrace_rs::symbolize::gimli::Context::new",
+            ".text",
+            "0x2ad9d",
+            "0x2dc80",
+            2653
+          ],
+          [
+            "gimli::read::dwarf::Unit<R>::new",
+            ".text",
+            "0x4a100",
+            "0x4c6d0",
+            2007
+          ],
+          [
+            "core::cell::once::OnceCell<T>::try_init",
+            ".text",
+            "0x38500",
+            "0x3a7c0",
+            1961
+          ],
+          [
+            "miniz_oxide::inflate::core::decompress",
+            ".text",
+            "0x1b64f",
+            "0x1cf3b",
+            1653
+          ],
+          [
+            "gimli::read::unit::parse_attribute",
+            ".text",
+            "0x473e0",
+            "0x48830",
+            1346
+          ],
+          [
+            "main::main",
+            ".text",
+            "0x18e60",
+            "0x1a4d0",
+            1234
+          ],
+          [
+            "gimli::read::rnglists::RngListIter<R>::next",
+            ".text",
+            "0x4d6b0",
+            "0x4e710",
+            1038
+          ],
+          [
+            "addr2line::function::Function<R>::parse_children",
+            ".text",
+            "0x52680",
+            "0x538c0",
+            1036
+          ],
+          [
+            "std::sys::pal::unix::stack_overflow::thread_info::set_current_info",
+            ".text",
+            "0x31200",
+            "0x32260",
+            924
+          ],
+          [
+            "core::cell::once::OnceCell<T>::try_init",
+            ".text",
+            "0x3a7c0",
+            "0x3b6e0",
+            853
+          ],
+          [
+            "<rustc_demangle::legacy::Demangle as core::fmt::Display>::fmt",
+            ".text",
+            "0x22931",
+            "0x2343e",
+            758
+          ]
+        ],
+        "zlib": [
+          [
+            "main::zlib::Huff::build",
+            ".text",
+            "0x1a4d0",
+            "0x1ab80",
+            428
+          ],
+          [
+            "main::zlib::Huff::decode",
+            ".text",
+            "0x1ab80",
+            "0x1aeb0",
+            227
+          ],
+          [
+            "main::zlib::crc32",
+            ".text",
+            "0x1aeb0",
+            "0x1b0e0",
+            140
+          ]
+        ]
+      },
+      "selection_changes": {
+        "largest_symbols": {
+          "by_address": [
+            [
+              "std::backtrace_rs::symbolize::gimli::Cache::with_global",
+              ".text",
+              "0x26e68",
+              "0x2acb0",
+              3288
+            ],
+            [
+              "std::backtrace_rs::symbolize::gimli::Context::new",
+              ".text",
+              "0x2ad9d",
+              "0x2dc80",
+              2653
+            ],
+            [
+              "gimli::read::dwarf::Unit<R>::new",
+              ".text",
+              "0x4a100",
+              "0x4c6d0",
+              2007
+            ],
+            [
+              "core::cell::once::OnceCell<T>::try_init",
+              ".text",
+              "0x38500",
+              "0x3a7c0",
+              1961
+            ],
+            [
+              "miniz_oxide::inflate::core::decompress",
+              ".text",
+              "0x1b64f",
+              "0x1cf3b",
+              1653
+            ],
+            [
+              "gimli::read::unit::parse_attribute",
+              ".text",
+              "0x473e0",
+              "0x48830",
+              1346
+            ],
+            [
+              "main::main",
+              ".text",
+              "0x18e60",
+              "0x1a4d0",
+              1234
+            ],
+            [
+              "gimli::read::rnglists::RngListIter<R>::next",
+              ".text",
+              "0x4d6b0",
+              "0x4e710",
+              1038
+            ],
+            [
+              "addr2line::function::Function<R>::parse_children",
+              ".text",
+              "0x52680",
+              "0x538c0",
+              1036
+            ],
+            [
+              "std::sys::pal::unix::stack_overflow::thread_info::set_current_info",
+              ".text",
+              "0x31200",
+              "0x32260",
+              924
+            ],
+            [
+              "core::cell::once::OnceCell<T>::try_init",
+              ".text",
+              "0x3a7c0",
+              "0x3b6e0",
+              853
+            ],
+            [
+              "<rustc_demangle::legacy::Demangle as core::fmt::Display>::fmt",
+              ".text",
+              "0x22931",
+              "0x2343e",
+              758
+            ]
+          ],
+          "recorded": {
+            "<rustc_demangle::legacy::Demangle as core::fmt::Display>::fmt": 758,
+            "addr2line::function::Function<R>::parse_children": 1036,
+            "gimli::read::dwarf::Unit<R>::new": 2007,
+            "gimli::read::line::parse_attribute": 679,
+            "gimli::read::rnglists::RngListIter<R>::next": 1038,
+            "gimli::read::unit::parse_attribute": 1346,
+            "main::main": 1234,
+            "miniz_oxide::inflate::core::decompress": 1653,
+            "rustc_demangle::demangle": 698,
+            "std::backtrace_rs::symbolize::gimli::Cache::with_global": 3288,
+            "std::backtrace_rs::symbolize::gimli::Context::new": 2653,
+            "std::sys::pal::unix::stack_overflow::thread_info::set_current_info": 924
+          }
+        }
+      },
+      "sha256": "06de65581e96c4ed9ac531de95ee03522c48fd0b3c93c9ea29b51e6cf1710cb9",
+      "symbol_ranges": 507,
+      "workload_entries_checked": 3
+    },
+    "zig-fast": {
+      "ambiguous_selections": {},
+      "by_section": {
+        ".fini": 4,
+        ".init": 8,
+        ".plt": 48,
+        ".text": 3627
+      },
+      "collisions": {},
+      "instructions": 3687,
+      "largest_entries_checked": 12,
+      "overwritten_instructions": 0,
+      "overwritten_ranges": 0,
+      "rebuilt_sha256": "65fc446b833c4c8750eeb548bd7ad11e765dbb588c41d37621a9de4ec6fc8803",
+      "recorded_instructions": 3687,
+      "repeated_names": 0,
+      "selected": {
+        "largest_symbols": [
+          [
+            "main",
+            ".text",
+            "0x1002040",
+            "0x1005050",
+            2773
+          ],
+          [
+            "zlib.main.Huff.build",
+            ".text",
+            "0x1005060",
+            "0x1005660",
+            389
+          ],
+          [
+            "zlib.main.Huff.decode",
+            ".text",
+            "0x1005810",
+            "0x10059e0",
+            138
+          ],
+          [
+            "array_list.ArrayListAligned(u32,null).resize",
+            ".text",
+            "0x1005660",
+            "0x1005810",
+            119
+          ],
+          [
+            "io.GenericWriter(fs.File,error{Unexpected,DiskQuota,FileTooBig,InputOutput,NoSpaceLeft,DeviceBusy,InvalidArgument,AccessDenied,BrokenPipe,SystemResources,OperationAborted,NotOpenForWriting,LockViolation,WouldBlock,ConnectionResetByPeer,ProcessNotFound,NoDevice},(function 'write')).typeErasedWriteFn",
+            ".text",
+            "0x10059e0",
+            "0x1005ba0",
+            105
+          ],
+          [
+            "heap.CAllocator.alloc",
+            ".text",
+            "0x1005bb0",
+            "0x1005c00",
+            25
+          ],
+          [
+            "heap.CAllocator.remap",
+            ".text",
+            "0x1005c30",
+            "0x1005c60",
+            19
+          ],
+          [
+            "heap.CAllocator.resize",
+            ".text",
+            "0x1005c00",
+            "0x1005c30",
+            17
+          ],
+          [
+            "_start",
+            ".text",
+            "0x1002000",
+            "0x1002030",
+            14
+          ],
+          [
+            "_dl_relocate_static_pie",
+            ".text",
+            "0x1002030",
+            "0x1002040",
+            13
+          ],
+          [
+            "_init",
+            ".init",
+            "0x1005c70",
+            "0x1005c8b",
+            8
+          ],
+          [
+            "start.noopSigHandler",
+            ".text",
+            "0x1005050",
+            "0x1005060",
+            5
+          ]
+        ],
+        "zlib": [
+          [
+            "zlib.main.Huff.build",
+            ".text",
+            "0x1005060",
+            "0x1005660",
+            389
+          ],
+          [
+            "zlib.main.Huff.decode",
+            ".text",
+            "0x1005810",
+            "0x10059e0",
+            138
+          ]
+        ]
+      },
+      "selection_changes": {},
+      "sha256": "65fc446b833c4c8750eeb548bd7ad11e765dbb588c41d37621a9de4ec6fc8803",
+      "symbol_ranges": 31,
+      "workload_entries_checked": 2
+    },
+    "zig-safe": {
+      "ambiguous_selections": {},
+      "by_section": {
+        ".fini": 4,
+        ".init": 8,
+        ".plt": 81,
+        ".text": 69613
+      },
+      "collisions": {},
+      "instructions": 69706,
+      "largest_entries_checked": 12,
+      "overwritten_instructions": 0,
+      "overwritten_ranges": 0,
+      "rebuilt_sha256": "8bf10fd1166a15899cbae29ccc85ee924f31f00599a3b048b872719c87f294b1",
+      "recorded_instructions": 69706,
+      "repeated_names": 0,
+      "selected": {
+        "largest_symbols": [
+          [
+            "debug.Dwarf.ElfModule.load",
+            ".text",
+            "0x1015b30",
+            "0x101c910",
+            5644
+          ],
+          [
+            "compress.flate.inflate.Inflate(.zlib,u32,io.GenericReader(*io.fixed_buffer_stream.FixedBufferStream([]const u8),error{},(function 'read'))).get",
+            ".text",
+            "0x10362f0",
+            "0x1039e10",
+            3190
+          ],
+          [
+            "main",
+            ".text",
+            "0x103f900",
+            "0x1043030",
+            3035
+          ],
+          [
+            "debug.StackIterator.next_internal",
+            ".text",
+            "0x1027160",
+            "0x102a060",
+            2421
+          ],
+          [
+            "debug.Dwarf.scanCieFdeInfo",
+            ".text",
+            "0x101e190",
+            "0x1020bc0",
+            2368
+          ],
+          [
+            "multi_array_list.MultiArrayList(array_hash_map.ArrayHashMapUnmanaged(u64,debug.Dwarf.CompileUnit.SrcLocCache.LineEntry,array_hash_map.AutoContext(u64),false).Data).sortUnstable__anon_14125",
+            ".text",
+            "0x1032920",
+            "0x10350b0",
+            2281
+          ],
+          [
+            "debug.Dwarf.expression.StackMachine(.{ .addr_size = 8, .endian = .little, .call_frame_context = true }).run",
+            ".text",
+            "0x102fd20",
+            "0x1032210",
+            2191
+          ],
+          [
+            "debug.printSourceAtAddress__anon_7374",
+            ".text",
+            "0x1024700",
+            "0x1026ba0",
+            1822
+          ],
+          [
+            "debug.Dwarf.getAbbrevTable",
+            ".text",
+            "0x103a0a0",
+            "0x103bc50",
+            1544
+          ],
+          [
+            "fmt.formatType__anon_3484",
+            ".text",
+            "0x1012980",
+            "0x1014270",
+            1424
+          ],
+          [
+            "debug.printLineInfo__anon_8590",
+            ".text",
+            "0x1022bb0",
+            "0x1024380",
+            1245
+          ],
+          [
+            "debug.Dwarf.expression.StackMachine(.{ .addr_size = 8, .endian = .little, .call_frame_context = true }).readOperand",
+            ".text",
+            "0x103c300",
+            "0x103d5c0",
+            1061
+          ]
+        ],
+        "zlib": [
+          [
+            "zlib.main.Huff.build",
+            ".text",
+            "0x1043040",
+            "0x10435e0",
+            341
+          ],
+          [
+            "zlib.main.Huff.decode",
+            ".text",
+            "0x1043840",
+            "0x1043a90",
+            164
+          ]
+        ]
+      },
+      "selection_changes": {},
+      "sha256": "8bf10fd1166a15899cbae29ccc85ee924f31f00599a3b048b872719c87f294b1",
+      "symbol_ranges": 427,
+      "workload_entries_checked": 2
+    }
+  },
+  "objdump_sha256": "667a7e87b556cd4e1cff3a1cc96f5ded6c5ca83206bbf6c96132d5d49bf48223",
+  "receipt_sha256": "281f4d4bfdac37bf2fff8b17032ca05223ca294a1865559a89513782f246a7df",
+  "revision": "2b34d732f3fb1f0aca4c5040e4096f6ebc7c50ae"
+}

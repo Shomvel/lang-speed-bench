@@ -92,6 +92,13 @@ def verify(directory, revision=None, rounds=None, *, git=False):
         raise ValueError("summary differs from samples")
     if markdown(summary, env).encode() != data["report.md"]:
         raise ValueError("report differs from samples")
+    supplement = directory / "disassembly.json"
+    if supplement.exists():
+        from harness import recount
+        report = json.loads(supplement.read_bytes())
+        recount.verify(report, env, data["env.json"])
+        env["recounts"] = report["builds"]
+        print(f"verified address counts for {len(names)} identical rebuilds")
     if git:
         from harness import provenance
         provenance.check(env, record)
