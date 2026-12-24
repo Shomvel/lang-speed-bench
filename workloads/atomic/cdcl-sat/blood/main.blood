@@ -134,10 +134,11 @@ fn Solver.propagate(mut s: Solver) -> u32 {
             let other = s.arena[base + (1 - slot)]
             if s.state(other) != 1 {
                 let k = 2u64
-                while k < s.arena[off].to_u64() && s.state(s.arena[base + k]) == 2 {
+                let length = s.arena[off].to_u64()
+                while k < length && s.state(s.arena[base + k]) == 2 {
                     k += 1
                 }
-                if k < s.arena[off].to_u64() {
+                if k < length {
                     let fresh = s.arena[base + k].to_u64()
                     s.arena[base + slot] = fresh.to_u32()
                     s.arena[base + k] = lit.to_u32()

@@ -53,12 +53,7 @@ impl Batch {
                     Test::Gt => x > f.value,
                     Test::Ge => x >= f.value,
                     Test::Eq => x == f.value,
-                    Test::Contains => {
-                        f.part.is_empty()
-                            || db.dict[x as usize]
-                                .windows(f.part.len())
-                                .any(|s| s == f.part)
-                    }
+                    Test::Contains => db.dict[x as usize].contains(f.part),
                 };
                 if selected {
                     self.active[keep] = lane;

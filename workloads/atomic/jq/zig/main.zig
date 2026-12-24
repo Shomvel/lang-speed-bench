@@ -284,7 +284,8 @@ pub fn run(a: std.mem.Allocator, mode: []const u8, input: []const u8) !std.Array
     defer s.arena.deinit();
     try s.tape.ensureTotalCapacityPrecise(4096);
     try s.arena.ensureTotalCapacityPrecise(4096);
-    var out = try Bytes.initCapacity(a, input.len);
+    const projection = std.mem.eql(u8, mode, "name") or std.mem.eql(u8, mode, "select");
+    var out = try Bytes.initCapacity(a, if (projection) input.len / 8 else input.len);
     errdefer out.deinit();
     s.ws();
     while (s.p < input.len) {

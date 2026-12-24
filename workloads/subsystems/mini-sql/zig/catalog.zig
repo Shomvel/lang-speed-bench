@@ -122,6 +122,7 @@ pub const Catalog = struct {
         if (try r.int() != 0x314c5153) return bad;
         const nd = try r.int();
         if (nd > 100000) return bad;
+        try db.dict.ensureTotalCapacityPrecise(a, nd);
         for (0..nd) |i| {
             const s = try r.text();
             if (i > 0 and std.mem.order(u8, db.dict.items[i - 1], s) != .lt) return bad;
@@ -143,8 +144,10 @@ pub const Catalog = struct {
                 for (db.columns.items) |prev| if (std.ascii.eqlIgnoreCase(prev.name, label)) return bad;
                 var col = Column{ .name = label, .table = table, .kind = kind, .cells = try a.alloc(u32, rows) };
                 errdefer col.deinit(a);
-                for (col.cells) |*v| {
-                    v.* = try r.int();
+                const bytes = r.data[0 .. rows * 4];
+                r.data = r.data[bytes.len..];
+                for (col.cells, 0..) |*v, i| {
+                    v.* = std.mem.readInt(u32, bytes[i * 4 ..][0..4], .little);
                     col.high = @max(col.high, v.*);
                 }
                 if (kind == 1 and col.high >= nd) return bad;

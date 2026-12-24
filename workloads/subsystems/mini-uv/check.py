@@ -26,9 +26,13 @@ def fixtures():
         package = [name, [["1.0.0", []]]]
         yield f"package {name!r}", [[package], [["q", "0.0.0", []]]], None
     package = ["a", [["1.0.0", []]]]
-    for req in ("", "^", ">=x1", "=>1", "^1.", "1.2.3.4", "~123456789", "1,", "1,,2"):
+    for req in ("", "^", ">=x1", "=>1", "^1.", "1.2.3.4", "~123456789", "1,", "1,,2",
+                "=01", "<=1.01", ">=1..2", ".1", "==1", ">>1", "=*1", "1,>=1,"):
         project = ["q", "0.0.0", [["a", req]]]
         yield f"requirement {req!r}", [[package], [project]], None
+    for req in ("^1", "~1.0", "=1.0.0", ">=1,<=1.0", ">0.99999999.0,<2", "1.0.0"):
+        project = ["q", "0.0.0", [["a", req]]]
+        yield f"match {req!r}", [[package], [project]], b"# q@0.0.0\na@1.0.0\n.\n"
 
 
 def main():

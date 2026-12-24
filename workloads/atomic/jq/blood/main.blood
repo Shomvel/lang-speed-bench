@@ -303,7 +303,8 @@ pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {
         tape: Vec.with_capacity<Token>(4096), arena: Vec.with_capacity<u8>(4096),
         tape_hint: slots,
     }
-    output.reserve(input.len())
+    let projection = mode == "name" || mode == "select"
+    output.reserve(if projection { input.len() / 8 } else { input.len() })
     s.ws(input)
     while s.pos < input.len() {
         if !s.parse_value(input) || !s.query(input, mode, mut output) { return false }

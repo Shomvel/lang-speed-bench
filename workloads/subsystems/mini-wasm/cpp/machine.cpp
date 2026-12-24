@@ -92,8 +92,11 @@ uint64_t wasm_execute(Store &s, Machine &vm, uint64_t entry) {
         switch (opcode) {
         case 0:
             return 3;
-        case 4: case 5:
-            if (opcode == 5 || take_top(vm.stack) == 0) frame.pc = arg;
+        case 4:
+            if (take_top(vm.stack) == 0) frame.pc = arg;
+            break;
+        case 5:
+            frame.pc = arg;
             break;
         case 12: case 13: case 14: {
             if (opcode == 13 && take_top(vm.stack) == 0) break;
@@ -155,6 +158,13 @@ uint64_t wasm_execute(Store &s, Machine &vm, uint64_t entry) {
         case 36:
             s.globals[arg].bits = take_top(vm.stack);
             break;
+        case 40: case 41: case 42: case 43: case 44: case 45: case 46: case 47:
+        case 48: case 49: case 50: case 51: case 52: case 53: case 54: case 55:
+        case 56: case 57: case 58: case 59: case 60: case 61: case 62: {
+            const auto address = s.funcs[frame.fid].mem - 1;
+            if (!access_memory(s, vm, address, ins)) return 3;
+            break;
+        }
         case 63:
             vm.stack.push_back(s.memories[s.funcs[frame.fid].mem - 1].size);
             break;
@@ -167,15 +177,10 @@ uint64_t wasm_execute(Store &s, Machine &vm, uint64_t entry) {
             vm.stack.push_back(uint64_t(arg));
             break;
         default:
-            if (opcode >= 40 && opcode <= 62) {
-                const auto address = s.funcs[frame.fid].mem - 1;
-                if (!access_memory(s, vm, address, ins)) return 3;
-            } else {
-                const auto rhs = ins.aux == 2 ? take_top(vm.stack) : 0;
-                const Value num = wasm_numeric(opcode, vm.stack.back(), rhs);
-                if (!num.ty) return 3;
-                vm.stack.back() = num.bits;
-            }
+            const auto rhs = ins.aux == 2 ? take_top(vm.stack) : 0;
+            const Value num = wasm_numeric(opcode, vm.stack.back(), rhs);
+            if (!num.ty) return 3;
+            vm.stack.back() = num.bits;
         }
     }
     return 3;

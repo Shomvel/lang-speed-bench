@@ -11,7 +11,7 @@ const Request = struct {
     close: bool = true,
 };
 
-fn eq(a: []const u8, b: []const u8) bool {
+inline fn eq(a: []const u8, comptime b: []const u8) bool {
     return std.mem.eql(u8, a, b);
 }
 
@@ -123,7 +123,7 @@ const Client = struct {
         self.queued += 1;
     }
 
-    fn quote(self: *Client, text: []const u8) void {
+    inline fn quote(self: *Client, comptime text: []const u8) void {
         self.byte('"');
         for (text) |c| {
             if (c == '"' or c == '\\') self.byte('\\');

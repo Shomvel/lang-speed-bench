@@ -207,18 +207,19 @@ impl Canvas {
             for y in 0..16 {
                 let base = (tile * 256 + y * 16) as usize;
                 let row = ((band * 16 + y) * self.width + tile * 16) as usize * 4;
-                for x in 0..16 {
-                    let hits = self.coverage[base + x];
+                let samples = &mut self.coverage[base..base + 16];
+                let pixels = &mut frame[row..row + 64];
+                for (sample, pixel) in samples.iter_mut().zip(pixels.chunks_exact_mut(4)) {
+                    let hits = *sample;
                     if hits == 0 {
                         continue;
                     }
-                    self.coverage[base + x] = 0;
+                    *sample = 0;
                     let alpha = (color[3] as u32 * hits as u32 + 8) / 16;
-                    let i = row + x * 4;
-                    frame[i] = over(color[0], frame[i], alpha);
-                    frame[i + 1] = over(color[1], frame[i + 1], alpha);
-                    frame[i + 2] = over(color[2], frame[i + 2], alpha);
-                    frame[i + 3] = over(255, frame[i + 3], alpha);
+                    pixel[0] = over(color[0], pixel[0], alpha);
+                    pixel[1] = over(color[1], pixel[1], alpha);
+                    pixel[2] = over(color[2], pixel[2], alpha);
+                    pixel[3] = over(255, pixel[3], alpha);
                 }
             }
         }
@@ -260,7 +261,9 @@ pub fn run(mode: &str, input: &[u8]) -> Result<Vec<u8>, ()> {
         return Err(());
     }
     let mut canvas = Canvas::new(w, h);
-    let mut out = vec![0; (w * h * 4) as usize];
+    let bytes = (w * h * 4) as usize;
+    let mut out = Vec::with_capacity(bytes);
+    out.resize(bytes, 0);
     for _ in 0..n {
         let color = r.bytes()?;
         let count = r.count()?;

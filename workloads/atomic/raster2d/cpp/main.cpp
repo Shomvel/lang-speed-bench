@@ -178,20 +178,21 @@ struct Canvas {
         return uint8_t((src * a + dst * (255 - a) + 127) / 255);
     }
 
-    void blend_tiles(uint32_t band, Color color, std::span<uint8_t> frame) {
+    void blend_tiles(size_t band, Color color, std::span<uint8_t> frame) {
         // One band at a time: tile-major coverage, row-major destination.
         auto *samples = coverage.data();
         auto *pixels = frame.data();
-        for (uint32_t tile = left; tile < right; ++tile) {
-            for (uint32_t y = 0; y < 16; ++y) {
-                uint32_t base = tile * 256 + y * 16;
-                uint32_t row = ((band * 16 + y) * width + tile * 16) * 4;
-                for (uint32_t x = 0; x < 16; ++x) {
+        const size_t stride = width, end = right;
+        for (size_t tile = left; tile < end; ++tile) {
+            for (size_t y = 0; y < 16; ++y) {
+                const size_t base = tile * 256 + y * 16;
+                const size_t row = ((band * 16 + y) * stride + tile * 16) * 4;
+                for (size_t x = 0; x < 16; ++x) {
                     uint32_t hits = samples[base + x];
                     if (!hits) continue;
                     samples[base + x] = 0;
                     uint32_t a = (color.opacity * hits + 8) / 16;
-                    uint32_t i = row + 4 * x;
+                    const size_t i = row + 4 * x;
                     pixels[i] = over(color.r, pixels[i], a);
                     pixels[i + 1] = over(color.g, pixels[i + 1], a);
                     pixels[i + 2] = over(color.b, pixels[i + 2], a);

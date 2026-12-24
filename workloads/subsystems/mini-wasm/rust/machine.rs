@@ -43,7 +43,13 @@ fn access_memory(s: &mut Store, stack: &mut Vec<usize>, address: usize, ins: Ins
     let start = mem.offset + offset;
     let bytes = &mut s.bytes[start..start + width];
     if writing {
-        bytes.copy_from_slice(&value.to_le_bytes()[..width]);
+        match width {
+            1 => bytes[0] = value as u8,
+            2 => bytes.copy_from_slice(&(value as u16).to_le_bytes()),
+            4 => bytes.copy_from_slice(&(value as u32).to_le_bytes()),
+            8 => bytes.copy_from_slice(&value.to_le_bytes()),
+            _ => unreachable!(),
+        }
         return true;
     }
     let mut value = match width {
@@ -161,8 +167,9 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
             27 => {
                 let cond = stack.pop().unwrap();
                 let rhs = stack.pop().unwrap();
-                let lhs = stack.pop().unwrap();
-                stack.push(if cond != 0 { lhs } else { rhs });
+                if cond == 0 {
+                    *stack.last_mut().unwrap() = rhs;
+                }
             }
             32 => stack.push(stack[frame.base + arg]),
             33 => stack[frame.base + arg] = stack.pop().unwrap(),
@@ -178,8 +185,8 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
             63 => stack.push(s.memories[s.funcs[frame.fid].mem - 1].size),
             64 => {
                 let address = s.funcs[frame.fid].mem - 1;
-                let delta = stack.pop().unwrap();
-                stack.push(grow_memory(s, address, delta));
+                let top = stack.last_mut().unwrap();
+                *top = grow_memory(s, address, *top);
             }
             65..=68 => stack.push(arg),
             opcode => {
@@ -188,12 +195,12 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
                 } else {
                     0
                 };
-                let lhs = stack.pop().unwrap();
-                let num = wasm_numeric(opcode, lhs, rhs);
+                let lhs = stack.last_mut().unwrap();
+                let num = wasm_numeric(opcode, *lhs, rhs);
                 if num.ty == 0 {
                     return 3;
                 }
-                stack.push(num.bits);
+                *lhs = num.bits;
             }
         }
     }

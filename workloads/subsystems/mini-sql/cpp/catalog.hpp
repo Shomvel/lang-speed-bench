@@ -1,8 +1,11 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
+#include <cstring>
 #include <limits>
+#include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -57,11 +60,11 @@ struct Fence {
 };
 
 struct BPlus {
-    std::vector<Id> rows;
+    std::unique_ptr<Id[]> rows;
     std::vector<Fence> nodes;
     Id leaves = 0;
 
-    bool build(const std::vector<Id> &values, Id high) {
+    bool build(std::span<const Id> values, Id high) {
         Id low = *std::min_element(values.begin(), values.end());
         if (high - low > 1'000'000) return false;
         std::vector<Id> offsets(high - low + 1, 0);
@@ -72,10 +75,11 @@ struct BPlus {
             n = sum;
             sum = next;
         }
-        rows.resize(values.size());
+        // The prefix sums assign every row slot exactly once.
+        rows = std::make_unique_for_overwrite<Id[]>(values.size());
         for (Id i = 0; i < values.size(); ++i)
             rows[offsets[values[i] - low]++] = i;
-        Id n = rows.size();
+        Id n = values.size();
         for (Id i = 0; i < n; i += 64) {
             Id end = std::min(n, i + 64);
             nodes.push_back({values[rows[end - 1]], i, end - i});
@@ -93,9 +97,9 @@ struct BPlus {
         return true;
     }
 
-    Id seek(const std::vector<Id> &values, Cell lower) const {
+    Id seek(std::span<const Id> values, Cell lower) const {
         Id at = nodes.size() - 1;
-        if (nodes[at].high < lower) return rows.size();
+        if (nodes[at].high < lower) return values.size();
         while (at >= leaves) {
             at = nodes[at].begin;
             while (nodes[at].high < lower) ++at;
@@ -109,7 +113,7 @@ struct BPlus {
 struct Column {
     Text name;
     Id table, kind, high = 0;
-    std::vector<Id> cells;
+    std::unique_ptr<Id[]> cells;
     BPlus index;
 };
 
@@ -127,6 +131,7 @@ struct Catalog {
         if (r.integer() != 0x314c5153) return false; // SQL1
         Id nd = r.integer();
         if (nd > 100000) return false;
+        dict.reserve(nd);
         for (Id i = 0; i < nd; ++i) {
             auto name = r.text();
             if (!r.valid || (i && dict.back() >= name)) return false;
@@ -148,14 +153,19 @@ struct Catalog {
                 c.kind = r.integer();
                 if (c.name.empty() || c.kind > 2 || r.data.size() < rows * 4) return false;
                 for (auto &prev : columns) if (same(prev.name, c.name)) return false;
-                c.cells.reserve(rows);
+                // The whole column is in bounds. The input need not be aligned.
+                static_assert(std::endian::native == std::endian::little);
+                c.cells = std::make_unique_for_overwrite<Id[]>(rows);
+                const auto *data = r.data.data();
                 for (Id row = 0; row < rows; ++row) {
-                    const Id value = r.integer();
-                    c.cells.push_back(value);
+                    Id value;
+                    std::memcpy(&value, data + row * sizeof(Id), sizeof(Id));
+                    c.cells[row] = value;
                     c.high = std::max(c.high, value);
                 }
+                r.data = r.data.subspan(rows * sizeof(Id));
                 if (c.kind == 1 && c.high >= nd) return false;
-                if (c.kind == 2 && !c.index.build(c.cells, c.high)) return false;
+                if (c.kind == 2 && !c.index.build({c.cells.get(), rows}, c.high)) return false;
                 columns.push_back(std::move(c));
             }
         }

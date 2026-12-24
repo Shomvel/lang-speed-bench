@@ -22,17 +22,16 @@ const WIDTH: usize = 1024;
 const MAX_FIELDS: usize = 16;
 const MAX_TABLES: usize = 8;
 
-fn sql_execute(db: &Catalog, p: &mut Plan, out: &mut Vec<u8>) -> Result<()> {
-    let mut b = Batch::new();
+fn sql_execute(db: &Catalog, p: &mut Plan, b: &mut Batch, out: &mut Vec<u8>) -> Result<()> {
     for j in &mut p.joins {
-        j.sql_build(db, &p.scans[j.table], &mut b)?;
+        j.sql_build(db, &p.scans[j.table], b)?;
     }
     let mut groups = Groups::new(p);
     let scan = &p.scans[p.base];
     for i in (scan.first..scan.after).step_by(WIDTH) {
         b.sql_scan(db, scan, i);
         for j in &p.joins {
-            j.sql_probe(db, &mut b);
+            j.sql_probe(db, b);
         }
         if b.n == 0 {
             continue;
@@ -40,7 +39,7 @@ fn sql_execute(db: &Catalog, p: &mut Plan, out: &mut Vec<u8>) -> Result<()> {
         for (k, f) in p.fields.iter().enumerate() {
             b.sql_evaluate(db, f, k)?;
         }
-        groups.sql_aggregate(p, &b);
+        groups.sql_aggregate(p, b);
     }
     groups.render(db, p, out)
 }
@@ -56,10 +55,11 @@ pub fn run(mode: &str, input: &[u8]) -> Result<Vec<u8>> {
         return Err(());
     }
     let mut out = Vec::new();
+    let mut batch = Batch::new();
     for _ in 0..n {
         let query = Query::parse(reader.text()?)?;
         let mut plan = Plan::bind(&db, query)?;
-        sql_execute(&db, &mut plan, &mut out)?;
+        sql_execute(&db, &mut plan, &mut batch, &mut out)?;
     }
     if !reader.0.is_empty() {
         return Err(());

@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -16,12 +17,21 @@ struct Token {
 
 bool digit(uint8_t c) { return '0' <= c && c <= '9'; }
 bool same(View v, std::string_view s) {
-    if (v.size() != s.size())
-        return false;
-    for (size_t i = 0; i < v.size(); ++i)
-        if (v[i] != uint8_t(s[i]))
-            return false;
-    return true;
+    return v.size() == s.size() && (v.empty() || std::memcmp(v.data(), s.data(), v.size()) == 0);
+}
+
+// The source is always the input, the decoded arena or a literal, never out.
+void append(Bytes &out, View bytes) {
+    if (bytes.empty())
+        return;
+    const auto start = out.size();
+    out.resize(start + bytes.size());
+    std::memcpy(out.data() + start, bytes.data(), bytes.size());
+}
+
+template<size_t N>
+void append(Bytes &out, const char (&literal)[N]) {
+    append(out, View(reinterpret_cast<const uint8_t*>(literal), N - 1));
 }
 
 struct Parser {
@@ -33,13 +43,22 @@ struct Parser {
 
     uint8_t at() const { return p < src.size() ? src[p] : 0; }
     void ws() {
-        while (at() == ' ' || at() == '\r' || at() == '\t' || at() == '\n')
-            ++p;
+        auto i = p;
+        while (i < src.size()) {
+            const auto c = src[i];
+            if (c != ' ' && c != '\r' && c != '\t' && c != '\n')
+                break;
+            ++i;
+        }
+        p = i;
+    }
+    [[gnu::cold]] void reserve_document() {
+        tape.reserve(std::clamp<size_t>((src.size() + 3) / 4, 8192, 1 << 20));
     }
     void push(Kind kind, uint32_t off = 0, uint32_t len = 0) {
         // Only a large individual value warrants a file-sized estimate.
-        if (tape.size() == 4096)
-            tape.reserve(std::clamp<size_t>((src.size() + 3) / 4, 8192, 1 << 20));
+        if (tape.size() == 4096) [[unlikely]]
+            reserve_document();
         tape.push_back({kind, off, len, uint32_t(tape.size() + 1)});
     }
     bool hex4(uint32_t &u) {
@@ -122,57 +141,61 @@ struct Parser {
     bool string_token(bool key) {
         if (at() != '"')
             return false;
-        uint32_t from = ++p, segment = from, base = arena.size();
-        while (p < src.size()) {
-            uint8_t c = src[p++];
+        const auto input = src;
+        uint32_t from = p + 1, segment = from, base = arena.size();
+        auto pos = from;
+        while (pos < input.size()) {
+            uint8_t c = input[pos++];
             if (c < 32)
                 return false;
             if (c == '"' || c == '\\') {
+                p = pos;
                 if (c == '"' && segment == from) {
                     push(key ? Key : Str, from, p - 1 - from);
                     return true;
                 }
-                arena.insert(arena.end(), src.begin() + segment, src.begin() + p - 1);
+                append(arena, input.subspan(segment, pos - 1 - segment));
                 if (c == '"') {
                     push(key ? EscKey : Esc, base, arena.size() - base);
                     return true;
                 }
                 if (!escape())
                     return false;
-                segment = p;
+                segment = pos = p;
             } else if (c >= 128) {
                 if (c < 194 || c > 244)
                     return false;
-                auto first = at();
+                const unsigned extra = c < 224 ? 1 : c < 240 ? 2 : 3;
+                if (input.size() - pos < extra)
+                    return false;
+                auto first = input[pos];
                 if ((c == 224 && first < 160) || (c == 237 && first >= 160) ||
                     (c == 240 && first < 144) || (c == 244 && first >= 144))
                     return false;
-                int extra = c < 224 ? 1 : c < 240 ? 2 : 3;
-                while (extra--) {
-                    if ((at() & 192) != 128)
+                for (unsigned i = 0; i < extra; ++i) {
+                    if ((input[pos++] & 192) != 128)
                         return false;
-                    ++p;
                 }
             }
         }
         return false;
     }
     bool digits() {
-        if (!digit(at()))
-            return false;
-        while (digit(at()))
-            ++p;
-        return true;
+        const auto first = p;
+        auto i = first;
+        while (i < src.size() && digit(src[i]))
+            ++i;
+        p = i;
+        return i != first;
     }
     bool atom() {
         auto start = p;
         if (at() == 't' || at() == 'f' || at() == 'n') {
-            std::string_view literal = at() == 't' ? "true" : at() == 'n' ? "null" : "false";
-            for (auto c : literal) {
-                if (at() != c)
-                    return false;
-                ++p;
-            }
+            using namespace std::string_view_literals;
+            auto literal = at() == 't' ? "true"sv : at() == 'n' ? "null"sv : "false"sv;
+            if (src.size() - p < literal.size() || !same(src.subspan(p, literal.size()), literal))
+                return false;
+            p += literal.size();
         } else {
             if (at() == '-')
                 ++p;
@@ -253,14 +276,11 @@ struct Parser {
     uint32_t field(uint32_t i, std::string_view name) const {
         if (i < tape.size() && tape[i].kind == Object)
             for (auto j = i + 1; j + 1 < tape[i].next; j = tape[j + 1].next)
-                if (same(text(j), name))
+                if (tape[j].len == name.size() && same(text(j), name))
                     return j + 1;
         return tape.size();
     }
 
-    static void append(Bytes &out, std::string_view s) {
-        out.insert(out.end(), s.begin(), s.end());
-    }
     static void quote(Bytes &out, View v) {
         static constexpr char hex[] = "0123456789abcdef";
         out.push_back('"');
@@ -293,8 +313,10 @@ struct Parser {
             return;
         }
         bool comma = false;
-        for (auto j = i; j < tape[i].next; ++j) {
-            auto k = tape[j].kind;
+        const auto input = src;
+        const auto decoded = View(arena);
+        for (const auto &token : std::span(tape).subspan(i, tape[i].next - i)) {
+            auto k = token.kind;
             if (comma && k != EndObject && k != EndArray)
                 out.push_back(',');
             comma = k != Object && k != Array && k != Key && k != EscKey;
@@ -311,13 +333,11 @@ struct Parser {
             case EndArray:
                 out.push_back(']');
                 break;
-            case Atom: {
-                auto v = text(j);
-                out.insert(out.end(), v.begin(), v.end());
+            case Atom:
+                append(out, input.subspan(token.off, token.len));
                 break;
-            }
             default:
-                quote(out, text(j));
+                quote(out, (k == Esc || k == EscKey ? decoded : input).subspan(token.off, token.len));
                 if (k == Key || k == EscKey)
                     out.push_back(':');
             }
@@ -329,8 +349,7 @@ struct Parser {
         else if (mode == "name") {
             auto i = field(field(0, "user"), "name");
             if (i < tape.size() && (tape[i].kind == Str || tape[i].kind == Esc)) {
-                auto v = text(i);
-                out.insert(out.end(), v.begin(), v.end());
+                append(out, text(i));
             } else
                 emit(out, i);
         } else if (mode == "select") {
@@ -372,7 +391,7 @@ bool bench_jq(std::string_view mode, std::span<const uint8_t> input, std::vector
     if (input.size() > 0x7fffffff)
         return false;
     json_tape::Parser p{input};
-    out.reserve(input.size());
+    out.reserve(mode == "name" || mode == "select" ? input.size() / 8 : input.size());
     p.tape.reserve(4096);
     p.arena.reserve(4096);
     p.ws();

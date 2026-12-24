@@ -133,8 +133,7 @@ pub fn wasm_execute(s: *Store, vm: *Machine, entry: usize) usize {
             27 => {
                 const cond = stack.pop().?;
                 const rhs = stack.pop().?;
-                const lhs = stack.pop().?;
-                push(stack, if (cond != 0) lhs else rhs);
+                if (cond == 0) stack.items[stack.items.len - 1] = rhs;
             },
             32 => push(stack, stack.items[frame.base + arg]),
             33 => {
@@ -151,16 +150,16 @@ pub fn wasm_execute(s: *Store, vm: *Machine, entry: usize) usize {
             63 => push(stack, s.memories.items[s.funcs.items[frame.fid].mem - 1].size),
             64 => {
                 const address = s.funcs.items[frame.fid].mem - 1;
-                const delta = stack.pop().?;
-                push(stack, grow_memory(s, address, delta));
+                const top = &stack.items[stack.items.len - 1];
+                top.* = grow_memory(s, address, top.*);
             },
             65...68 => push(stack, arg),
             else => {
                 const rhs = if (ins.aux == 2) stack.pop().? else 0;
-                const lhs = stack.pop().?;
-                const num = wasm_numeric(ins.opcode, lhs, rhs);
+                const lhs = &stack.items[stack.items.len - 1];
+                const num = wasm_numeric(ins.opcode, lhs.*, rhs);
                 if (num.ty == 0) return 3;
-                push(stack, num.bits);
+                lhs.* = num.bits;
             },
         }
     }

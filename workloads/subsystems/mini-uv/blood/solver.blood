@@ -111,6 +111,7 @@ fn resolve_conflict(db: Index, mut s: Solver, id: u64, mut possible: bool) -> bo
         if previous < last.level {
             backtrack(mut s.trail, previous)
             s.pending.clear()
+            s.pending.reserve(s.clauses.len())
             for i in 0..s.clauses.len() { s.pending.push(i) }
             if derived { add_clause(db, mut s, conflict) }
             return true

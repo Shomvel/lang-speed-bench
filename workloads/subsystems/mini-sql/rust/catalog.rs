@@ -123,7 +123,7 @@ pub struct Table<'a> {
 }
 #[derive(Default)]
 pub struct Catalog<'a> {
-    pub dict: Vec<&'a [u8]>,
+    pub dict: Vec<&'a str>,
     pub tables: Vec<Table<'a>>,
     pub columns: Vec<Column<'a>>,
 }
@@ -138,8 +138,9 @@ impl<'a> Catalog<'a> {
         if nd > 100_000 {
             return Err(());
         }
+        db.dict.reserve_exact(nd);
         for _ in 0..nd {
-            let word = r.text()?;
+            let word = std::str::from_utf8(r.text()?).map_err(|_| ())?;
             if db.dict.last().is_some_and(|prev| *prev >= word) {
                 return Err(());
             }

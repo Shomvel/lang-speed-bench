@@ -153,7 +153,8 @@ impl Client {
         self.output[self.queued] = c;
         self.queued += 1;
     }
-    fn quoted(&mut self, value: &[u8]) {
+    #[inline]
+    fn quoted<const N: usize>(&mut self, value: &[u8; N]) {
         self.byte(b'"');
         for &c in value {
             if c == b'"' || c == b'\\' {

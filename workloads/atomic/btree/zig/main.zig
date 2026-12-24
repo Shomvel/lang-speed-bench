@@ -109,8 +109,11 @@ fn Tree(comptime Key: type) type {
             while (lo < hi) {
                 const m = (lo + hi) / 2;
                 const q = page.keys[m];
-                const advance = if (branch) !less(k, q) else less(q, k);
-                if (advance) lo = m + 1 else hi = m;
+                if (if (branch) !less(k, q) else less(q, k)) {
+                    lo = m + 1;
+                } else {
+                    hi = m;
+                }
             }
             return if (branch and lo > 0) lo - 1 else lo;
         }

@@ -48,12 +48,18 @@ impl<K: Key> Page<K> {
 
     // Internal keys are subtree minima; a leaf returns its lower bound.
     fn btree_find(&self, k: K, branch: bool) -> usize {
-        let keys = &self.keys[..self.count];
-        if branch {
-            keys.partition_point(|&q| q <= k).saturating_sub(1)
-        } else {
-            keys.partition_point(|&q| q < k)
+        let (mut lo, mut hi) = (0, self.count);
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            let q = self.keys[mid];
+            let advance = if branch { q <= k } else { q < k };
+            if advance {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
         }
+        if branch { lo.saturating_sub(1) } else { lo }
     }
 }
 

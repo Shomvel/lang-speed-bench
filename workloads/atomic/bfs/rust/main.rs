@@ -120,7 +120,7 @@ fn bfs_walk(g: &Graph, root: u32, workers: &[Worker], out: &mut Vec<u8>) -> Resu
     let mut level = Arc::new(Level {
         marks,
         frontier,
-        bits: vec![0u64; g.len().div_ceil(64)],
+        bits: Vec::with_capacity(g.len().div_ceil(64)),
         depth: 1,
         bottom: false,
         threads: workers.len() + 1,
@@ -139,7 +139,8 @@ fn bfs_walk(g: &Graph, root: u32, workers: &[Worker], out: &mut Vec<u8>) -> Resu
             current.bottom = true;
         }
         if current.bottom {
-            current.bits.fill(0);
+            current.bits.clear();
+            current.bits.resize(g.len().div_ceil(64), 0);
             for &v in &current.frontier {
                 current.bits[v as usize / 64] |= 1u64 << (v % 64);
             }

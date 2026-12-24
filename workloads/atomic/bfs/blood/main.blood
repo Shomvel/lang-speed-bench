@@ -65,6 +65,7 @@ fn bfs_walk(offsets: [u32], neighbors: [u32], root: u32, threads: u64,
     frontier.push(root)
     let histogram: Vec<u32> = Vec.new()
     let bits = Vec.filled((n + 63) / 64, 0u64)
+    let used_bits = false
     let remaining = neighbors.len()
     let scout = (offsets[root.to_u64()+1] - offsets[root.to_u64()]).to_u64()
     let visited = 0u64
@@ -75,7 +76,10 @@ fn bfs_walk(offsets: [u32], neighbors: [u32], root: u32, threads: u64,
         visited += previous
         if scout > remaining / 15 { bottom = true }
         if bottom {
-            for i in 0..bits.len() { bits[i] = 0u64 }
+            if used_bits {
+                for i in 0..bits.len() { bits[i] = 0u64 }
+            }
+            used_bits = true
             for i in 0..previous {
                 let v = frontier[i].to_u64()
                 bits[v / 64] = bits[v / 64] | (1u64 << (v % 64))

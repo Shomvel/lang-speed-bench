@@ -252,14 +252,19 @@ fn Tree.scan<K: std.Ord>(t: Tree<K>, k: K, limit: u64) -> u64 {
     let left = limit
     let h = INITIAL
     while p != 0 && left != 0 {
-        while i < t.pages[p].count && left != 0 {
-            h = fold(h, t.pages[p].values[i])
-            i += 1
-            left -= 1
-        }
+        let n = t.pages[p].count - i
+        if n > left { n = left }
+        h = scan_values(t.pages[p].values[i..i+n], h)
+        left -= n
         p = t.pages[p].next
         i = 0
     }
+    h
+}
+
+fn scan_values(values: [u64], initial: u64) -> u64 {
+    let h = initial
+    for i in 0..values.len() { h = fold(h, values[i]) }
     h
 }
 

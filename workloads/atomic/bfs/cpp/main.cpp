@@ -2,7 +2,9 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <semaphore>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
 #include <span>
 #include <string_view>
 #include <thread>
@@ -31,7 +33,7 @@ struct Graph {
     size_t degree(uint32_t v) const { return offsets[v + 1] - offsets[v]; }
 };
 
-struct Batch {
+struct alignas(64) Batch {
     std::vector<uint32_t> found;
     size_t work = 0;
 };
@@ -61,6 +63,13 @@ struct Level {
 };
 
 Batch Level::bfs_step(unsigned lane) const {
+    const auto* offsets = g.offsets.data();
+    const auto* neighbors = g.neighbors.data();
+    auto* cells = marks.data();
+    const auto queue = frontier;
+    const auto bitmap = bits;
+    const auto distance = depth;
+    const auto lanes = threads;
     const size_t size = bottom ? g.size() : frontier.size();
     const size_t begin = size * lane / threads;
     const size_t end = size * (lane + 1) / threads;
@@ -69,11 +78,12 @@ Batch Level::bfs_step(unsigned lane) const {
     if (bottom) {
         // Partition destinations. Stop at the first neighbor in this level.
         for (size_t v = begin; v < end; ++v) {
-            if (marks[v].load(std::memory_order_relaxed) != 0) continue;
-            for (size_t j = g.offsets[v]; j < g.offsets[v + 1]; ++j) {
-                const uint32_t u = g.neighbors[j];
-                if ((bits[u / 64] >> (u % 64)) & 1) {
-                    if (claim(marks[v], depth, threads)) batch.found.push_back(v);
+            if (cells[v].load(std::memory_order_relaxed) != 0) continue;
+            const size_t edge_end = offsets[v + 1];
+            for (size_t j = offsets[v]; j < edge_end; ++j) {
+                const uint32_t u = neighbors[j];
+                if ((bitmap[u / 64] >> (u % 64)) & 1) {
+                    if (claim(cells[v], distance, lanes)) batch.found.push_back(v);
                     break;
                 }
             }
@@ -81,12 +91,13 @@ Batch Level::bfs_step(unsigned lane) const {
     } else {
         // Partition sources; several lanes may race to discover one neighbor.
         for (size_t i = begin; i < end; ++i) {
-            const uint32_t u = frontier[i];
-            for (size_t j = g.offsets[u]; j < g.offsets[u + 1]; ++j) {
-                const uint32_t v = g.neighbors[j];
-                if (claim(marks[v], depth, threads)) {
+            const uint32_t u = queue[i];
+            const size_t edge_end = offsets[u + 1];
+            for (size_t j = offsets[u]; j < edge_end; ++j) {
+                const uint32_t v = neighbors[j];
+                if (claim(cells[v], distance, lanes)) {
                     batch.found.push_back(v);
-                    batch.work += g.degree(v);
+                    batch.work += offsets[v + 1] - offsets[v];
                 }
             }
         }
@@ -94,27 +105,48 @@ Batch Level::bfs_step(unsigned lane) const {
     return batch;
 }
 
-// Each worker borrows one level until the coordinator acquires done. It
-// cannot access a previous root's storage while waiting for the next job.
-struct Worker {
-    std::binary_semaphore start{0}, done{0};
+// Exactly two participants per mailbox. A non-null level belongs to the
+// worker until it publishes the batch and clears the pointer under the lock.
+struct alignas(64) Worker {
+    std::mutex mutex;
+    std::condition_variable changed;
     std::thread thread;
     const Level* level = nullptr;
     Batch* result = nullptr;
+    bool stopping = false;
+
+    void start(const Level& job, Batch& batch) {
+        std::lock_guard lock(mutex);
+        level = &job;
+        result = &batch;
+        changed.notify_one();
+    }
+
+    void wait() {
+        std::unique_lock lock(mutex);
+        changed.wait(lock, [&] { return !level; });
+    }
 
     void serve(unsigned lane) {
+        std::unique_lock lock(mutex);
         for (;;) {
-            start.acquire();
-            if (!level) return;
+            changed.wait(lock, [&] { return level || stopping; });
+            if (stopping) return;
+            lock.unlock();
             *result = level->bfs_step(lane);
-            done.release();
+            lock.lock();
+            level = nullptr;
+            changed.notify_one();
         }
     }
 
     ~Worker() {
         if (thread.joinable()) {
-            level = nullptr;
-            start.release();
+            {
+                std::lock_guard lock(mutex);
+                stopping = true;
+                changed.notify_one();
+            }
             thread.join();
         }
     }
@@ -127,7 +159,9 @@ void bfs_walk(const Graph& g, uint32_t root, std::span<Worker> workers, std::vec
     std::vector<uint32_t> frontier, histogram;
     frontier.reserve(g.size());
     frontier.push_back(root);
-    std::vector<uint64_t> bits((g.size() + 63) / 64);
+    const auto words = (g.size() + 63) / 64;
+    auto storage = std::make_unique_for_overwrite<uint64_t[]>(words);
+    std::span<uint64_t> bits(storage.get(), words);
     size_t remaining = g.neighbors.size(), scout = g.degree(root), visited = 0;
     bool bottom = false;
     while (!frontier.empty()) {
@@ -144,13 +178,10 @@ void bfs_walk(const Graph& g, uint32_t root, std::span<Worker> workers, std::vec
 
         std::array<Batch, 4> batches;
         const Level level{g, marks, frontier, bits, uint32_t(histogram.size() + 1), bottom, threads};
-        for (size_t i = 0; i < workers.size(); ++i) {
-            workers[i].level = &level;
-            workers[i].result = &batches[i + 1];
-            workers[i].start.release();
-        }
+        for (size_t i = 0; i < workers.size(); ++i)
+            workers[i].start(level, batches[i + 1]);
         batches[0] = level.bfs_step(0);
-        for (auto& worker : workers) worker.done.acquire();
+        for (auto& worker : workers) worker.wait();
 
         frontier.clear();
         scout = 0;

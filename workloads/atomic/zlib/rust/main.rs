@@ -212,7 +212,7 @@ fn inflate_block(
             return Err(());
         }
         let back = DISTANCES[d] + b.take(if d < 4 { 0 } else { d / 2 - 1 });
-        let stop = pos + n;
+        let stop = pos.checked_add(n).ok_or(())?;
         if !b.ok || back > pos || stop > out.len() {
             return Err(());
         }
@@ -248,7 +248,9 @@ pub fn inflate_gzip(input: &[u8]) -> Result<Vec<u8>, ()> {
     if n > 64 << 20 {
         return Err(());
     }
-    let mut out = vec![0; n];
+    // Reserve one buffer, then initialize all ISIZE bytes as in the other ports.
+    let mut out = Vec::with_capacity(n);
+    out.resize(n, 0);
     let mut b = Bits {
         src: &input[10..end],
         pos: 0,

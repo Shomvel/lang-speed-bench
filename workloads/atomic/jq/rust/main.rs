@@ -38,10 +38,15 @@ impl Parser<'_> {
             self.p += 1;
         }
     }
+    #[cold]
+    fn reserve_document(&mut self) {
+        let slots = self.src.len().div_ceil(4).clamp(8192, 1 << 20);
+        self.tape.reserve_exact(slots - self.tape.len());
+    }
+    #[inline]
     fn push(&mut self, kind: Kind, off: usize, len: usize) {
         if self.tape.len() == 4096 {
-            let slots = self.src.len().div_ceil(4).clamp(8192, 1 << 20);
-            self.tape.reserve_exact(slots - self.tape.len());
+            self.reserve_document();
         }
         self.tape.push(Token {
             kind,
@@ -394,7 +399,8 @@ pub fn run(mode: &str, input: &[u8]) -> Result<Vec<u8>, ()> {
         arena: Vec::with_capacity(4096),
         stack: [0; 512],
     };
-    let mut out = Vec::with_capacity(input.len());
+    let capacity = if matches!(mode, "name" | "select") { input.len() / 8 } else { input.len() };
+    let mut out = Vec::with_capacity(capacity);
     p.ws();
     while p.p < input.len() {
         p.parse_value()?;

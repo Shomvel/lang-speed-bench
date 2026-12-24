@@ -148,8 +148,9 @@ const Solver = struct {
                 const other = words[base + (1 - slot)];
                 if (s.state(other) != 1) {
                     var k: u32 = 2;
-                    while (k < words[off] and s.state(words[base + k]) == 2) k += 1;
-                    if (k < words[off]) {
+                    const length = words[off];
+                    while (k < length and s.state(words[base + k]) == 2) k += 1;
+                    if (k < length) {
                         const fresh = words[base + k];
                         words[base + slot] = fresh;
                         words[base + k] = lit;

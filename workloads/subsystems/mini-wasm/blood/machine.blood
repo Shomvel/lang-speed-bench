@@ -61,6 +61,13 @@ fn enter_function(s: Store, mut vm: Machine, fid: u64) -> bool {
     true
 }
 
+// Only borrow the frame for the fetch. A call may reallocate the frame vector.
+fn fetch_pc(mut frame: Frame) -> u64 {
+    let pc = frame.pc
+    frame.pc += 1
+    pc
+}
+
 fn wasm_execute(mut s: Store, mut vm: Machine, entry: u64) -> u64 {
     // Each call frame names its locals in the same flat array as its operand stack.
     vm.frames.clear()
@@ -71,17 +78,15 @@ fn wasm_execute(mut s: Store, mut vm: Machine, entry: u64) -> u64 {
         if fuel == 0 || vm.stack.len() > 0x40000 { return 4 }
         fuel -= 1
         let depth = vm.frames.len() - 1
-        let frame: Frame = vm.frames[depth]
-        let ins: Instruction = s.code[frame.pc]
-        vm.frames[depth].pc += 1
+        let pc = fetch_pc(mut vm.frames[depth])
+        let ins: Instruction = s.code[pc]
         let arg = ins.arg
         match ins.opcode {
             0 => return 3,
-            4 | 5 => {
-                if ins.opcode == 5 || (vm.stack.pop() ?? 0u64) == 0 {
-                    vm.frames[depth].pc = arg
-                }
+            4 => {
+                if (vm.stack.pop() ?? 0u64) == 0 { vm.frames[depth].pc = arg }
             },
+            5 => { vm.frames[depth].pc = arg },
             12 | 13 | 14 => {
                 if ins.opcode == 13 && (vm.stack.pop() ?? 0u64) == 0 { continue }
                 if ins.opcode == 14 {
@@ -90,14 +95,14 @@ fn wasm_execute(mut s: Store, mut vm: Machine, entry: u64) -> u64 {
                 }
                 let label = s.labels[arg]
                 let keep = if label.result != 0 { vm.stack.pop() ?? 0u64 } else { 0u64 }
-                vm.stack.truncate(frame.base + s.funcs[frame.fid].nlocals + label.height)
+                vm.stack.truncate(vm.frames[depth].base + s.funcs[vm.frames[depth].fid].nlocals + label.height)
                 if label.result != 0 { vm.stack.push(keep) }
                 vm.frames[depth].pc = label.dest
             },
             15 => {
-                let ty = s.signatures[s.funcs[frame.fid].signature].result
+                let ty = s.signatures[s.funcs[vm.frames[depth].fid].signature].result
                 let result = if ty != 0 { vm.stack.pop() ?? 0u64 } else { 0u64 }
-                vm.stack.truncate(frame.base)
+                vm.stack.truncate(vm.frames[depth].base)
                 vm.frames.truncate(depth)
                 if depth == 0 {
                     vm.result = Value { ty, bits: result }
@@ -108,7 +113,7 @@ fn wasm_execute(mut s: Store, mut vm: Machine, entry: u64) -> u64 {
             16 | 17 => {
                 let fid = arg
                 if ins.opcode == 17 {
-                    let tab = s.tables[s.funcs[frame.fid].table - 1]
+                    let tab = s.tables[s.funcs[vm.frames[depth].fid].table - 1]
                     let idx = vm.stack.pop() ?? 0u64
                     if idx >= tab.size { return 3 }
                     let target = s.elements[tab.offset + idx]
@@ -125,28 +130,28 @@ fn wasm_execute(mut s: Store, mut vm: Machine, entry: u64) -> u64 {
                 if condition == 0 { vm.stack[vm.stack.len() - 1] = rhs }
             },
             32 => {
-                let local = vm.stack[frame.base + arg]
+                let local = vm.stack[vm.frames[depth].base + arg]
                 vm.stack.push(local)
             },
-            33 | 34 => {
-                let value = if ins.opcode == 33 {
-                    vm.stack.pop() ?? 0u64
-                } else {
-                    vm.stack[vm.stack.len() - 1]
-                }
-                vm.stack[frame.base + arg] = value
+            33 => {
+                let value = vm.stack.pop() ?? 0u64
+                vm.stack[vm.frames[depth].base + arg] = value
+            },
+            34 => {
+                let value = vm.stack[vm.stack.len() - 1]
+                vm.stack[vm.frames[depth].base + arg] = value
             },
             35 => vm.stack.push(s.globals[arg].bits),
             36 => { s.globals[arg].bits = vm.stack.pop() ?? 0u64 },
-            63 => vm.stack.push(s.memories[s.funcs[frame.fid].mem - 1].size),
+            63 => vm.stack.push(s.memories[s.funcs[vm.frames[depth].fid].mem - 1].size),
             64 => {
-                let address = s.funcs[frame.fid].mem - 1
+                let address = s.funcs[vm.frames[depth].fid].mem - 1
                 let top = vm.stack.len() - 1
                 vm.stack[top] = grow_memory(mut s, address, vm.stack[top])
             },
             65 | 66 | 67 | 68 => vm.stack.push(arg),
-            _ if ins.opcode >= 40 && ins.opcode <= 62 => {
-                let address = s.funcs[frame.fid].mem - 1
+            40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 => {
+                let address = s.funcs[vm.frames[depth].fid].mem - 1
                 if !access_memory(mut s, mut vm, address, ins) { return 3 }
             },
             _ => {
