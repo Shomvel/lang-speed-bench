@@ -1,0 +1,13 @@
+/.build/
+/.data/
+/.evidence/
+/out/
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+target/
+.zig-cache/
+zig-out/
+.blood/
+.blood-cache/
