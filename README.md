@@ -5,6 +5,19 @@ One Aligned Native track. Every build runs in the same isolated instance, on
 the same cores, with independent byte-level correctness checks before timing.
 This is a benchmark of these implementations and compilers on specific inputs.
 
+## Workloads
+
+| ID | What is measured | Independent check |
+|---|---|---|
+| [zlib](SPEC/01-zlib.md) | gzip inflate, Silesia and synthetic | Raw files and Python gzip |
+| [jq](SPEC/02-jq.md) | Tape parser, four filters, single process and four shards | Image-pinned jq on the unsplit input |
+| [http](SPEC/03-http.md) | Loopback epoll HTTP/1.1 with one or four workers | Byte oracle, slow readers, malformed requests and pipelining |
+
+HTTP throughput comes from wrk. A second client measures p99 with the same
+concurrency and pipeline depth, verifying every response. It reports latency
+per batch of 16 for plaintext and JSON, and per request for health. See the
+HTTP specification for the reason the wrk latency histogram is excluded.
+
 ## First milestone: DEFLATE inflate
 
 [15-round report and raw receipts](results/20261224-linux-x86_64-v3-m1/report.md)
@@ -27,13 +40,14 @@ On a native x86-64-v3 Linux host with Docker, 8 CPUs numbered 0–7, 16 GiB RAM,
 
 ```sh
 docker build --platform linux/amd64 -f env/Dockerfile -t lang-speed-bench:v1 .
-harness/sandbox_run.sh ./out 15 zlib
+harness/sandbox_run.sh ./out 15 zlib jq http
 python3 -B harness/verify_results.py results/20261224-linux-x86_64-v3-m1
 ```
 
 Only the image build downloads data. Timing uses an offline container and
-the committed tree at HEAD. Select an unused output directory. Omit 15 for
-a 25-round publication run. Set `LANGBENCH_IMAGE_ID=sha256:...` to additionally
+the committed tree at HEAD. Select an unused output directory. Omit all
+arguments after the directory for a 25-round run of all workloads.
+Set `LANGBENCH_IMAGE_ID=sha256:...` to additionally
 lock the local image identity. The runner verifies tools and inputs, performs
 two discarded warmups per case and variant, rotates the order every round,
 and retains every measured sample. The one-file rebuild changes the driver's
