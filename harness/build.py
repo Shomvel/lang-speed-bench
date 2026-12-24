@@ -1,4 +1,5 @@
 """Compiler adapters, cold/rebuild receipts and disassembly evidence."""
+from collections import Counter
 import hashlib
 import importlib.util
 import os
@@ -60,19 +61,34 @@ def inspect(binary):
                 sha256=digest(binary), ldd=deps.splitlines(), allocator_imports=allocator)
 
 
+def instruction_counts(lines):
+    """Count disassembly rows by emitted block, not by demangled name."""
+    symbols = []
+    counts = Counter()
+    total = 0
+    for line in lines:
+        match = re.match(r"^([0-9a-f]+) <(.+)>:", line)
+        if match:
+            address, name = match.groups()
+            symbols.append((address, name, total))
+            counts[name] += 1
+        elif re.match(r"^\s+[0-9a-f]+:\s+\S", line):
+            total += 1
+    names = {}
+    for i, (address, name, start) in enumerate(symbols):
+        end = symbols[i + 1][2] if i + 1 < len(symbols) else total
+        key = name if counts[name] == 1 else f"{name} @0x{address}"
+        if key in names:
+            raise ValueError(f"ambiguous disassembly block: {key}")
+        names[key] = end - start
+    return total, names
+
+
 def disassembly(binary, workloads):
     """Count instructions per *emitted symbol*. Never present these as dynamic counts."""
-    names = {}
-    symbol = None
     with subprocess.Popen(["objdump", "-dC", "--no-show-raw-insn", binary],
                           text=True, errors="replace", stdout=subprocess.PIPE) as p:
-        for line in p.stdout:
-            match = re.match(r"^([0-9a-f]+) <(.+)>:", line)
-            if match:
-                symbol = match[2]
-                names[symbol] = 0
-            elif symbol and re.match(r"^\s+[0-9a-f]+:\s+\S", line):
-                names[symbol] += 1
+        total, names = instruction_counts(p.stdout)
         if p.wait():
             raise RuntimeError(f"objdump failed for {binary.name}")
     ranked = sorted(names, key=names.get, reverse=True)
@@ -84,7 +100,7 @@ def disassembly(binary, workloads):
                                                "array_list.ArrayListAligned"))
                     and any(h.lower() in s.lower() for h in hints)]
         matches[slug] = {s: names[s] for s in selected[:8]}
-    return dict(instructions=sum(names.values()), by_workload=matches,
+    return dict(instructions=total, by_workload=matches,
                 largest_symbols={s: names[s] for s in ranked[:12]})
 
 
