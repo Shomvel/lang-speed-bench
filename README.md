@@ -46,6 +46,33 @@ health. [Why not wrk latency?](SPEC/03-http.md#latency)
 The [variation notes](results/README.md#variation-in-the-full-run) flag
 the cases with the most variation and explain the complete-cycle check.
 
+### Charts
+
+![Speed relative to C++ across 36 cases and five builds](charts/speed.svg)
+
+Teal means faster than C++, brown means slower. An asterisk marks ratios
+that crossed 1× between cycles. A dot marks relative MAD above 5%.
+Both use unrounded values. The table below includes the absolute medians.
+
+<details>
+<summary>Peak memory, build times and executable sizes</summary>
+
+![Median peak memory in MiB, scaled within each case](charts/memory.svg)
+
+![Clean build, one-file rebuild, stripped size and code size](charts/builds.svg)
+
+</details>
+
+Regenerate the charts with [Python 3.11+](harness/charts.py) from a full
+clone. The script verifies the run before drawing. Append `--check` to
+compare the SVGs without writing files.
+
+```sh
+python3 -B harness/charts.py --git results/20261224-linux-x86_64-v3 charts
+```
+
+### Measurements
+
 | Case | Unit | blood [safe] | cpp [unchecked] | rust [safe] | zig-safe [safe] | zig-fast [unchecked] |
 |---|---|---:|---:|---:|---:|---:|
 | zlib/silesia | ms | 1526.86 ± 19.52 (0.98×) | 1498.50 ± 29.11 (1.00×) | 1597.56 ± 100.80 (0.94×) | 1684.69 ± 24.93 (0.89×) | 1732.11 ± 159.00 (0.87×) |
