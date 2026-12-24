@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import time
 
-from harness.measure import hwm, pinned, probes, reap, totals
+from harness.measure import cpu_list, hwm, map_cpus, pinned, probes, reap, totals
 from harness.build import digest
 
 CLIENT = Path(__file__).resolve().parents[1] / "latency.cpp"
@@ -82,12 +82,13 @@ def sockets(p):
 
 
 class Server:
-    def __init__(self, binary, workers):
+    def __init__(self, binary, workers, *, dev=False):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
         self.binary = binary
-        self.cpus = [2] if workers == 1 else [0, 1, 2, 3]
+        raw = [2] if workers == 1 else [0, 1, 2, 3]
+        self.cpus = map_cpus(raw, dev=dev)
         self.procs = []
         self.stream = tempfile.TemporaryFile()
 
@@ -237,17 +238,18 @@ def protocol(server):
     return dict(accepted=accepted, sha256=transcript.hexdigest(), malformed=len(invalid))
 
 
-def check(bins, checks):
+def check(bins, checks, *, dev=False):
     for workers in (1, 4):
         variants = {}
         for name, binary in bins.items():
-            with Server(binary, workers) as server:
+            with Server(binary, workers, dev=dev) as server:
                 result = protocol(server)
             variants[name] = dict(**result, exit=[p.returncode for p in server.procs])
         if len({x["sha256"] for x in variants.values()}) != 1:
             raise ValueError("inconsistent HTTP transcript")
+        ref = "cpp" if "cpp" in variants else next(iter(variants))
         checks.append(dict(workload="http", mode="protocol", cores=workers, variants=variants,
-                           sha256=variants["cpp"]["sha256"], reject=False))
+                           sha256=variants[ref]["sha256"], reject=False))
     return [case.copy() for case in CASES]
 
 
@@ -298,10 +300,11 @@ def percentile(histogram):
     return p99
 
 
-def latency(binary, case):
+def latency(binary, case, *, dev=False):
     clients = case["connections"]
-    with Server(binary, case["cores"]) as server:
-        args = ["taskset", "-c", "4-7", case["client"], str(server.port), str(min(clients, 4)),
+    client_cpus = cpu_list(map_cpus([4, 5, 6, 7], dev=dev)) if dev else "4-7"
+    with Server(binary, case["cores"], dev=dev) as server:
+        args = ["taskset", "-c", client_cpus, case["client"], str(server.port), str(min(clients, 4)),
                 str(clients), str(LATENCY_COUNT // clients), case["request"], case["response"],
                 str(LATENCY_WARMUPS)]
         result = subprocess.run(args, capture_output=True, check=True, timeout=15)
@@ -326,16 +329,17 @@ def parse_throughput(raw, case):
                 drained_requests=case["connections"] * case["pipeline"])
 
 
-def sample(binary, case, events=None):
-    with Server(binary, case["cores"]) as server, tempfile.TemporaryFile() as perf_data:
+def sample(binary, case, events=None, *, dev=False):
+    client_cpus = cpu_list(map_cpus([4, 5, 6, 7], dev=dev)) if dev else "4-7"
+    with Server(binary, case["cores"], dev=dev) as server, tempfile.TemporaryFile() as perf_data:
         proc = None
         if events:
             ids = ",".join(str(p.pid) for p in server.procs)
-            proc = subprocess.Popen(["taskset", "-c", "4-7", "perf", "stat", "-x,", "-e",
+            proc = subprocess.Popen(["taskset", "-c", client_cpus, "perf", "stat", "-x,", "-e",
                                      ",".join(events), "-p", ids], stderr=perf_data)
             time.sleep(.15)
         clients = case["connections"]
-        args = ["taskset", "-c", "4-7", case["client"], str(server.port), str(min(clients, 4)),
+        args = ["taskset", "-c", client_cpus, case["client"], str(server.port), str(min(clients, 4)),
                 str(clients), "throughput", case["throughput_request"], case["throughput_response"]]
         try:
             start = time.monotonic_ns()
@@ -360,5 +364,6 @@ def sample(binary, case, events=None):
             load["throughput"] = job.stdout
             return {key: counters[key] for key in events}, load
     cores = (server.stats["user_s"] + server.stats["system_s"]) / elapsed
+    extra = probes(case, dev=dev) if not dev else {}
     return dict(wall_s=elapsed, server_cores=cores, **load, **server.stats,
-                throughput=job.stdout, **probes(case), **latency(binary, case))
+                throughput=job.stdout, **extra, **latency(binary, case, dev=dev))

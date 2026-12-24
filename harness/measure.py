@@ -34,16 +34,37 @@ def totals(rows):
     return {key: sum(r[key] for r in rows) for key in rows[0]}
 
 
+def available_cpus():
+    if hasattr(os, "sched_getaffinity"):
+        return sorted(os.sched_getaffinity(0))
+    return list(range(os.cpu_count() or 1))
+
+
+def map_cpus(requested, dev=False):
+    if not dev:
+        return list(requested)
+    avail = available_cpus()
+    if not avail:
+        return list(requested)
+    return [avail[c % len(avail)] for c in requested]
+
+
+def cpu_list(cpus):
+    return ",".join(str(c) for c in sorted(set(cpus)))
+
+
 def pinned(binary, args, cpu, threads=1):
     return ["taskset", "-c", cpu, "env", "BLOOD_THREADS=" + str(threads), str(binary), *args]
 
 
-def processes_for(binary, case):
+def processes_for(binary, case, *, dev=False):
     args = [case["slug"], case["mode"]]
     if case.get("shards"):
-        return [pinned(binary, [*args, p.name], str(i)) for i, p in enumerate(case["shards"])]
-    return [pinned(binary, args + [p.name for p in case["paths"]],
-                   "0-3" if case["cores"] == 4 else "2", case["cores"])]
+        lanes = map_cpus(range(4), dev=dev)
+        return [pinned(binary, [*args, p.name], str(lanes[i])) for i, p in enumerate(case["shards"])]
+    target = map_cpus([0, 1, 2, 3] if case["cores"] == 4 else [2], dev=dev)
+    spec = "0-3" if (not dev and case["cores"] == 4) else ("2" if not dev else cpu_list(target))
+    return [pinned(binary, args + [p.name for p in case["paths"]], spec, case["cores"])]
 
 
 def parallel(fn, items):
@@ -74,18 +95,21 @@ def probe(executable, cpu=2):
     return ns
 
 
-def probes(case):
-    cpus = [2] if case["cores"] == 1 else [0, 1, 2, 3]
+def probes(case, *, dev=False):
+    raw = [2] if case["cores"] == 1 else [0, 1, 2, 3]
+    cpus = sorted(set(map_cpus(raw, dev=dev))) if dev else raw
     times = parallel(lambda cpu: probe(case["account"], cpu), cpus)
     return dict(probe_ns=median(times), probe_cpus_ns=dict(zip(map(str, cpus), times)))
 
 
-def sample(binary, case):
+def sample(binary, case, *, dev=False):
     paths = case.get("shards") or case["paths"]
     mode = "shards" if case.get("shards") else ("threads" if case["cores"] == 4 else "serial")
-    cmd = ["taskset", "-c", "4-7", case["account"], mode, binary, case["slug"], case["mode"],
+    launcher_cpus = cpu_list(map_cpus([4, 5, 6, 7], dev=dev)) if dev else "4-7"
+    cmd = ["taskset", "-c", launcher_cpus, case["account"], mode, binary, case["slug"], case["mode"],
            *(p.name for p in paths)]
-    job = subprocess.run(cmd, cwd=paths[0].parent, timeout=300, capture_output=True)
+    env = {**os.environ, "LANGBENCH_DEV": "1"} if dev else None
+    job = subprocess.run(cmd, cwd=paths[0].parent, timeout=300, capture_output=True, env=env)
     if job.returncode or job.stderr:
         raise RuntimeError(f"{cmd}: {job.returncode} {job.stderr[:1024]!r}")
     wall, *rows = job.stdout.splitlines()

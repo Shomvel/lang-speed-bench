@@ -29,14 +29,25 @@ static long micros(struct timeval tv) {
 
 static void launch(char **args, int lane, int lanes, int parallel, int output, pid_t parent) {
     if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(125);
+    const char *dev = getenv("LANGBENCH_DEV");
+    int is_dev = dev && !strcmp(dev, "1");
     cpu_set_t mask;
     CPU_ZERO(&mask);
     if (lanes == 4) CPU_SET(lane, &mask);
     else if (parallel) {
         for (int i = 0; i < 4; ++i) CPU_SET(i, &mask);
     } else CPU_SET(2, &mask);
-    if (sched_setaffinity(0, sizeof(mask), &mask) || dup2(output, STDOUT_FILENO) < 0)
+    if (is_dev) {
+        cpu_set_t avail, clipped;
+        CPU_ZERO(&avail);
+        if (!sched_getaffinity(0, sizeof(avail), &avail)) {
+            CPU_AND(&clipped, &mask, &avail);
+            if (CPU_COUNT(&clipped) > 0) (void)sched_setaffinity(0, sizeof(clipped), &clipped);
+        }
+    } else if (sched_setaffinity(0, sizeof(mask), &mask)) {
         _exit(125);
+    }
+    if (dup2(output, STDOUT_FILENO) < 0) _exit(125);
     if (lanes == 4) {
         args[3] = args[3 + lane];
         args[4] = NULL;

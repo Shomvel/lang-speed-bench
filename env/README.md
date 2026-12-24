@@ -1,10 +1,19 @@
 # Frozen Linux environment
 
-Build from the **repository root** on a native x86-64-v3 host. The build needs
-network access. The resulting image contains both the public inputs and the
+Pull the prebuilt GHCR image (recommended, avoids upstream mirror churn and
+builds the exact frozen recipe via [`.github/workflows/image.yml`](../.github/workflows/image.yml)):
+
+```sh
+./bench image pull
+```
+
+Or build from the **repository root** on a native x86-64-v3 host (requires
+network access). The resulting image contains both the public inputs and the
 locked Rust HTTP dependencies. Do not benchmark under CPU emulation.
 
 ```sh
+./bench image build
+# Equivalent raw Docker commands:
 docker build --platform linux/amd64 -f env/Dockerfile -t lang-speed-bench:v1 .
 docker build --platform linux/amd64 -f env/extras.Dockerfile -t lang-speed-bench:full .
 docker run --rm --network=none --cpuset-cpus=0-7 --memory=16g \
@@ -47,6 +56,8 @@ profiles are empty. Static disassembly is collected independently in all
 cases and is not a substitute for dynamic counts.
 
 `--tools-only` skips the dataset and final image checks for development.
+`--dev` keeps full toolchain and dataset verification while relaxing the
+8-CPU / 16 GiB / 64 GiB production host minimums (used by `./bench dev` and CI).
 `--capture` only prints candidate fingerprints for a deliberate toolchain
 update. Inspect those independently; never refresh locks as part of a run.
 

@@ -42,29 +42,39 @@ variable core speed on any worker CPU, `tail` unstable HTTP batch p99,
 low server CPU. The probes do not measure clock frequency directly. See
 [what was withheld](results/README.md#what-was-withheld-paired-v2) and
 [sensitivity to round order](results/README.md#sensitivity-to-round-order-paired-v2).
-Seventeen rows come from the JSON workload. A win count would give
-that workload disproportionate weight.
+
+### Balanced 10-workload view
+
+Run `./bench summary` to reproduce this table. Each workload receives equal
+weight (geometric mean of unflagged speedups vs C++ `1.00×`; `s/t` shows
+scored vs total cases in that workload):
+
+| Workload | Cases | blood [safe] | cpp [unchecked] | rust [safe] | zig-safe [safe] | zig-fast [unchecked] |
+|---|---:|---:|---:|---:|---:|---:|
+| zlib | 2 | 1.01× | 1.00× | 1.00× | 0.97× | 1.01× |
+| jq | 17 | 1.20× (11/17) | 1.00× (13/17) | 1.20× (11/17) | 0.92× (13/17) | 1.19× (11/17) |
+| http | 6 | withheld | withheld | withheld | withheld | withheld |
+| btree | 2 | withheld | withheld | withheld | withheld | withheld |
+| bfs | 2 | 1.11× (1/2) | 1.00× (1/2) | withheld | 1.00× (1/2) | 1.05× (1/2) |
+| raster2d | 1 | 0.76× | 1.00× | 0.89× | 0.75× | 0.99× |
+| cdcl-sat | 3 | 0.96× (1/3) | 1.00× (1/3) | 0.94× (1/3) | 0.93× (1/3) | 0.99× (1/3) |
+| mini-wasm | 1 | 0.74× | 1.00× | 0.86× | 0.82× | 0.89× |
+| mini-sql | 1 | 0.84× | 1.00× | 0.89× | 0.82× | 0.93× |
+| mini-uv | 1 | 1.09× | 1.00× | 1.11× | 1.01× | 1.09× |
+
+### Per-case measurements
+
+To avoid overweighting JSON (17 of 36 cases, including 6 sub-5 ms `startup`
+rows), the main table shows four representative `jq` cases; all 17 JSON rows
+remain below and in the [full report](results/20261224-linux-x86_64-v3-paired-v2/report.md).
 
 | Case | Unit | blood [safe] | cpp [unchecked] | rust [safe] | zig-safe [safe] | zig-fast [unchecked] |
 |---|---|---:|---:|---:|---:|---:|
 | zlib/silesia | ms | 1294.20 ± 3.16 (0.99×) | 1277.82 ± 4.50 (1.00×) | 1275.24 ± 3.88 (1.00×) | 1326.29 ± 2.68 (0.96×) | 1284.69 ± 3.98 (1.00×) |
 | zlib/synthetic | ms | 22.41 ± 0.07 (1.02×) | 22.99 ± 0.06 (1.00×) | 23.03 ± 0.05 (1.00×) | 23.44 ± 0.04 (0.98×) | 22.64 ± 0.09 (1.02×) |
-| jq/access/name/1t | ms | 30.72 ± 0.31 (1.13×) | 34.68 ± 0.57 (1.00×) | 28.86 ± 0.37 (1.21×) | 38.53 ± 0.36 (0.90×) | 29.73 ± 0.35 (1.16×) |
-| jq/access/name/4t | ms | 8.54 ± 0.08 (1.17×) | 10.01 ± 0.12 (1.00×) | 8.30 ± 0.13 (1.20×) | 10.52 ± 0.15 (0.95×) | 8.44 ± 0.23 (1.19×) |
 | jq/access/select/1t | ms | 36.81 ± 0.24 (1.16×) | 42.77 ± 0.33 (1.00×) | 35.54 ± 0.20 (1.21×) | 48.30 ± 0.39 (0.89×) | 38.39 ± 0.22 (1.12×) |
-| jq/access/select/4t | ms | 10.28 ± 0.08 (1.20×) | 12.31 ± 0.16 (1.00×) | 10.06 ± 0.13 (1.22×) | 13.12 ± 0.18 (0.93×) | 10.63 ± 0.13 (1.15×) |
-| jq/access/compact/1t | ms | 54.04 ± 0.34 (1.20×) | 64.89 ± 0.85 (1.00×) | 55.82 ± 0.29 (1.16×) | 64.68 ± 0.39 (1.00×) | 55.81 ± 0.32 (1.17×) |
 | jq/access/compact/4t | ms | 14.66 ± 0.12 (1.21×) | 17.82 ± 0.15 (1.00×) | 15.23 ± 0.12 (1.17×) | 17.29 ± 0.15 (1.03×) | 15.00 ± 0.14 (1.19×) |
-| jq/mixed/name/1t | ms | 4.85 ± 0.09 (startup) | 6.09 ± 0.13 (1.00×) | 4.87 ± 0.10 (startup) | 6.22 ± 0.09 (0.98×) | 4.91 ± 0.12 (startup) |
-| jq/mixed/name/4t | ms | 2.00 ± 0.03 (startup) | 2.82 ± 0.03 (startup) | 2.13 ± 0.05 (startup) | 2.36 ± 0.06 (startup) | 1.95 ± 0.04 (startup) |
-| jq/mixed/select/1t | ms | 5.56 ± 0.08 (1.30×) | 7.16 ± 0.09 (1.00×) | 5.61 ± 0.07 (1.27×) | 7.37 ± 0.07 (0.96×) | 5.78 ± 0.05 (1.24×) |
-| jq/mixed/select/4t | ms | 2.24 ± 0.07 (startup) | 3.20 ± 0.05 (startup) | 2.40 ± 0.10 (startup) | 2.65 ± 0.04 (startup) | 2.25 ± 0.07 (startup) |
-| jq/mixed/compact/1t | ms | 7.65 ± 0.09 (1.28×) | 9.83 ± 0.06 (1.00×) | 8.31 ± 0.09 (1.19×) | 9.29 ± 0.11 (1.06×) | 8.15 ± 0.09 (1.21×) |
-| jq/mixed/compact/4t | ms | 2.79 ± 0.05 (startup) | 3.89 ± 0.07 (startup) | 3.11 ± 0.07 (startup) | 3.17 ± 0.04 (startup) | 2.84 ± 0.03 (startup) |
-| jq/entries/compact/1t | ms | 14.30 ± 0.13 (1.20×) | 17.05 ± 0.07 (1.00×) | 14.58 ± 0.09 (1.17×) | 18.35 ± 0.17 (0.93×) | 14.23 ± 0.09 (1.20×) |
 | jq/entries/entries/1t | ms | 14.27 ± 0.19 (1.18×) | 16.80 ± 0.14 (1.00×) | 14.38 ± 0.16 (1.17×) | 18.29 ± 0.20 (0.92×) | 14.11 ± 0.15 (1.19×) |
-| jq/twitter/compact/1t | ms | 2.96 ± 0.03 (startup) | 4.04 ± 0.07 (startup) | 3.30 ± 0.05 (startup) | 4.54 ± 0.09 (startup) | 3.00 ± 0.06 (startup) |
-| jq/citm_catalog/compact/1t | ms | 4.37 ± 0.08 (startup) | 5.52 ± 0.10 (1.00×) | 4.63 ± 0.08 (startup) | 8.92 ± 0.26 (0.62×) | 4.39 ± 0.09 (startup) |
 | jq/canada/compact/1t | ms | 7.93 ± 0.14 (1.22×) | 9.67 ± 0.05 (1.00×) | 7.79 ± 0.09 (1.24×) | 11.75 ± 0.35 (0.83×) | 7.80 ± 0.15 (1.25×) |
 | http/plaintext/1w | req/s | 1595824.00 ± 19360.00 (tail), p99 734.7 µs | 1642016.00 ± 19312.00 (tail), p99 718.8 µs | 1703472.00 ± 24080.00 (tail), p99 707.0 µs | 1623616.00 ± 14080.00 (tail), p99 687.3 µs | 1598512.00 ± 20128.00 (tail), p99 731.1 µs |
 | http/json/1w | req/s | 1558224.00 ± 62672.00 (tail), p99 809.2 µs | 1620096.00 ± 45184.00 (tail), p99 754.0 µs | 1652560.00 ± 57376.00 (tail), p99 732.7 µs | 1562112.00 ± 63824.00 (tail), p99 743.8 µs | 1569376.00 ± 53504.00 (tail), p99 790.2 µs |
@@ -83,6 +93,27 @@ that workload disproportionate weight.
 | mini-wasm/coremark | ms | 100.90 ± 0.66 (0.74×) | 75.01 ± 0.60 (1.00×) | 87.47 ± 0.93 (0.86×) | 92.12 ± 1.59 (0.82×) | 84.46 ± 1.76 (0.89×) |
 | mini-sql/tpch | ms | 111.38 ± 1.91 (0.84×) | 92.54 ± 1.62 (1.00×) | 104.99 ± 2.82 (0.89×) | 114.05 ± 1.84 (0.82×) | 99.13 ± 2.11 (0.93×) |
 | mini-uv/crates-10k | ms | 61.99 ± 0.50 (1.09×) | 67.76 ± 0.52 (1.00×) | 61.31 ± 0.93 (1.11×) | 67.25 ± 0.96 (1.01×) | 62.04 ± 0.63 (1.09×) |
+
+<details>
+<summary>Remaining 13 JSON (`jq`) cases (including 6 sub-5 ms `startup`-withheld rows)</summary>
+
+| Case | Unit | blood [safe] | cpp [unchecked] | rust [safe] | zig-safe [safe] | zig-fast [unchecked] |
+|---|---|---:|---:|---:|---:|---:|
+| jq/access/name/1t | ms | 30.72 ± 0.31 (1.13×) | 34.68 ± 0.57 (1.00×) | 28.86 ± 0.37 (1.21×) | 38.53 ± 0.36 (0.90×) | 29.73 ± 0.35 (1.16×) |
+| jq/access/name/4t | ms | 8.54 ± 0.08 (1.17×) | 10.01 ± 0.12 (1.00×) | 8.30 ± 0.13 (1.20×) | 10.52 ± 0.15 (0.95×) | 8.44 ± 0.23 (1.19×) |
+| jq/access/select/4t | ms | 10.28 ± 0.08 (1.20×) | 12.31 ± 0.16 (1.00×) | 10.06 ± 0.13 (1.22×) | 13.12 ± 0.18 (0.93×) | 10.63 ± 0.13 (1.15×) |
+| jq/access/compact/1t | ms | 54.04 ± 0.34 (1.20×) | 64.89 ± 0.85 (1.00×) | 55.82 ± 0.29 (1.16×) | 64.68 ± 0.39 (1.00×) | 55.81 ± 0.32 (1.17×) |
+| jq/mixed/name/1t | ms | 4.85 ± 0.09 (startup) | 6.09 ± 0.13 (1.00×) | 4.87 ± 0.10 (startup) | 6.22 ± 0.09 (0.98×) | 4.91 ± 0.12 (startup) |
+| jq/mixed/name/4t | ms | 2.00 ± 0.03 (startup) | 2.82 ± 0.03 (startup) | 2.13 ± 0.05 (startup) | 2.36 ± 0.06 (startup) | 1.95 ± 0.04 (startup) |
+| jq/mixed/select/1t | ms | 5.56 ± 0.08 (1.30×) | 7.16 ± 0.09 (1.00×) | 5.61 ± 0.07 (1.27×) | 7.37 ± 0.07 (0.96×) | 5.78 ± 0.05 (1.24×) |
+| jq/mixed/select/4t | ms | 2.24 ± 0.07 (startup) | 3.20 ± 0.05 (startup) | 2.40 ± 0.10 (startup) | 2.65 ± 0.04 (startup) | 2.25 ± 0.07 (startup) |
+| jq/mixed/compact/1t | ms | 7.65 ± 0.09 (1.28×) | 9.83 ± 0.06 (1.00×) | 8.31 ± 0.09 (1.19×) | 9.29 ± 0.11 (1.06×) | 8.15 ± 0.09 (1.21×) |
+| jq/mixed/compact/4t | ms | 2.79 ± 0.05 (startup) | 3.89 ± 0.07 (startup) | 3.11 ± 0.07 (startup) | 3.17 ± 0.04 (startup) | 2.84 ± 0.03 (startup) |
+| jq/entries/compact/1t | ms | 14.30 ± 0.13 (1.20×) | 17.05 ± 0.07 (1.00×) | 14.58 ± 0.09 (1.17×) | 18.35 ± 0.17 (0.93×) | 14.23 ± 0.09 (1.20×) |
+| jq/twitter/compact/1t | ms | 2.96 ± 0.03 (startup) | 4.04 ± 0.07 (startup) | 3.30 ± 0.05 (startup) | 4.54 ± 0.09 (startup) | 3.00 ± 0.06 (startup) |
+| jq/citm_catalog/compact/1t | ms | 4.37 ± 0.08 (startup) | 5.52 ± 0.10 (1.00×) | 4.63 ± 0.08 (startup) | 8.92 ± 0.26 (0.62×) | 4.39 ± 0.09 (startup) |
+
+</details>
 
 ## Diagnostics
 
@@ -207,33 +238,54 @@ ties the returned files to the uploaded revision.
 
 ## Reproduce
 
-To check the published run without compiling anything, use a full Git clone
-and Python 3.11 or newer. The verifier reads the original Git tree as data,
-checks the locks and raw samples and regenerates the report in memory.
-This needs the measured commit in your local Git history. Without it, omit
-`--git` for a replay of just the archived measurements and summaries.
+Use the unified `./bench` CLI (Python 3.11+, zero external dependencies):
 
 ```sh
-python3 -B harness/verify_results.py --git results/20261224-linux-x86_64-v3-paired-v2
+./bench doctor     # Check local OS/CPU/RAM/Docker/image readiness
+./bench verify     # Replay & verify the published paired-v2 receipt (< 1s, no compiler)
+./bench summary    # Print the balanced 10-workload summary table
+./bench test       # Run the harness unit test suite
 ```
 
-For a fresh measurement on a native x86-64-v3 Linux host with Docker,
-CPUs 0–7, 16 GiB of guest RAM and 64 GiB of writable storage, run:
+### Fast local iteration (`--dev` mode)
+
+On any native `x86_64` Linux host with Docker (even with `< 8` CPUs, `< 16 GiB`
+RAM, or uncommitted edits), pull the prebuilt GHCR image and run an unscored
+dev pass on a subset of workloads and variants:
 
 ```sh
-python3 -B harness/reproduce.py results/20261224-linux-x86_64-v3-paired-v2 ./out
+./bench image pull                                           # Pull ghcr.io/shomvel/lang-speed-bench:full
+./bench dev mini-wasm --variants cpp rust --rounds 1         # Fast check + 1-round timing
+./bench dev jq --case access/compact --rounds 3 --skip-checks
 ```
 
-Choose a new destination. This builds the image and runs the recorded
-revision, including the original build order and workloads. Network access
-is needed for image construction only. Reproduction checks inputs, tool
-identities, applications, schedule and oracle digests; a different CPU or
-host load can change timings. See the [image guide](env/README.md) and
+Dev receipts are explicitly tagged `"mode": "dev"` and rejected by
+`./bench verify`, so they can never be confused with published runs.
+
+### Full offline reproduction (published contract)
+
+On a native `x86-64-v3` Linux host with Docker, CPUs 0–7, 16 GiB of guest RAM
+and 64 GiB of writable storage:
+
+```sh
+./bench reproduce --pull results/20261224-linux-x86_64-v3-paired-v2 ./out
+# Or build both Docker layers from Git history instead of pulling GHCR:
+./bench reproduce results/20261224-linux-x86_64-v3-paired-v2 ./out
+```
+
+To benchmark committed changes on `HEAD`:
+
+```sh
+./bench run --out ./out                                # All 10 workloads, 25 rounds
+./bench run mini-wasm mini-sql mini-uv --rounds 15     # Subset, 15 rounds
+```
+
+Choose a new destination. Reproduction verifies inputs, tool identities,
+applications, schedule and oracle digests; a different CPU or host load can
+change timings. See the [image guide](env/README.md) and
 [receipt format and CSV export](results/README.md).
-
-To benchmark changes, commit them and build both image layers as described
-in the image guide. Use `harness/sandbox_run.sh ./out` to run HEAD or
-`harness/sandbox_run.sh ./subset 15 mini-wasm mini-sql mini-uv` for a subset.
+The underlying scripts (`harness/verify_results.py`, `harness/reproduce.py`,
+`harness/sandbox_run.sh`, `harness/export.py`) remain directly callable.
 Set `LANGBENCH_IMAGE_ID=sha256:...` to require a particular image ID.
 The public run used the same installer, locked inputs and an independent
 offline guest backend. Docker was additionally tested on the subsystem

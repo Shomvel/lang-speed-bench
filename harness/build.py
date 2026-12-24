@@ -120,10 +120,18 @@ def disassembly(binary, workloads):
                 largest_symbols={s: names[s] for s in ranked[:12]})
 
 
-def build_all(out, workloads, hot):
+def build_all(out, workloads, hot, *, selected=None, dev=False):
     bins, receipts = {}, {}
     out.mkdir()
-    for name, (plugin, safety) in plugins().items():
+    available = plugins()
+    if selected is not None:
+        unknown = [n for n in selected if n not in available]
+        if unknown:
+            raise ValueError(f"unknown build variants: {', '.join(unknown)}")
+        items = [(name, available[name]) for name in available if name in selected]
+    else:
+        items = list(available.items())
+    for name, (plugin, safety) in items:
         print(f"Building {name} [{safety}]", flush=True)
         work = out / name
         work.mkdir()
@@ -135,18 +143,22 @@ def build_all(out, workloads, hot):
         shutil.copy2(product, binary)
         if subprocess.check_output([binary, "--build-id"]) != b"driver-v1\n":
             raise ValueError(f"{name} did not compile the clean driver")
-        edit = work / plan["edit"]
-        original = edit.read_bytes()
-        if original.count(b"driver-v1") != 1:
-            raise ValueError(f"missing incremental change marker in {edit}")
-        edit.write_bytes(original.replace(b"driver-v1", b"driver-v2"))
-        try:
-            incremental = run(plan["incremental"], work, env)
-            if subprocess.check_output([product, "--build-id"]) != b"driver-v2\n":
-                raise ValueError(f"{name} did not rebuild the edited driver")
-        finally:
-            edit.write_bytes(original)
-        receipts[name] = dict(safety=safety, clean_s=clean, incremental_s=incremental, plan=plan,
-                              static=disassembly(binary, hot), **inspect(binary))
+        if dev:
+            receipts[name] = dict(safety=safety, clean_s=clean, incremental_s=0.0, plan=plan,
+                                  **inspect(binary))
+        else:
+            edit = work / plan["edit"]
+            original = edit.read_bytes()
+            if original.count(b"driver-v1") != 1:
+                raise ValueError(f"missing incremental change marker in {edit}")
+            edit.write_bytes(original.replace(b"driver-v1", b"driver-v2"))
+            try:
+                incremental = run(plan["incremental"], work, env)
+                if subprocess.check_output([product, "--build-id"]) != b"driver-v2\n":
+                    raise ValueError(f"{name} did not rebuild the edited driver")
+            finally:
+                edit.write_bytes(original)
+            receipts[name] = dict(safety=safety, clean_s=clean, incremental_s=incremental, plan=plan,
+                                  static=disassembly(binary, hot), **inspect(binary))
         bins[name] = binary
     return bins, receipts

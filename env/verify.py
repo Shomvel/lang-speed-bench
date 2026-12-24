@@ -67,7 +67,7 @@ def fingerprint():
     return records
 
 
-def resources():
+def resources(dev=False):
     release = platform.freedesktop_os_release()
     if (platform.machine(), release["ID"], release["VERSION_ID"]) != ("x86_64", "ubuntu", "24.04"):
         raise RuntimeError("expected x86_64 Ubuntu 24.04")
@@ -100,10 +100,14 @@ def resources():
                   common_features=sorted(flags), page_bytes=os.sysconf("SC_PAGE_SIZE"),
                   affinity=affinity, cpu_quota=quota, memory_bytes=mem,
                   disk_bytes=disk.total, free_bytes=disk.free, x86_64_v3=True)
-    # Allow kernel-reserved memory and filesystem metadata on a 16/64 GiB guest.
-    if (quota < 8 or not set(range(8)).issubset(affinity)
-            or mem < 15 * GIB or disk.total < 60 * GIB or disk.free < 8 * GIB):
-        raise RuntimeError(f"insufficient resources: {result}")
+    if dev:
+        if quota < 1 or not affinity or mem < GIB or disk.free < GIB:
+            raise RuntimeError(f"insufficient dev resources: {result}")
+    else:
+        # Allow kernel-reserved memory and filesystem metadata on a 16/64 GiB guest.
+        if (quota < 8 or not set(range(8)).issubset(affinity)
+                or mem < 15 * GIB or disk.total < 60 * GIB or disk.free < 8 * GIB):
+            raise RuntimeError(f"insufficient resources: {result}")
     return result
 
 
@@ -120,15 +124,17 @@ def perf_probe():
             "diagnostic": "" if ok else test.stderr.strip()[:500]}
 
 
-def verify(tools_only=False):
+def verify(tools_only=False, dev=False):
     expected = json.loads(LOCK.read_text())
     actual = fingerprint()
     changed = sorted(k for k in actual.keys() | expected.keys() if actual.get(k) != expected.get(k))
     if changed:
         raise RuntimeError(f"toolchain drift: {changed}")
-    result = {"resources": resources(), "tools": actual, "perf": perf_probe(),
+    result = {"resources": resources(dev=dev), "tools": actual, "perf": perf_probe(),
               "tool_lock_sha256": sha256(LOCK),
               "network_policy": os.environ.get("LANGBENCH_NETWORK", "unspecified")}
+    if dev:
+        result["mode"] = "dev"
     if not tools_only:
         result["image_recipe_sha256"] = recipe_digest()
         sys.path.insert(0, str(HERE.parent))
@@ -142,5 +148,8 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--tools-only", action="store_true")
     mode.add_argument("--capture", action="store_true", help="emit candidate hashes, without verification")
+    parser.add_argument("--dev", action="store_true",
+                        help="relax 8-CPU / 16 GiB / 64 GiB production minimums for local dev or CI")
     args = parser.parse_args()
-    print(json.dumps(fingerprint() if args.capture else verify(args.tools_only), indent=2, sort_keys=True))
+    print(json.dumps(fingerprint() if args.capture else verify(args.tools_only, dev=args.dev),
+                     indent=2, sort_keys=True))

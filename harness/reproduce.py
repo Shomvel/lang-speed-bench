@@ -46,10 +46,29 @@ def contract(receipt):
     return fixed
 
 
+DEFAULT_GHCR = "ghcr.io/shomvel/lang-speed-bench"
+
+
+def pull_image(baseline, workloads):
+    recipe = baseline.get("image_recipe_sha256", "")
+    layer = "full" if (set(workloads) - {"zlib", "jq", "http"}) else "base"
+    candidates = ([f"{DEFAULT_GHCR}:{layer}-recipe-{recipe[:12]}"] if recipe else []) + [
+        f"{DEFAULT_GHCR}:{layer}"
+    ]
+    for tag in candidates:
+        if subprocess.run(["docker", "pull", "--platform", "linux/amd64", tag]).returncode == 0:
+            return subprocess.check_output(
+                ["docker", "image", "inspect", "-f", "{{.Id}}", tag], text=True
+            ).strip()
+    raise RuntimeError(f"failed to pull prebuilt GHCR image ({', '.join(candidates)}); retry without --pull to build locally")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path, help="receipt directory for a trusted commit in this clone")
     parser.add_argument("output", type=Path, help="new directory for the independent run")
+    parser.add_argument("--pull", action="store_true",
+                        help="pull the prebuilt GHCR image instead of building Dockerfiles locally")
     args = parser.parse_args()
     if args.output.exists():
         parser.error("output already exists")
@@ -58,7 +77,10 @@ def main():
     workloads = baseline.get("workloads") or list(dict.fromkeys(c["workload"] for c in baseline["checks"]))
     env = dict(os.environ, LANGBENCH_REVISION=revision)
     if not (env.get("LANGBENCH_ADAPTER") or env.get("LANGBENCH_IMAGE")):
-        env["LANGBENCH_IMAGE"] = image_for(revision, workloads)
+        if args.pull or os.environ.get("LANGBENCH_PULL") == "1":
+            env["LANGBENCH_IMAGE"] = pull_image(baseline, workloads)
+        else:
+            env["LANGBENCH_IMAGE"] = image_for(revision, workloads)
     subprocess.run([ROOT / "harness/sandbox_run.sh", args.output.resolve(),
                     str(baseline["rounds"]), *workloads], cwd=ROOT, env=env, check=True)
     current, _ = verify(args.output, revision, baseline["rounds"], git=True)

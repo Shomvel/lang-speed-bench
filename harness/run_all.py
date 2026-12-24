@@ -33,7 +33,7 @@ def write(path, data):
     path.write_text(json.dumps(data, indent=2, sort_keys=True, allow_nan=False) + "\n")
 
 
-def check(bins, notes, slug, mode, paths, expected, *, cores=1, shards=None):
+def check(bins, notes, slug, mode, paths, expected, *, cores=1, shards=None, dev=False):
     """Validate each variant independently, including the exact timed argv."""
     reject = expected is None
     want = hashlib.sha256(expected or b"").hexdigest()
@@ -53,7 +53,7 @@ def check(bins, notes, slug, mode, paths, expected, *, cores=1, shards=None):
                 return result.returncode
 
             jobs = [(cmd, stack.enter_context(tempfile.TemporaryFile()))
-                    for cmd in measure.processes_for(binary, case)]
+                    for cmd in measure.processes_for(binary, case, dev=dev)]
             exits = measure.parallel(run, jobs)
             for _, stdout in jobs:
                 stdout.seek(0)
@@ -67,18 +67,39 @@ def check(bins, notes, slug, mode, paths, expected, *, cores=1, shards=None):
 
 
 def execute(args):
-    if os.environ.get("LANGBENCH_NETWORK") != "offline":
-        raise RuntimeError("run the benchmark with an offline sandbox adapter")
+    dev = bool(getattr(args, "dev", False))
+    if not dev:
+        if args.variants or args.cases or args.skip_checks or args.warmups is not None or args.with_perf:
+            raise ValueError("--variants, --case, --skip-checks, --warmups and --with-perf require --dev")
+        if os.environ.get("LANGBENCH_NETWORK") != "offline":
+            raise RuntimeError("run the benchmark with an offline sandbox adapter")
+    warmups = (0 if args.warmups is None else args.warmups) if dev else 2
+    if warmups < 0:
+        raise ValueError("warmups must be non-negative")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    env = verify()
-    if env["resources"]["affinity"] != list(range(8)):
+    env = verify(dev=dev)
+    if not dev and env["resources"]["affinity"] != list(range(8)):
         raise ValueError("limit the build and measurement guest to CPUs 0-7")
     env.update(revision=args.revision, started_utc=time.strftime("%FT%TZ", time.gmtime()),
-               warmups=2, rounds=args.rounds, checks=[], profiles={}, workloads=list(args.workloads),
-               comparison=report.POLICY)
-    names = sorted(build.plugins())
-    if args.rounds not in (3 * len(names), 5 * len(names)):
+               warmups=warmups, rounds=args.rounds, checks=[], profiles={}, workloads=list(args.workloads),
+               comparison="dev" if dev else report.POLICY)
+    if dev:
+        env["mode"] = "dev"
+        if args.skip_checks:
+            env["checks_skipped"] = True
+    available = sorted(build.plugins())
+    if args.variants:
+        unknown = [v for v in args.variants if v not in available]
+        if unknown:
+            raise ValueError(f"unknown variants: {', '.join(unknown)}")
+        names = [v for v in available if v in args.variants]
+    else:
+        names = available
+    if dev:
+        if args.rounds < 1:
+            raise ValueError("rounds must be at least 1 in --dev mode")
+    elif args.rounds not in (3 * len(names), 5 * len(names)):
         raise ValueError("use 3 or 5 complete cycles of all variants")
     if len(set(args.workloads)) != len(args.workloads):
         raise ValueError("duplicate workload")
@@ -100,87 +121,114 @@ def execute(args):
                       if p.is_file() and "__pycache__" not in p.parts}
     with tempfile.TemporaryDirectory(prefix="aligned-") as tmp:
         scratch = Path(tmp)
-        bins, env["builds"] = build.build_all(scratch / "build", src, hot)
+        bins, env["builds"] = build.build_all(scratch / "build", src, hot,
+                                              selected=names if dev else None, dev=dev)
         env["columns"] = list(bins)
-        print("Running independent oracles", flush=True)
+        print("Skipping independent oracles (--dev --skip-checks)" if (dev and args.skip_checks)
+              else "Running independent oracles", flush=True)
         cases = []
 
         def gate(*a, **kw):
-            check(bins, env["checks"], *a, **kw)
+            if dev and args.skip_checks:
+                return
+            check(bins, env["checks"], *a, dev=dev, **kw)
 
         if "zlib" in src:
             cases.extend(inflate.check(DATA, scratch, gate))
         if "jq" in src:
             cases.extend(queries.check(DATA, scratch, gate))
         if "http" in src:
-            services = http.check(bins, env["checks"])
+            services = [c.copy() for c in http.CASES] if (dev and args.skip_checks) else http.check(bins, env["checks"], dev=dev)
             env["latency_client"] = http.prepare(scratch, services)
             cases.extend(services)
         diagnostics = []
         for slug, (workload, records) in registered.items():
             folder = DATA / slug
-            extra = workload.diagnostic_cases(folder) if slug == "bfs" else []
+            extra = workload.diagnostic_cases(folder) if (slug == "bfs" and not dev) else []
             for record in [*records, *extra]:
-                print("Checking", record["name"], flush=True)
-                expected = None if record.get("reject") else workload.oracle(folder, record)
-                paths = [folder / record["file"]]
-                gate(slug, record["mode"], paths, expected, cores=record["cores"])
+                if not (dev and args.skip_checks):
+                    print("Checking", record["name"], flush=True)
+                    expected = None if record.get("reject") else workload.oracle(folder, record)
+                    paths = [folder / record["file"]]
+                    gate(slug, record["mode"], paths, expected, cores=record["cores"])
+                else:
+                    paths = [folder / record["file"]]
                 case = dict(name=record["name"], slug=slug, mode=record["mode"],
                             paths=paths, cores=record["cores"])
                 if record["timed"]:
                     cases.append(case)
-                if slug == "bfs" and (record["timed"] or record in extra):
+                if slug == "bfs" and not dev and (record["timed"] or record in extra):
                     diagnostics.append(case)
+        if dev and args.cases:
+            cases = [c for c in cases if any(pat in c["name"] for pat in args.cases)]
         if not cases or len({c["name"] for c in cases}) != len(cases):
             raise ValueError("no benchmark cases or duplicate labels")
         env["case_order"] = [case["name"] for case in cases]
-        checked_plans(env)
-        checked_cases(env, cases)
+        if not dev:
+            checked_plans(env)
+            checked_cases(env, cases)
         env["accounting"] = measure.prepare(scratch, cases + diagnostics)
-        checked_host(env)
-        if {c["slug"] for c in cases} != set(src):
-            raise ValueError("workload has no timed cases")
-        events = env["perf"]["supported"]
+        if not dev:
+            checked_host(env)
+            if {c["slug"] for c in cases} != set(src):
+                raise ValueError("workload has no timed cases")
+        events = env["perf"]["supported"] if (not dev or args.with_perf) else []
         for case in cases:
             name = case["name"]
-            print("Profiling", name, flush=True)
+            if events:
+                print("Profiling", name, flush=True)
             profiles = env["profiles"][name] = {}
             if events and case["slug"] == "http":
                 loads = env.setdefault("profile_loads", {}).setdefault(name, {})
                 for variant, binary in bins.items():
-                    profiles[variant], loads[variant] = http.sample(binary, case, events)
-            else:
+                    profiles[variant], loads[variant] = http.sample(binary, case, events, dev=dev)
+            elif events:
                 for variant, binary in bins.items():
                     profiles[variant] = measure.profile(binary, case, events)
+            else:
+                for variant in bins:
+                    profiles[variant] = None
         write(out / "env.json", env)
         samples = []
         with (out / "samples.jsonl").open("x") as f:
             for case in cases:
-                if case["slug"] == "bfs" and diagnostics:
+                if not dev and case["slug"] == "bfs" and diagnostics:
                     print("Warming and timing BFS diagnostics", flush=True)
                     env["bfs_diagnostics"] = measure.bfs_diagnostics(bins, diagnostics)
                     write(out / "env.json", env)
                     diagnostics = []
                 print("Timing", case["name"], flush=True)
-                sample = http.sample if case["slug"] == "http" else measure.sample
-                for order in list(report.orders(names, len(names), paired=True))[:2]:
+                if case["slug"] == "http":
+                    sample_fn = lambda b, c: http.sample(b, c, dev=dev)
+                else:
+                    sample_fn = lambda b, c: measure.sample(b, c, dev=dev)
+                warmup_orders = (list(report.dev_orders(names, warmups)) if dev
+                                 else list(report.orders(names, len(names), paired=True))[:warmups])
+                for order in warmup_orders:
                     for name in order:
-                        sample(bins[name], case)
-                for i, order in enumerate(report.orders(names, args.rounds, paired=True)):
+                        sample_fn(bins[name], case)
+                schedule = (report.dev_orders(names, args.rounds) if dev
+                            else report.orders(names, args.rounds, paired=True))
+                for i, order in enumerate(schedule):
                     for pos, name in enumerate(order):
                         row = dict(case=case["name"], variant=name, round=i, position=pos,
-                                   **sample(bins[name], case))
-                        if case["slug"] != "http":
+                                   **sample_fn(bins[name], case))
+                        if not dev and case["slug"] != "http":
                             row.update(measure.probes(case))
                         samples.append(row)
                         f.write(json.dumps(row, allow_nan=False, separators=(",", ":")) + "\n")
                     f.flush()
                     print(f"{case['name']} round {i + 1}/{args.rounds}", flush=True)
-    summary = report.summarize(samples, env["case_order"], names, args.rounds, policy=report.POLICY)
-    if "bfs_diagnostics" in env:
-        summary["bfs_diagnostics"] = report.bfs_summary(env["bfs_diagnostics"], names, summary)
+    if dev:
+        summary = report.summarize_dev(samples, env["case_order"], names, args.rounds)
+        report_text = report.markdown_dev(summary, env)
+    else:
+        summary = report.summarize(samples, env["case_order"], names, args.rounds, policy=report.POLICY)
+        if "bfs_diagnostics" in env:
+            summary["bfs_diagnostics"] = report.bfs_summary(env["bfs_diagnostics"], names, summary)
+        report_text = report.markdown(summary, env)
     write(out / "summary.json", summary)
-    (out / "report.md").write_text(report.markdown(summary, env))
+    (out / "report.md").write_text(report_text)
     (out / "SHA256SUMS").write_text("".join(f"{build.digest(out / p)}  {p}\n" for p in ARTIFACTS))
 
 
@@ -190,4 +238,16 @@ if __name__ == "__main__":
     parser.add_argument("--revision", required=True)
     parser.add_argument("--rounds", type=int, default=25)
     parser.add_argument("--workloads", nargs="+", choices=DEFAULT, default=DEFAULT)
+    parser.add_argument("--dev", action="store_true",
+                        help="fast local iteration mode (unscored, relaxed host limits)")
+    parser.add_argument("--variants", nargs="+",
+                        help="subset of build variants to compile and run (requires --dev)")
+    parser.add_argument("--warmups", type=int, default=None,
+                        help="number of discarded warmup rounds (requires --dev)")
+    parser.add_argument("--case", dest="cases", action="append", default=[],
+                        help="substring filter for timed case names, repeatable (requires --dev)")
+    parser.add_argument("--skip-checks", action="store_true",
+                        help="skip independent oracle verification for rapid iteration (requires --dev)")
+    parser.add_argument("--with-perf", action="store_true",
+                        help="enable perf counter profiling in --dev mode")
     execute(parser.parse_args())

@@ -295,3 +295,102 @@ def markdown(summary, env):
         rows.append(f"| {name} | {r['clean_s']:.3f} | {r['incremental_s']:.3f} | "
                     f"{r['stripped_bytes']} | {r['text_bytes']} |")
     return "\n".join(rows) + "\n"
+
+
+def dev_orders(names, rounds):
+    """Simple rotated round schedule for arbitrary variant count and round count."""
+    n = len(names)
+    for i in range(rounds):
+        k = i % n
+        order = names[k:] + names[:k]
+        yield order if (i // n) % 2 == 0 else order[::-1]
+
+
+def _dev_distribution(values):
+    if not values or not all(math.isfinite(x) and x >= 0 for x in values):
+        raise ValueError("invalid metric")
+    med = stats.median(values)
+    mad = stats.median(abs(x - med) for x in values)
+    iqr = (stats.quantiles(values, n=4, method="inclusive")[2]
+           - stats.quantiles(values, n=4, method="inclusive")[0]) if len(values) >= 2 else 0.0
+    return dict(median=med, mad=mad, iqr=iqr, min=min(values), max=max(values))
+
+
+def summarize_dev(samples, cases, names, rounds):
+    """Lightweight aggregation for --dev runs (arbitrary variants / rounds)."""
+    groups = defaultdict(list)
+    for row in samples:
+        groups[row["case"], row["variant"]].append(row)
+    result = {}
+    ref = "cpp" if "cpp" in names else names[0]
+    for case in cases:
+        variants = {}
+        for name in names:
+            rows = groups[case, name]
+            keys = [k for k, x in rows[0].items()
+                    if k not in ("round", "position") and type(x) in (float, int)]
+            variants[name] = {k: _dev_distribution([r[k] for r in rows]) for k in keys}
+        metric = "rps" if "rps" in variants[ref] else "wall_s"
+        baseline = variants[ref][metric]["median"]
+        for scores in variants.values():
+            value = scores[metric]["median"]
+            scores["speedup"] = (value / baseline if metric == "rps" else baseline / value) if value and baseline else None
+        result[case] = dict(metric=metric, reference=ref, variants=variants)
+    return dict(mode="dev", rounds=rounds, count=len(samples), reference=ref, results=result)
+
+
+def markdown_dev(summary, env):
+    columns = env.get("columns", list(env["builds"]))
+    builds = {k: env["builds"][k] for k in columns}
+    ref = summary.get("reference", "cpp")
+    heading = " | ".join(f"{k} [{v['safety']}]" for k, v in builds.items())
+    rows = [
+        "# Aligned Native [DEV — NOT FOR PUBLICATION]", "",
+        f"Source: `{env['revision']}` (dev mode). {summary['rounds']} round(s), "
+        f"{summary['count']} samples, {env.get('warmups', 0)} warmup(s). "
+        f"Speedups relative to `{ref}`.", "",
+        f"| Case | Unit | {heading} |",
+        "|---|---|" + "---:|" * len(builds),
+    ]
+    for case, group in summary["results"].items():
+        metric = group["metric"]
+        scale = 1000 if metric == "wall_s" else 1
+        line = [case, "ms" if scale == 1000 else "req/s"]
+        for name in builds:
+            scores = group["variants"][name]
+            data = scores[metric]
+            sp = f"{scores['speedup']:.2f}×" if scores.get("speedup") is not None else "n/a"
+            cell = f"{data['median']*scale:.2f} ± {data['mad']*scale:.2f} ({sp})"
+            if "p99_us" in scores:
+                cell += f", p99 {scores['p99_us']['median']:.1f} µs"
+            line.append(cell)
+        rows.append("| " + " | ".join(line) + " |")
+    rows.extend(["", "Clean build & size:", "",
+                 "| Build | Clean s | Stripped B | .text B |",
+                 "|---|---:|---:|---:|"])
+    for name, r in builds.items():
+        rows.append(f"| {name} | {r['clean_s']:.3f} | {r['stripped_bytes']} | {r['text_bytes']} |")
+    return "\n".join(rows) + "\n"
+
+
+def workload_summary(summary, names):
+    """Group per-case results into one balanced row per workload (equal weight per workload)."""
+    grouped = defaultdict(list)
+    for case, group in summary["results"].items():
+        grouped[case.split("/", 1)[0]].append((case, group))
+    rows = []
+    for slug, items in grouped.items():
+        entry = dict(workload=slug, total_cases=len(items), variants={})
+        for name in names:
+            scored, flagged = [], 0
+            for _, group in items:
+                v = group["variants"][name]
+                if v.get("speedup") is not None and not v.get("flags"):
+                    scored.append(v["speedup"])
+                else:
+                    flagged += 1
+            geomean = math.exp(sum(math.log(x) for x in scored) / len(scored)) if scored else None
+            entry["variants"][name] = dict(geomean=geomean, scored=len(scored),
+                                           flagged=flagged, total=len(items))
+        rows.append(entry)
+    return rows

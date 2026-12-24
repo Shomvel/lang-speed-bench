@@ -151,6 +151,8 @@ def verify(directory, revision=None, rounds=None, *, git=False, include_samples=
     if manifest != (directory / "SHA256SUMS").read_text():
         raise ValueError("receipt digest mismatch")
     env = json.loads(data["env.json"])
+    if env.get("mode") == "dev" or env.get("comparison") == "dev":
+        raise ValueError("dev receipts are unscored and cannot be verified as published runs")
     collection = directory / "collection.json"
     record = None
     if collection.exists():

@@ -31,7 +31,17 @@ main() {
     if [[ -n ${LANGBENCH_ADAPTER:-} ]]; then
         "$LANGBENCH_ADAPTER" "$repo" "$revision" "$out" "$rounds" "$@"
     else
-        tag=${LANGBENCH_IMAGE:-lang-speed-bench:full}
+        tag=${LANGBENCH_IMAGE:-}
+        if [[ -z $tag ]]; then
+            if docker image inspect lang-speed-bench:full >/dev/null 2>&1; then
+                tag=lang-speed-bench:full
+            elif docker image inspect ghcr.io/shomvel/lang-speed-bench:full >/dev/null 2>&1; then
+                tag=ghcr.io/shomvel/lang-speed-bench:full
+            else
+                echo "No benchmark image found locally. Run './bench image pull' or './bench image build' first." >&2
+                exit 1
+            fi
+        fi
         image=$(docker image inspect -f '{{.Id}}' "$tag")
         if [[ -n ${LANGBENCH_IMAGE_ID:-} && "$image" != "$LANGBENCH_IMAGE_ID" ]]; then
             echo "Unexpected image ID: $image" >&2
