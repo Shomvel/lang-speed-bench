@@ -58,5 +58,30 @@
       "mini-sql",
       "mini-uv"
     ]
+  },
+  "threads": {
+    "archive_sha256": "2124bad6988ec311ed9530b93221ed43a388bba3256b474f3f66cb6b9162eed5",
+    "binary_sha256": {
+      "blood": "d85fcde3eb6c6f6d8353271206f70ad065cceaef87ffb9203d42534b60b318eb",
+      "cpp": "f446cd1d8219c16ede6998d98802caada15270fc49d388d12e9638685757f16e",
+      "rust": "2de95f538e5dff0b1aa10e1966999183befa6c8bd3d071212852d5e716cf69e2",
+      "zig-fast": "32a612c03c1f381aac26cf842f75b5ddfeba0ba1ea5b38d8ef7efe8b3a5fe0d0",
+      "zig-safe": "3cd4ad04dc816cd4bc9cfcdaaa479e09afd656f95daf60cc412d9cabba609976"
+    },
+    "checks_per_build": 2,
+    "client_sha256": "f727ac4c04f70829dbeffb43f2c51560dd67bb6409a280ec1af879b0febddfee",
+    "command_exit": 0,
+    "export_sha256": "88ddc1fba66423ed03fa239b442ccb47e2bca57d92abde9fd2ac75df45adb279",
+    "guest_cpus": 8,
+    "guest_memory_mib": 16384,
+    "guest_removed": true,
+    "image_recipe_sha256": "9b1652936668b07ff70088bb9afc7cc7b0e9812c06a42878b60ff0734d37e02e",
+    "network_policy": "offline",
+    "revision": "7e629b3cdc767561ce19db34f9b03e21e985959a",
+    "tool_lock_sha256": "cad77829896c3f1bf42e3acc2bbe95efc18aecdf3929cbd999646b74de8a9697",
+    "tree": "4acb8bb93152edb7ec5b93677197a9d358b6ba79",
+    "workloads": [
+      "http"
+    ]
   }
 }

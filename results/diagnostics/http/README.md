@@ -6,8 +6,8 @@ The server processes at most 16 requests per output batch. The separate
 latency probe measures a 16-request batch. Health stays at one connection
 and one request.
 
-Two offline guests tested the client settings. Compare observations **within
-each experiment**. Both used the same native client binary, CPU 0–3 for
+Three offline guests tested the client settings. Compare observations **within
+each experiment**. All used the same native client binary, CPU 0–3 for
 four servers and 4–7 for the client. See [build and export digests](collection.json).
 Every window used fresh server processes with no warmups. The client opened
 all connections before the start gate, compared every response byte and
@@ -65,5 +65,37 @@ snapshot. All snapshots accounted for 64 connections. A slow window
 can affect all workers: in row 113 (zero-based), the four servers held
 19, 14, 14 and 17 connections and used only 0.39–0.45 cores each.
 No observation was removed. These checks show observed client headroom;
-they cannot rule out scheduling or loopback effects. Neither calibration
-is a language ranking.
+they cannot rule out scheduling or loopback effects.
+
+## Can one client thread still be saturated?
+
+The [20 additional windows](threads.csv) at [7e629b3](https://github.com/Shomvel/lang-speed-bench/tree/7e629b3cdc767561ce19db34f9b03e21e985959a)
+used HTTP-only builds with the selected 64 connections, four client
+threads and 32-request bursts. Test each build on plaintext and JSON,
+then reverse the ten-window order. Observe the unmodified client and
+servers from a separate process. The client leader slept through the
+observed interval. All 40 snapshots accounted for 64 connections,
+with 11–22 per server.
+
+| CPU use in cores | Minimum | Median | Maximum |
+|---|---:|---:|---:|
+| Client workers (80 intervals) | 0.6438 | 0.7248 | 0.8275 |
+| Busiest worker per window | 0.7063 | 0.7504 | 0.8275 |
+| Busiest worker by Linux scheduler time | 0.7139 | 0.7509 | 0.8236 |
+| Whole client during throughput | 2.7745 | 2.8899 | 3.0067 |
+| Whole server group, lifetime CPU / client elapsed | 3.9161 | 3.9530 | 3.9869 |
+
+Read user and system ticks from each Linux task's `stat` at about 0.2
+and 1.8 seconds after launch. Let T be the tick difference, D the time
+between read midpoints in seconds and B the sum of both read durations.
+At 100 ticks/s, CPU use is T / (100 × D). Allowing two ticks and both
+read brackets gives an upper estimate of (T + 2) / (100 × (D − B/2)).
+The largest such estimate was 0.8401 core. None reached the exploratory
+0.90 or 0.95 thresholds. A separate `schedstat` runtime calculation differed
+by at most 0.0104 core per client thread. Client indices are in thread ID
+order, not fixed CPU assignments. Server indices 1–4 correspond to CPUs
+0–3. Tick rounding can put an individual server reading slightly above one.
+
+This check addresses sustained CPU use over about 1.6 seconds. It cannot
+rule out brief stalls, queueing, observer effects or another bottleneck.
+All three experiments are separate from the scored measurements.
