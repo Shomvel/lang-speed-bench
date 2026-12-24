@@ -1,0 +1,27 @@
+#include <cstdio>
+#include <cstdint>
+#include <span>
+#include <string_view>
+#include <vector>
+
+@decls@
+
+int main(int argc, char **argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--build-id") return std::puts("driver-v1") < 0;
+    if (argc < 4) return 2;
+    std::string_view op(argv[1]), mode(argv[2]);
+    bool (*run)(std::string_view, std::span<const uint8_t>, std::vector<uint8_t>&) = nullptr;
+    @dispatch@
+    if (!run) return 2;
+    for (int i = 3; i < argc; ++i) {
+        auto *f = std::fopen(argv[i], "rb");
+        if (!f || std::fseek(f, 0, SEEK_END)) return 2;
+        long n = std::ftell(f);
+        if (n < 0 || std::fseek(f, 0, SEEK_SET)) return 2;
+        std::vector<uint8_t> in(n), out;
+        if (std::fread(in.data(), 1, n, f) != size_t(n) || std::fclose(f)) return 2;
+        if (!run(mode, in, out)) return 2;
+        if (std::fwrite(out.data(), 1, out.size(), stdout) != out.size()) return 2;
+    }
+    return std::fflush(stdout) != 0;
+}

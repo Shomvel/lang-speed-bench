@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Verify the transported receipts and replay the statistics without a sandbox."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from harness.report import summarize, markdown
+
+
+def verify(directory, revision=None, rounds=None):
+    files = ("env.json", "samples.jsonl", "summary.json", "report.md")
+    data = {name: (directory / name).read_bytes() for name in files}
+    manifest = "".join(f"{hashlib.sha256(blob).hexdigest()}  {name}\n" for name, blob in data.items())
+    if manifest != (directory / "SHA256SUMS").read_text():
+        raise ValueError("receipt digest mismatch")
+    env = json.loads(data["env.json"])
+    if env["network_policy"] != "offline" or (revision and env["revision"] != revision):
+        raise ValueError("wrong sandbox policy or revision")
+    if (rounds and rounds != env["rounds"]) or env["warmups"] != 2:
+        raise ValueError("wrong schedule")
+    names = sorted(env["builds"])
+    if not env["checks"] or not env["profiles"]:
+        raise ValueError("missing checks or profiles")
+    for check in env["checks"]:
+        if sorted(check["variants"]) != names:
+            raise ValueError("missing correctness run")
+        for v in check["variants"].values():
+            if v["sha256"] != check["sha256"] or not v["exit"] or any(
+                    (code <= 0 if check["reject"] else code != 0) for code in v["exit"]):
+                raise ValueError("invalid oracle receipt")
+    samples = [json.loads(line) for line in data["samples.jsonl"].splitlines()]
+    cases = list(dict.fromkeys(r["case"] for r in samples))
+    if set(cases) != set(env["profiles"]):
+        raise ValueError("incomplete case list")
+    summary = summarize(samples, cases, names, env["rounds"])
+    if summary != json.loads(data["summary.json"]):
+        raise ValueError("summary differs from samples")
+    if markdown(summary, env).encode() != data["report.md"]:
+        raise ValueError("report differs from samples")
+    print(f"verified {len(files)} artifacts, {len(samples)} samples, {len(env['checks'])} checks per build")
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("directory", type=Path)
+    p.add_argument("--revision")
+    p.add_argument("--rounds", type=int)
+    a = p.parse_args()
+    verify(a.directory, a.revision, a.rounds)

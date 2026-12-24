@@ -1,0 +1,114 @@
+"""Compiler adapters, cold/rebuild receipts and disassembly evidence."""
+import hashlib
+import importlib.util
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import time
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+
+
+def module(path):
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def plugins():
+    result = {}
+    for file in sorted((HERE / "plugins").glob("*.py")):
+        loader = module(file)
+        for name, safety in loader.VARIANTS.items():
+            if name in result:
+                raise ValueError(f"duplicate build id: {name}")
+            result[name] = loader, safety
+    return result
+
+
+def run(commands, cwd, env):
+    start = time.monotonic_ns()
+    for cmd in commands:
+        subprocess.run(cmd, cwd=cwd, env=env, check=True, timeout=1200)
+    return (time.monotonic_ns() - start) / 1e9
+
+
+def inspect(binary):
+    deps = subprocess.check_output(["ldd", binary], text=True)
+    if "libc.so.6" not in deps or re.search(
+        r"not found|lib(z|deflate|yyjson|simdjson|uv|mimalloc|jemalloc|jq|json-c|sqlite3|zstd)\.", deps
+    ):
+        raise ValueError(f"unexpected dependency in {binary.name}: {deps}")
+    size = subprocess.check_output(["size", "-A", binary], text=True)
+    text = int(next(line.split()[1] for line in size.splitlines() if line.startswith(".text ")))
+    stripped = binary.with_suffix(".stripped")
+    subprocess.run(["strip", "-o", stripped, binary], check=True)
+    return dict(bytes=binary.stat().st_size, stripped_bytes=stripped.stat().st_size, text_bytes=text,
+                sha256=digest(binary), ldd=deps.splitlines())
+
+
+def disassembly(binary, workloads):
+    """Count instructions per *emitted symbol*. Never present these as dynamic counts."""
+    names = {}
+    symbol = None
+    with subprocess.Popen(["objdump", "-dC", "--no-show-raw-insn", binary],
+                          text=True, errors="replace", stdout=subprocess.PIPE) as p:
+        for line in p.stdout:
+            match = re.match(r"^([0-9a-f]+) <(.+)>:", line)
+            if match:
+                symbol = match[2]
+                names[symbol] = 0
+            elif symbol and re.match(r"^\s+[0-9a-f]+:\s+\S", line):
+                names[symbol] += 1
+        if p.wait():
+            raise RuntimeError(f"objdump failed for {binary.name}")
+    ranked = sorted(names, key=names.get, reverse=True)
+    matches = {}
+    for slug, hints in workloads.items():
+        selected = [s for s in ranked
+                    if not any(x in s for x in ("miniz_oxide", "std.compress", "compress.flate", "std::io"))
+                    and any(h.lower() in s.lower() for h in hints)]
+        matches[slug] = {s: names[s] for s in selected[:8]}
+    return dict(instructions=sum(names.values()), by_workload=matches,
+                largest_symbols={s: names[s] for s in ranked[:12]})
+
+
+def build_all(out, workloads, hot):
+    bins, receipts = {}, {}
+    out.mkdir()
+    for name, (plugin, safety) in plugins().items():
+        print(f"Building {name} [{safety}]", flush=True)
+        work = out / name
+        work.mkdir()
+        plan = plugin.prepare(work, workloads, name)
+        env = {**os.environ, **plan.get("env", {}), "LC_ALL": "C"}
+        clean = run(plan["clean"], work, env)
+        product = work / plan["binary"]
+        binary = work / (name + ".elf")
+        shutil.copy2(product, binary)
+        if subprocess.check_output([binary, "--build-id"]) != b"driver-v1\n":
+            raise ValueError(f"{name} did not compile the clean driver")
+        edit = work / plan["edit"]
+        original = edit.read_bytes()
+        if original.count(b"driver-v1") != 1:
+            raise ValueError(f"missing incremental change marker in {edit}")
+        edit.write_bytes(original.replace(b"driver-v1", b"driver-v2"))
+        try:
+            incremental = run(plan["incremental"], work, env)
+            if subprocess.check_output([product, "--build-id"]) != b"driver-v2\n":
+                raise ValueError(f"{name} did not rebuild the edited driver")
+        finally:
+            edit.write_bytes(original)
+        receipts[name] = dict(safety=safety, clean_s=clean, incremental_s=incremental, plan=plan,
+                              static=disassembly(binary, hot), **inspect(binary))
+        bins[name] = binary
+    return bins, receipts
