@@ -71,7 +71,7 @@ a comparison meeting any of these predeclared sensitivity checks:
   a value at least 0.05 away from one.
 - **probe**: the split test fires on either build's core-speed probes or
   on the two series pooled together.
-  After every serial file invocation a separate process on CPU 2 times
+  After every scored serial file invocation a separate process on CPU 2 times
   one million dependent integer steps with thread CPU time. The harness
   checks its output. This is a speed indicator, not a direct measurement
   of clock frequency. Guest frequency controls need not be available.

@@ -11,7 +11,12 @@ and CPU below.
 [Fairness](SPEC/fairness.md) ·
 [Alignment and limitations](SPEC/alignment.md) · [Earlier runs](results/README.md)
 
-## Results
+## Historical results (before the fairness changes)
+
+This table describes the original programs. The [current implementations](SPEC/alignment.md)
+use typed tree pages, persistent traversal workers and a different HTTP
+client. New runs follow the [paired comparison policy](SPEC/rules.md#paired-comparisons-paired-v1).
+Do not combine their measurements with this baseline.
 
 A single offline guest built and checked all five applications at
 [9392ed5](https://github.com/Shomvel/lang-speed-bench/tree/9392ed57c2b3a84aa598d6645c5c85a3c6866cea).
@@ -185,4 +190,6 @@ from the returned samples and verifies all five file roles.
 Language adapters live in [harness/plugins](harness/plugins/). A plugin exposes
 a variant-to-safety mapping and a build plan, and supplies a driver implementing
 `EXE WORKLOAD MODE FILE [FILE ...]`. Each new language provides its own sources
-beside the others. Run three or five complete rotations for any plugin count.
+beside the others. The paired-v1 contract covers the five configurations
+listed in the [rules](SPEC/rules.md). A new contender needs a corresponding
+build plan, safety and dependency checks and a balanced schedule.
