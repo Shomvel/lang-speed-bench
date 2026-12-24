@@ -52,6 +52,8 @@ Both adjacent timing pairs took about 30% longer. On Silesia, C++ took
 21.9% longer in the timing sample, whereas its separate profile recorded
 only 0.7% more cycles. The counters and wall times describe different
 invocations; these observations alone don't establish a cause.
+An [untimed structure check](btree-structure.md) found identical B+ tree
+event streams across all five builds and both widths for 18 small inputs.
 
 ## All 80 blocks
 

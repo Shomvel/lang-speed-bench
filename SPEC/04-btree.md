@@ -86,3 +86,6 @@ The untimed 8,192-key trace deletes every key and rebuilds one third of
 the tree. Run `python3 workloads/atomic/btree/verify.py BIN ...` for extra
 split boundaries, random interleavings of deletion, update and scans, and
 malformed-input checks.
+The [untimed event comparison](../results/diagnostics/implementation/btree-structure.md)
+also records lookup slots, splits, borrowing, merges, page reuse and scan
+values across the five builds and both key widths.
