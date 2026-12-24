@@ -1,12 +1,13 @@
 # Reading a run
 
-Each directory contains a **separate guest**. Keep both the absolute numbers
-and the comparisons within that directory. See [measurement rules](../SPEC/rules.md)
-and the [host requirements](../env/README.md).
+Each dated directory contains a run from **one separate guest**. Keep the
+comparisons within that directory. The [measurement rules](../SPEC/rules.md)
+describe the current method. See also the [host requirements](../env/README.md).
 
 | Run | Measured workloads | Rounds | Cases | Builds | Samples | Checks/build |
 |---|---|---:|---:|---:|---:|---:|
-| [Full run](20261224-linux-x86_64-v3/report.md) | All ten workloads | 25 | 36 | 5 | 4,500 | 76 |
+| [Paired v1](20261224-linux-x86_64-v3-paired-v1/report.md) | All ten workloads | 25 | 36 | 5 | 4,500 | 98 |
+| [Original full run](20261224-linux-x86_64-v3/report.md) | All ten workloads | 25 | 36 | 5 | 4,500 | 76 |
 | [M1 pilot](20261224-linux-x86_64-v3-m1/report.md) | Inflate | 15 | 2 | 5 | 150 | 26 |
 | [M2 pilot](20261224-linux-x86_64-v3-m2/report.md) | Inflate, JSON and HTTP | 15 | 25 | 5 | 1,875 | 56 |
 | [M3 · v0.9 baseline](20261224-linux-x86_64-v3-m3/report.md) | All seven atomic workloads | 15 | 33 | 5 | 2,475 | 69 |
@@ -16,20 +17,21 @@ From a full Git clone, run this from the repository root. No Linux guest,
 compiler, network or additional Python package is needed to replay receipts.
 
 ```sh
-python3 -B harness/verify_results.py --git results/20261224-linux-x86_64-v3
+python3 -B harness/verify_results.py --git results/20261224-linux-x86_64-v3-paired-v1
 ```
 
 The verifier reads four files covered by `SHA256SUMS`:
 
 - `env.json`: source revision, image recipe, resource checks, tools, inputs,
   build plans and hashes, agreement with the independent oracles, emitted
-  symbols and separate hardware counter runs.
+  symbols and separate hardware counter runs. Paired v1 includes 125
+  unscored BFS measurements to distinguish read/decode from traversal.
 - `samples.jsonl`: one sample per measured invocation, in execution order.
-  HTTP records include the wrk transcript and the second client's latency
-  histogram. They cover different measurements.
+  HTTP records cover two distinct measurements: throughput and a fresh
+  run for batch latency. Paired v1 checks every response with a native
+  client. Earlier runs used wrk for throughput and a different load.
 - `summary.json`: median, median absolute deviation, inclusive-quartile
-  IQR, min and max. Each speed ratio compares medians with the same case's
-  C++ median. The ratio is inverted for elapsed time.
+  IQR, min and max. The comparison method is described below.
 - `report.md`: presentation of the same medians, MADs, speed ratios, and
   a single build and rebuild per executable.
 
@@ -42,7 +44,34 @@ original commits in the clone; omit the flag for offline statistics replay
 from a standalone directory. These checks establish consistency, not
 independent attestation of a host.
 
-## Variation in the full run
+## Reading paired v1
+
+Pair each observation with C++ in the same case and round. Take the
+median of those ratios: C++ / variant for elapsed time, variant / C++
+for throughput. A printed ratio above one favors the variant. A comparison
+can be sensitive to variation even when neither individual MAD looks large.
+The [predeclared checks](../SPEC/rules.md#paired-comparisons-paired-v1)
+withhold the ratio if either side has separated times or probes, if the
+paired ratios vary too much or disagree with the ratio of medians, or if
+pipelined HTTP shows high client or low server CPU use. All observations
+remain available. Flags describe sensitivity, not a cause or a statistical
+significance level.
+
+HTTP plaintext and JSON use 64 connections, with 32 requests per burst
+for throughput and 16 per batch for latency. Health uses a single connection
+and a single request per batch at both worker counts. Throughput excludes
+the final burst drained per connection. The median p99 is over the **25
+batch p99s**, not the pooled requests. See the [client calibration](diagnostics/http/)
+and the [same-guest implementation comparison](diagnostics/implementation/).
+The [thread CPU diagnostic](diagnostics/http/#can-one-client-thread-still-be-saturated)
+also samples each native client worker. These are separate diagnostics with
+their own builds and schedules.
+They contribute no observations to a scored run.
+
+## Variation in the original full run
+
+The following analysis describes [the original 76-check run](20261224-linux-x86_64-v3/).
+It and the four pilots used the ratio of medians and did not withhold ratios.
 
 Across the 180 primary distributions, the median ratio of MAD to median
 was 1.15%. These 27 cells exceeded 5%. The cutoff is descriptive: no
@@ -73,6 +102,9 @@ The 750 HTTP samples contain 12,288,000 measured latency batches covering
 The [raw file](20261224-linux-x86_64-v3/samples.jsonl) retains every histogram.
 
 ## Static disassembly supplements
+
+This correction applies only to the five historical runs. The current
+inspector distinguishes ranges with identical names during collection.
 
 The first inspector keyed code blocks by demangled symbol name. If
 two ranges had the same label, it kept only the last. This can affect
@@ -116,7 +148,7 @@ On the native Linux host described in the [environment guide](../env/README.md),
 choose one of the published directories and a new output path. For example:
 
 ```sh
-python3 -B harness/reproduce.py results/20261224-linux-x86_64-v3 ./out
+python3 -B harness/reproduce.py results/20261224-linux-x86_64-v3-paired-v1 ./out
 ```
 
 This executes code from the recorded Git revision. It checks the baseline
@@ -139,7 +171,7 @@ Use one directory at a time. The exporter checks the original receipts
 before printing anything to stdout; diagnostic messages go to stderr.
 
 ```sh
-run=results/20261224-linux-x86_64-v3
+run=results/20261224-linux-x86_64-v3-paired-v1
 python3 -B harness/export.py --git "$run" > cases.csv
 python3 -B harness/export.py --table builds "$run" > builds.csv
 python3 -B harness/export.py --table symbols "$run" > symbols.csv
@@ -151,6 +183,12 @@ python3 -B harness/export.py --table rotations "$run" > rotations.csv
   over C++. HTTP p99 is in microseconds per batch, with the request count
   alongside. Resource columns are medians. The peak memory column sums
   worker peaks **within** each measurement before taking the median.
+- In paired v1, read `speedup_vs_cpp` for reportable comparisons. It is
+  **blank** when `flags` lists one or more reasons. The diagnostic
+  `paired_median` and `ratio_of_medians` remain available to explain
+  disagreements. `probe_ns` measures time for a fixed amount of work on
+  the serial CPU, not clock frequency. HTTP includes both burst sizes,
+  `client_cores` and `server_cores`.
 - `profile_*` columns come from a separate invocation. For HTTP, divide by
   that row's `profile_requests` for per-request counters. For other workloads
   each count covers the entire command, including all shards. Blank cells
@@ -162,10 +200,12 @@ python3 -B harness/export.py --table rotations "$run" > rotations.csv
   Do not use this table to estimate execution frequency.
 - `rotations`: one row per case, build and complete cycle. In a five-build
   run, rounds 1–5 form the first cycle, rounds 6–10 the second, and so on.
-  Every build runs in each position once per cycle. Each ratio compares
-  the two medians **in that cycle**. Use this to see when a small difference
-  reverses direction over time. The cycles are descriptive, not independent
-  guest replications or confidence intervals. The main table uses all rounds.
+  Every build runs in each position once per cycle. Paired v1 computes
+  same-round ratios within that cycle and carries over the full-run flags
+  and suppression. Older runs compare the two medians within the cycle.
+  Use this to see when a small difference reverses direction over time.
+  The cycles are descriptive, not independent guest replications or
+  confidence intervals. The main table uses all rounds.
 
 ## Pilot limitations
 
