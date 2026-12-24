@@ -25,10 +25,10 @@ The verifier reads four files covered by `SHA256SUMS`:
 - `env.json`: source revision, image recipe, resource checks, tools, inputs,
   build plans and hashes, agreement with the independent oracles, emitted
   symbols and separate hardware counter runs. Paired v1 includes 125
-  unscored BFS measurements to distinguish read/decode from traversal.
+  unscored BFS measurements, v2 includes 375 after warmups.
 - `samples.jsonl`: one sample per measured invocation, in execution order.
   HTTP records cover two distinct measurements: throughput and a fresh
-  run for batch latency. Paired v1 checks every response with a native
+  run for batch latency. Paired v1 and v2 check every response with a native
   client. Earlier runs used wrk for throughput and a different load.
 - `summary.json`: median, median absolute deviation, inclusive-quartile
   IQR, min and max. The comparison method is described below.
@@ -43,6 +43,24 @@ lock and input digests against the recorded commit. This requires the
 original commits in the clone; omit the flag for offline statistics replay
 from a standalone directory. These checks establish consistency, not
 independent attestation of a host.
+
+## Reading paired v2
+
+The [rules](../SPEC/rules.md#paired-comparisons-paired-v2) specify how
+same-round ratios, build budgets and stability checks work. To explain a
+flag, run [stability.py](diagnostics/stability.py) with a paired directory
+as its only argument. It verifies the run before writing CSV:
+
+- Each comparison includes the two individual probe series and a pooled
+  series **per worker CPU**. `width` is P80/P20 − 1. The other two checks
+  use `center_gap` and `relative_iqr`. All are fractions.
+- `p99_us` rows test HTTP batch latency. `wall_s` rows test the 5 ms startup
+  limit on the two file medians. The `observed_flag` column applies the v2
+  criteria to the individual series. `published_flags` always gives all
+  reasons from the original comparison, including those unrelated to probes.
+- On v1, missing probes have no rows. See [what v1 missed](../SPEC/fairness.md#what-paired-v1-missed).
+  On v2, the script checks that the combined `probe`, `tail` and `startup`
+  decisions agree with the published ones for every comparison.
 
 ## Reading paired v1
 
