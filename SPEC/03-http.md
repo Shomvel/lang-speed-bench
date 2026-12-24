@@ -68,7 +68,9 @@ Record client core usage separately from the servers. Each server's CPU
 time and RSS peak are listed in CPU order. Server resource
 accounting includes setup and teardown; the throughput window excludes both.
 Separate perf runs include drained requests in their own request count.
-The older wrk c16/p16 receipts measure a different client and concurrency;
+The [client calibration](../results/diagnostics/http/) records the
+connection and burst-size experiments separately. The older wrk c16/p16
+receipts measure a different client and concurrency;
 do not pool them with these data. This is not an official TFB score.
 
 ## Latency

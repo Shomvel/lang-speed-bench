@@ -1,0 +1,62 @@
+{
+  "bursts": {
+    "archive_sha256": "b54f1b56d96e250a2852c3f3dda42b057436e86cbde3397bb4cc12e017d1f98b",
+    "binary_sha256": {
+      "blood": "518151226cd58035dfdcc076c307b1276e44b805ee19fbba52984a5c4eaf8081",
+      "cpp": "38e3bddfb68ee6845b58283ba59c1e4dbe23ba4b88cc917b692b71f500e2af92",
+      "rust": "3fbf54c150659a76402e21acd95e726102c862781b4cc79f4f84a2ad0920d4f3",
+      "zig-fast": "ba87c08fff898ded2503e2c7074c847cf3628b6bce94e5ca46eb68d6b4558d75",
+      "zig-safe": "9a4b03e94196e51fa20d18743511aa2959455ceff759384077288a1ce42b7065"
+    },
+    "checks_per_build": 44,
+    "client_sha256": "f727ac4c04f70829dbeffb43f2c51560dd67bb6409a280ec1af879b0febddfee",
+    "command_exit": 0,
+    "export_sha256": "834e0b3d5a866b1a61ba597863f1882ff57c63f66f12af0cd994d1b17cd66539",
+    "guest_cpus": 8,
+    "guest_memory_mib": 16384,
+    "guest_removed": true,
+    "image_recipe_sha256": "9b1652936668b07ff70088bb9afc7cc7b0e9812c06a42878b60ff0734d37e02e",
+    "network_policy": "offline",
+    "revision": "e804ca580744f5047c2c85bd3e8960e2475133d2",
+    "tool_lock_sha256": "cad77829896c3f1bf42e3acc2bbe95efc18aecdf3929cbd999646b74de8a9697",
+    "tree": "12f0b04966f74aa0d2a8ec61193a6efdc599697a",
+    "workloads": [
+      "zlib",
+      "http"
+    ]
+  },
+  "connections": {
+    "archive_sha256": "f94ee0eb943945dce1bee6bb798d35985959cd7cd80fda7291d370448fd8bf3e",
+    "binary_sha256": {
+      "blood": "531e8f65e169a981a254d6d6f25cc1d437575ab39d31eae358eb5eb7dcf94dff",
+      "cpp": "5c154b10cb4b595ebd29b9a386717920e53a2cecec2ef8a8f1f49b350747e1fb",
+      "rust": "a9da76ab1a5a0b2bff56f2b0fa977c71f2cbcf77092a128de68b1fbb60f492de",
+      "zig-fast": "e4fb555188eb9e87b2fdcd0b5d9306992d69e1531fbf3f9da488159cdf662b8f",
+      "zig-safe": "993f0ddb9736aa5399e19a2930dc3a560406e7254dd1a68d14738f603608dab0"
+    },
+    "checks_per_build": 98,
+    "client_sha256": "f727ac4c04f70829dbeffb43f2c51560dd67bb6409a280ec1af879b0febddfee",
+    "command_exit": 0,
+    "export_sha256": "4d71a151aa3139be2c43c486b9e0177d8ae3319944b5ec6b7f008958508bb41e",
+    "guest_cpus": 8,
+    "guest_memory_mib": 16384,
+    "guest_removed": true,
+    "image_recipe_sha256": "9b1652936668b07ff70088bb9afc7cc7b0e9812c06a42878b60ff0734d37e02e",
+    "network_policy": "offline",
+    "revision": "0447684a3fb4c75e5a4d8fb97add41aa5d0dba6c",
+    "tool_lock_sha256": "cad77829896c3f1bf42e3acc2bbe95efc18aecdf3929cbd999646b74de8a9697",
+    "tree": "5fb7f8fa0000752411b50ccbd072dbfd82104c3c",
+    "workloads": [
+      "zlib",
+      "jq",
+      "http",
+      "btree",
+      "bfs",
+      "raster2d",
+      "cdcl-sat",
+      "mini-wasm",
+      "mini-sql",
+      "mini-uv"
+    ]
+  }
+}
