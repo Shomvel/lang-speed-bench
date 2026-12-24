@@ -110,6 +110,7 @@ run=results/20261224-linux-x86_64-v3-m4
 python3 -B harness/export.py --git "$run" > cases.csv
 python3 -B harness/export.py --table builds "$run" > builds.csv
 python3 -B harness/export.py --table symbols "$run" > symbols.csv
+python3 -B harness/export.py --table rotations "$run" > rotations.csv
 ```
 
 - `cases`: one row per case and build. The primary distribution is in seconds
@@ -126,6 +127,12 @@ python3 -B harness/export.py --table symbols "$run" > symbols.csv
 - `symbols`: disassembly counts for up to eight matching emitted symbols per
   workload and build. The compiler can inline code or move it out of line.
   Do not use this table to estimate execution frequency.
+- `rotations`: one row per case, build and complete cycle. In a five-build
+  run, rounds 1–5 form the first cycle, rounds 6–10 the second, and so on.
+  Every build runs in each position once per cycle. Each ratio compares
+  the two medians **in that cycle**. Use this to see when a small difference
+  reverses direction over time. The cycles are descriptive, not independent
+  guest replications or confidence intervals. The main table uses all rounds.
 
 ## Pilot limitations
 

@@ -37,7 +37,7 @@ def verify_profiles(env, names):
                     raise ValueError("invalid HTTP profile load")
 
 
-def verify(directory, revision=None, rounds=None, *, git=False):
+def verify(directory, revision=None, rounds=None, *, git=False, include_samples=False):
     files = ("env.json", "samples.jsonl", "summary.json", "report.md")
     data = {name: (directory / name).read_bytes() for name in files}
     manifest = "".join(f"{hashlib.sha256(blob).hexdigest()}  {name}\n" for name, blob in data.items())
@@ -103,6 +103,8 @@ def verify(directory, revision=None, rounds=None, *, git=False):
         from harness import provenance
         provenance.check(env, record)
     print(f"verified {len(files)} artifacts, {len(samples)} samples, {len(env['checks'])} checks per build")
+    if include_samples:
+        return env, summary, samples
     return env, summary
 
 

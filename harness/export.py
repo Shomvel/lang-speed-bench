@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Replay a single run, then write a CSV table to stdout. Empty means unavailable."""
 import argparse
+from collections import defaultdict
 from contextlib import redirect_stdout
 import csv
 from pathlib import Path
+from statistics import median
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -62,6 +64,27 @@ def symbols(env, summary):
                            static_instructions=count)
 
 
+def rotations(summary, samples):
+    """Compare balanced blocks; every build occupies every position once per block."""
+    groups = defaultdict(list)
+    for row in samples:
+        case = row["case"]
+        result = summary["results"][case]
+        cycle = row["round"] // len(result["variants"])
+        groups[case, cycle, row["variant"]].append(row[result["metric"]])
+    for case, result in summary["results"].items():
+        metric, variants = result["metric"], result["variants"]
+        width = len(variants)
+        for i in range(summary["rounds"] // width):
+            ref = median(groups[case, i, "cpp"])
+            for variant in variants:
+                value = median(groups[case, i, variant])
+                yield dict(case=case, variant=variant, rotation=i + 1,
+                           first_round=i * width + 1, last_round=(i + 1) * width,
+                           metric=metric, median=value, cpp_median=ref,
+                           speedup_vs_cpp=value / ref if metric == "rps" else ref / value)
+
+
 TABLES = {"cases": cases, "builds": builds, "symbols": symbols}
 
 
@@ -69,12 +92,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--git", action="store_true", help="also check the original commit and input locks")
-    parser.add_argument("--table", choices=TABLES, default="cases")
+    parser.add_argument("--table", choices=[*TABLES, "rotations"], default="cases")
     args = parser.parse_args()
     with redirect_stdout(sys.stderr):
-        env, summary = verify(args.directory, git=args.git)
+        env, summary, samples = verify(args.directory, git=args.git, include_samples=True)
+    rows = rotations(summary, samples) if args.table == "rotations" else TABLES[args.table](env, summary)
     writer = None
-    for row in TABLES[args.table](env, summary):
+    for row in rows:
         row = dict(revision=env["revision"], started_utc=env["started_utc"], **row)
         if writer is None:
             writer = csv.DictWriter(sys.stdout, fieldnames=list(row), lineterminator="\n")
