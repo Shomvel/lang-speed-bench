@@ -1,0 +1,24 @@
+#![forbid(unsafe_code)]
+use std::io::{self, Write};
+@mods@
+
+fn run() -> Result<(), ()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if args == ["--build-id"] { println!("driver-v1"); return Ok(()); }
+    if args.len() < 3 { return Err(()); }
+    @http@
+    let mut stdout = io::stdout().lock();
+    for file in &args[2..] {
+        let input = std::fs::read(file).map_err(|_| ())?;
+        let bytes = match args[0].as_str() {
+            @arms@
+            _ => return Err(()),
+        };
+        stdout.write_all(&bytes).map_err(|_| ())?;
+    }
+    stdout.flush().map_err(|_| ())
+}
+
+fn main() {
+    if run().is_err() { std::process::exit(2); }
+}

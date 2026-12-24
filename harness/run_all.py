@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Build, validate, profile and time every selected workload in a single guest."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from env.verify import verify, DATA
+from harness import build, measure, report
+from harness.oracles import inflate
+
+ARTIFACTS = ("env.json", "samples.jsonl", "summary.json", "report.md")
+HOT = {"zlib": ["inflate_block", "inflate_gzip", "Huff::", "Huff.", ".zlib.", "zlib::",
+                "huff_build", "inflateGzip", "zlib.main."]}
+
+
+def write(path, data):
+    path.write_text(json.dumps(data, indent=2, sort_keys=True, allow_nan=False) + "\n")
+
+
+def check(bins, notes, slug, mode, paths, expected, *, cores=1, shards=None):
+    """Validate each variant independently, including the exact timed argv."""
+    reject = expected is None
+    want = hashlib.sha256(expected or b"").hexdigest()
+    info = dict(workload=slug, mode=mode, files=[p.name for p in paths],
+                reject=reject, sha256=want, bytes=len(expected or b""), cores=cores)
+    info["variants"] = {}
+    case = dict(slug=slug, mode=mode, paths=paths, cores=cores, shards=shards)
+    for name, binary in bins.items():
+        got = hashlib.sha256()
+        exits = []
+        for cmd in measure.processes_for(binary, case):
+            with tempfile.TemporaryFile() as stdout:
+                result = subprocess.run(cmd, cwd=(shards or paths)[0].parent, timeout=300,
+                                        stdout=stdout, stderr=subprocess.PIPE)
+                if result.stderr or not (result.returncode > 0 if reject else result.returncode == 0):
+                    raise RuntimeError(f"{cmd}: exit {result.returncode}, stderr {result.stderr[:500]!r}")
+                exits.append(result.returncode)
+                stdout.seek(0)
+                while chunk := stdout.read(1048576):
+                    got.update(chunk)
+        if got.hexdigest() != want:
+            raise ValueError(f"{name} output mismatch on {slug}/{mode} {info['files']}: "
+                             f"{got.hexdigest()} != {want}")
+        info["variants"][name] = dict(exit=exits, sha256=got.hexdigest())
+    notes.append(info)
+
+
+def execute(args):
+    if os.environ.get("LANGBENCH_NETWORK") != "offline":
+        raise RuntimeError("run the benchmark with an offline sandbox adapter")
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=False)
+    env = verify()
+    env.update(revision=args.revision, started_utc=time.strftime("%FT%TZ", time.gmtime()),
+               warmups=2, rounds=args.rounds, checks=[], profiles={})
+    names = sorted(build.plugins())
+    if args.rounds not in (3 * len(names), 5 * len(names)):
+        raise ValueError("use 3 or 5 complete cycles of all variants")
+    src = {s: ROOT / "workloads" / "atomic" / s for s in args.workloads}
+    env["sources"] = {str(p.relative_to(ROOT)): build.digest(p)
+                      for d in [ROOT / "harness", *src.values()] for p in sorted(d.rglob("*"))
+                      if p.is_file() and "__pycache__" not in p.parts}
+    with tempfile.TemporaryDirectory(prefix="aligned-") as tmp:
+        scratch = Path(tmp)
+        bins, env["builds"] = build.build_all(scratch / "build", src, HOT)
+        print("Running independent oracles", flush=True)
+        cases = []
+
+        def gate(*a, **kw):
+            check(bins, env["checks"], *a, **kw)
+
+        if "zlib" in src:
+            cases.extend(inflate.check(DATA, scratch, gate))
+        if not cases or len({c["name"] for c in cases}) != len(cases):
+            raise ValueError("no benchmark cases or duplicate labels")
+        events = env["perf"]["supported"]
+        for case in cases:
+            print("Profiling", case["name"], flush=True)
+            env["profiles"][case["name"]] = {
+                n: measure.profile(bin, case, events) for n, bin in bins.items()}
+        write(out / "env.json", env)
+        samples = []
+        with (out / "samples.jsonl").open("x") as f:
+            for case in cases:
+                print("Timing", case["name"], flush=True)
+                for order in list(report.orders(names, len(names)))[:2]:
+                    for name in order:
+                        measure.sample(bins[name], case)
+                for i, order in enumerate(report.orders(names, args.rounds)):
+                    for pos, name in enumerate(order):
+                        row = dict(case=case["name"], variant=name, round=i, position=pos,
+                                   **measure.sample(bins[name], case))
+                        samples.append(row)
+                        f.write(json.dumps(row, allow_nan=False) + "\n")
+                    f.flush()
+                    print(f"{case['name']} round {i + 1}/{args.rounds}", flush=True)
+    summary = report.summarize(samples, [c["name"] for c in cases], names, args.rounds)
+    write(out / "summary.json", summary)
+    (out / "report.md").write_text(report.markdown(summary, env))
+    (out / "SHA256SUMS").write_text("".join(f"{build.digest(out / p)}  {p}\n" for p in ARTIFACTS))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=Path("out"))
+    parser.add_argument("--revision", required=True)
+    parser.add_argument("--rounds", type=int, default=25)
+    parser.add_argument("--workloads", nargs="+", choices=tuple(HOT), default=list(HOT))
+    execute(parser.parse_args())
