@@ -18,7 +18,13 @@ def prepare(work: Path, workloads, variant):
         return bench.http.serve(port)?
     }'''
     template = (Path(__file__).parent / "driver.blood.in").read_text()
+    call = "dispatch(op, mode, data, mut output)"
+    needs = ""
+    if "bfs" in workloads:
+        needs = " needs { std.tasks.Tasks }"
+        call = "provide { std.tasks.PoolTasks } { " + call + " }"
     (work / "main.blood").write_text(template.replace("@dispatch@", "\n    ".join(dispatch))
+                                      .replace("@needs@", needs).replace("@call@", call)
                                       .replace("@http@", net if "http" in workloads else ""))
     (work / "package.blood").write_text('Package {\n    name: "bench"\n    src: "."\n    entry: "bench.main"\n}\n')
     commands = [["blood", "build", "--release", "--symbols", "-o", "./bench"]]

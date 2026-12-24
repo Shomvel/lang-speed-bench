@@ -16,7 +16,7 @@ mkdir -p -- "$(dirname -- "$out")"
 if [[ -n ${LANGBENCH_ADAPTER:-} ]]; then
     "$LANGBENCH_ADAPTER" "$repo" "$revision" "$out" "$rounds" "$@"
 else
-    tag=${LANGBENCH_IMAGE:-lang-speed-bench:v1}
+    tag=${LANGBENCH_IMAGE:-lang-speed-bench:full}
     image=$(docker image inspect -f '{{.Id}}' "$tag")
     if [[ -n ${LANGBENCH_IMAGE_ID:-} && "$image" != "$LANGBENCH_IMAGE_ID" ]]; then
         echo "Unexpected image ID: $image" >&2

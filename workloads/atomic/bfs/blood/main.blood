@@ -1,0 +1,139 @@
+namespace bench.bfs
+
+struct Batch {
+    found: Vec<u32>,
+    work: u64,
+}
+
+fn word(input: [u8], i: u64) -> u32 {
+    let p = 4 * i
+    input[p].to_u32() | (input[p+1].to_u32() << 8) |
+        (input[p+2].to_u32() << 16) | (input[p+3].to_u32() << 24)
+}
+
+fn claim(cell: std.sync.Atomic<u32>, depth: u32, threads: u64) -> bool {
+    if cell.load(.Relaxed) != 0 { return false }
+    if threads == 1 {
+        cell.store(depth, .Relaxed)
+        return true
+    }
+    let (_, won) = cell.compare_exchange(0u32, depth, .Relaxed, .Relaxed)
+    won
+}
+
+fn bfs_step(offsets: [u32], neighbors: [u32], marks: [std.sync.Atomic<u32>],
+            frontier: [u32], bits: [u64], depth: u32, bottom: bool,
+            lane: u64, threads: u64) -> Batch {
+    let count = if bottom { offsets.len() - 1 } else { frontier.len() }
+    let start = count * lane / threads
+    let end = count * (lane + 1) / threads
+    let found: Vec<u32> = Vec.with_capacity(256)
+    let work = 0u64
+    if bottom {
+        for v in start..end {
+            if marks[v].load(.Relaxed) != 0 { continue }
+            for j in offsets[v].to_u64()..offsets[v+1].to_u64() {
+                let u = neighbors[j].to_u64()
+                if ((bits[u / 64] >> (u % 64)) & 1) != 0 {
+                    if claim(marks[v], depth, threads) { found.push(v.to_u32()) }
+                    break
+                }
+            }
+        }
+    } else {
+        for i in start..end {
+            let u = frontier[i].to_u64()
+            for j in offsets[u].to_u64()..offsets[u+1].to_u64() {
+                let v = neighbors[j].to_u64()
+                if claim(marks[v], depth, threads) {
+                    found.push(v.to_u32())
+                    work += (offsets[v+1] - offsets[v]).to_u64()
+                }
+            }
+        }
+    }
+    Batch { found: move found, work }
+}
+
+fn bfs_walk(offsets: [u32], neighbors: [u32], root: u32, threads: u64,
+            mut output: Vec<u8>) needs { std.tasks.Tasks } {
+    let n = offsets.len() - 1
+    // Index the borrowed slice: indexing the owning vector here would
+    // request a copy of an affine atomic cell.
+    let owner = Vec.zeroed_atomic_u32(n)
+    let marks: [std.sync.Atomic<u32>] = owner.view_of()
+    marks[root.to_u64()].store(1u32, .Relaxed)
+    let frontier: Vec<u32> = Vec.with_capacity(n)
+    frontier.push(root)
+    let histogram: Vec<u32> = Vec.new()
+    let bits = Vec.filled((n + 63) / 64, 0u64)
+    let remaining = neighbors.len()
+    let scout = (offsets[root.to_u64()+1] - offsets[root.to_u64()]).to_u64()
+    let visited = 0u64
+    let bottom = false
+    while frontier.len() != 0 {
+        let previous = frontier.len()
+        histogram.push(previous.to_u32())
+        visited += previous
+        if scout > remaining / 15 { bottom = true }
+        if bottom {
+            for i in 0..bits.len() { bits[i] = 0u64 }
+            for i in 0..previous {
+                let v = frontier[i].to_u64()
+                bits[v / 64] = bits[v / 64] | (1u64 << (v % 64))
+            }
+        } else {
+            remaining -= scout
+        }
+        let depth = histogram.len().to_u32() + 1
+        let batches: Vec<Batch> = std.tasks.run_workers(threads, |lane: u64| -> Batch {
+            bfs_step(offsets, neighbors, marks, frontier, bits, depth, bottom, lane, threads)
+        })
+        let ready = batches.view_of()
+        frontier.clear()
+        scout = 0
+        for i in 0..threads {
+            frontier.append_copy(ready[i].found)
+            scout += ready[i].work
+        }
+        if bottom && frontier.len() < previous && frontier.len() <= n / 18 {
+            bottom = false
+            scout = 1
+        }
+    }
+    output.push_u32_le(root)
+    output.push_u32_le((n - visited).to_u32())
+    output.push_u32_le(histogram.len().to_u32())
+    for i in 0..histogram.len() { output.push_u32_le(histogram[i]) }
+}
+
+pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool needs { std.tasks.Tasks } {
+    let threads = if mode == "1t" { 1u64 } else if mode == "4t" { 4u64 } else { return false }
+    if input.len() < 16 || word(input, 0) != 0x31534642 { return false }
+    let n = word(input, 1).to_u64()
+    let m = word(input, 2).to_u64()
+    let k = word(input, 3).to_u64()
+    if n == 0 || n > (1u64 << 22) || m > (1u64 << 28) || k == 0 || k > 64 ||
+        input.len() != 4 * (5 + k + n + m) { return false }
+    for i in 0..k {
+        if word(input, 4 + i).to_u64() >= n { return false }
+    }
+    let offsets: Vec<u32> = Vec.with_capacity(n + 1)
+    let neighbors: Vec<u32> = Vec.with_capacity(m)
+    for i in 0..n+1 {
+        let p = word(input, 4 + k + i)
+        if p.to_u64() > m || (i == 0 && p != 0) || (i > 0 && p < offsets[i-1]) { return false }
+        offsets.push(p)
+    }
+    if offsets[n].to_u64() != m { return false }
+    for i in 0..m {
+        let v = word(input, 5 + k + n + i)
+        if v.to_u64() >= n { return false }
+        neighbors.push(v)
+    }
+    if threads > 1 && std.tasks.Tasks.width() < threads { return false }
+    for i in 0..k {
+        bfs_walk(offsets, neighbors, word(input, 4 + i), threads, mut output)
+    }
+    true
+}

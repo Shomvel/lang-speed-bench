@@ -12,6 +12,10 @@ This is a benchmark of these implementations and compilers on specific inputs.
 | [zlib](SPEC/01-zlib.md) | gzip inflate, Silesia and synthetic | Raw files and Python gzip |
 | [jq](SPEC/02-jq.md) | Tape parser, four filters, single process and four shards | Image-pinned jq on the unsplit input |
 | [http](SPEC/03-http.md) | Loopback epoll HTTP/1.1 with one or four workers | Byte oracle, slow readers, malformed requests and pipelining |
+| [btree](SPEC/04-btree.md) | Build, read, update, scan and delete 10M keys at two widths | Direct-address trace replay |
+| [bfs](SPEC/05-bfs.md) | Four R-MAT roots, push/pull on one and four threads | FIFO traversal, full level histograms |
+| [raster2d](SPEC/06-raster2d.md) | Cubic paths, fill coverage and RGBA compositing | Integer Bernstein reference, full frame |
+| [cdcl-sat](SPEC/07-cdcl-sat.md) | Parse and solve three SAT Competition coloring instances | Original clauses for SAT, RUP proof for UNSAT |
 
 HTTP throughput comes from wrk. A second client measures p99 with the same
 concurrency and pipeline depth, verifying every response. It reports latency
@@ -40,7 +44,8 @@ On a native x86-64-v3 Linux host with Docker, 8 CPUs numbered 0–7, 16 GiB RAM,
 
 ```sh
 docker build --platform linux/amd64 -f env/Dockerfile -t lang-speed-bench:v1 .
-harness/sandbox_run.sh ./out 15 zlib jq http
+docker build --platform linux/amd64 -f env/extras.Dockerfile -t lang-speed-bench:full .
+harness/sandbox_run.sh ./out 15
 python3 -B harness/verify_results.py results/20261224-linux-x86_64-v3-m1
 ```
 

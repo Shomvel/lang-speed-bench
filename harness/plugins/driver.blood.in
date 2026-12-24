@@ -1,6 +1,6 @@
 namespace bench
 
-fn dispatch(op: str, mode: str, data: [u8], mut output: Vec<u8>) -> bool {
+fn dispatch(op: str, mode: str, data: [u8], mut output: Vec<u8>) -> bool@needs@ {
     @dispatch@
     false
 }
@@ -16,7 +16,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Net,
         let .Some(path) = std.sys.Env.arg(i) else { break }
         let data = std.sys.Fs.read(path)?
         let output: Vec<u8> = Vec.new()
-        if !dispatch(op, mode, data, mut output) { return 2u8 }
+        let ok = @call@
+        if !ok { return 2u8 }
         std.sys.Stdio.write_out(output)?
         i += 1
     }

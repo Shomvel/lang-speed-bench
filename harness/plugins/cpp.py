@@ -5,7 +5,7 @@ VARIANTS = {"cpp": "unchecked"}
 
 def prepare(work: Path, workloads, variant):
     flags = ["clang++", "-std=c++20", "-O3", "-march=x86-64-v3", "-flto=thin",
-             "-fno-exceptions", "-fno-rtti", "-DNDEBUG", "-pthread"]
+             "-fno-exceptions", "-fno-rtti", "-ffp-contract=off", "-DNDEBUG", "-pthread"]
     decls, dispatch, commands, objects = [], [], [], []
     for slug, source in workloads.items():
         fn = "bench_" + slug.replace("-", "_")
