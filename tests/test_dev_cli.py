@@ -98,6 +98,11 @@ class DevModeAndCli(unittest.TestCase):
         payload = json.loads(buf.getvalue())
         self.assertEqual(len(payload), 10)
 
+    def test_charts_match_verified_paired_v2_receipt(self):
+        from harness import charts
+        checked = charts.render_all(PAIRED_V2, ROOT / "charts", check=True)
+        self.assertEqual([p.name for p in checked], ["speed.svg", "builds.svg", "memory.svg"])
+
 
 if __name__ == "__main__":
     unittest.main()

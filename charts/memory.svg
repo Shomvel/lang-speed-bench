@@ -1,0 +1,241 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 544" width="1120" height="544" role="img">
+  <title>Median Peak Memory (RSS, MiB) — Primary Case per Workload</title>
+  <desc>Each row is scaled to its own row maximum · worker peaks summed per sample before taking the median</desc>
+  <rect x="0.5" y="0.5" width="1119.0" height="543.0" fill="#FFFFFF" rx="12" stroke="#CBD5E1" stroke-width="1" />
+  <rect x="28.0" y="26.0" width="5.0" height="34.0" fill="#0F766E" rx="2.5" />
+  <text x="44.0" y="46.0" fill="#0F172A" font-size="22" font-weight="700" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">Median Peak Memory (RSS, MiB) — Primary Case per Workload</text>
+  <text x="44.0" y="68.0" fill="#475569" font-size="13" font-weight="400" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">Each row is scaled to its own row maximum · worker peaks summed per sample before taking the median</text>
+  <rect x="909.6" y="26.0" width="182.4" height="28.0" fill="#F1F5F9" rx="14" stroke="#E2E8F0" stroke-width="1" />
+  <text x="1000.8" y="44.0" fill="#475569" font-size="12" font-weight="600" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">8fc3e56 · 10 workloads</text>
+  <text x="28.0" y="134.0" fill="#64748B" font-size="11.5" font-weight="700" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">WORKLOAD / CASE</text>
+  <rect x="339.7" y="123.0" width="10.0" height="10.0" fill="#475569" rx="2.5" />
+  <text x="355.7" y="133.0" fill="#0F172A" font-size="13" font-weight="700" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">C++</text>
+  <rect x="483.0" y="123.0" width="10.0" height="10.0" fill="#0D9488" rx="2.5" />
+  <text x="499.0" y="133.0" fill="#0F172A" font-size="13" font-weight="700" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">Zig Fast</text>
+  <rect x="661.4" y="123.0" width="10.0" height="10.0" fill="#EA580C" rx="2.5" />
+  <text x="677.4" y="133.0" fill="#0F172A" font-size="13" font-weight="700" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">Rust</text>
+  <rect x="820.3" y="123.0" width="10.0" height="10.0" fill="#BE185D" rx="2.5" />
+  <text x="836.3" y="133.0" fill="#0F172A" font-size="13" font-weight="700" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">Blood</text>
+  <rect x="971.4" y="123.0" width="10.0" height="10.0" fill="#2563EB" rx="2.5" />
+  <text x="987.4" y="133.0" fill="#0F172A" font-size="13" font-weight="700" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">Zig Safe</text>
+  <line x1="28.0" y1="144.0" x2="1092.0" y2="144.0" stroke="#E2E8F0" stroke-width="1.2" />
+  <text x="28.0" y="171.0" fill="#0F172A" font-size="13" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">btree/ycsb10m-key16</text>
+  <rect x="284.0" y="154.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="284.0" y="154.0" width="150.6" height="26.0" fill="#475569" rx="5" opacity="0.22" />
+  <rect x="284.0" y="176.0" width="150.6" height="4.0" fill="#475569" rx="2" />
+  <text x="359.4" y="171.0" fill="#0F172A" font-size="12" font-weight="700" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">561.0 MiB</text>
+  <rect x="446.8" y="154.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="446.8" y="154.0" width="150.0" height="26.0" fill="#0D9488" rx="5" opacity="0.22" />
+  <rect x="446.8" y="176.0" width="150.0" height="4.0" fill="#0D9488" rx="2" />
+  <text x="522.2" y="171.0" fill="#0F172A" font-size="12" font-weight="700" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">559.0 MiB</text>
+  <rect x="609.6" y="154.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="609.6" y="154.0" width="150.3" height="26.0" fill="#EA580C" rx="5" opacity="0.22" />
+  <rect x="609.6" y="176.0" width="150.3" height="4.0" fill="#EA580C" rx="2" />
+  <text x="685.0" y="171.0" fill="#0F172A" font-size="12" font-weight="700" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">559.8 MiB</text>
+  <rect x="772.4" y="154.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="772.4" y="154.0" width="150.3" height="26.0" fill="#BE185D" rx="5" opacity="0.22" />
+  <rect x="772.4" y="176.0" width="150.3" height="4.0" fill="#BE185D" rx="2" />
+  <text x="847.8" y="171.0" fill="#0F172A" font-size="12" font-weight="700" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">559.9 MiB</text>
+  <rect x="935.2" y="154.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="935.2" y="154.0" width="150.8" height="26.0" fill="#2563EB" rx="5" opacity="0.22" />
+  <rect x="935.2" y="176.0" width="150.8" height="4.0" fill="#2563EB" rx="2" />
+  <text x="1010.6" y="171.0" fill="#0F172A" font-size="12" font-weight="700" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">561.8 MiB</text>
+  <line x1="28.0" y1="184.0" x2="1092.0" y2="184.0" stroke="#F1F5F9" stroke-width="1" />
+  <text x="28.0" y="207.0" fill="#0F172A" font-size="13" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">bfs/rmat20-1t</text>
+  <rect x="284.0" y="190.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="284.0" y="190.0" width="150.5" height="26.0" fill="#475569" rx="5" opacity="0.22" />
+  <rect x="284.0" y="212.0" width="150.5" height="4.0" fill="#475569" rx="2" />
+  <text x="359.4" y="207.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">263.2 MiB</text>
+  <rect x="446.8" y="190.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="446.8" y="190.0" width="149.2" height="26.0" fill="#0D9488" rx="5" opacity="0.22" />
+  <rect x="446.8" y="212.0" width="149.2" height="4.0" fill="#0D9488" rx="2" />
+  <text x="522.2" y="207.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">260.9 MiB</text>
+  <rect x="609.6" y="190.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="609.6" y="190.0" width="147.5" height="26.0" fill="#EA580C" rx="5" opacity="0.22" />
+  <rect x="609.6" y="212.0" width="147.5" height="4.0" fill="#EA580C" rx="2" />
+  <text x="685.0" y="207.0" fill="#0F172A" font-size="12" font-weight="700" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">258.0 MiB</text>
+  <rect x="772.4" y="190.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="772.4" y="190.0" width="148.2" height="26.0" fill="#BE185D" rx="5" opacity="0.22" />
+  <rect x="772.4" y="212.0" width="148.2" height="4.0" fill="#BE185D" rx="2" />
+  <text x="847.8" y="207.0" fill="#0F172A" font-size="12" font-weight="700" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">259.1 MiB</text>
+  <rect x="935.2" y="190.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="935.2" y="190.0" width="150.8" height="26.0" fill="#2563EB" rx="5" opacity="0.22" />
+  <rect x="935.2" y="212.0" width="150.8" height="4.0" fill="#2563EB" rx="2" />
+  <text x="1010.6" y="207.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">263.7 MiB</text>
+  <line x1="28.0" y1="220.0" x2="1092.0" y2="220.0" stroke="#F1F5F9" stroke-width="1" />
+  <text x="28.0" y="243.0" fill="#0F172A" font-size="13" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">zlib/silesia</text>
+  <rect x="284.0" y="226.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="284.0" y="226.0" width="117.6" height="26.0" fill="#475569" rx="5" opacity="0.22" />
+  <rect x="284.0" y="248.0" width="117.6" height="4.0" fill="#475569" rx="2" />
+  <text x="359.4" y="243.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">70.4 MiB</text>
+  <rect x="446.8" y="226.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="446.8" y="226.0" width="114.5" height="26.0" fill="#0D9488" rx="5" opacity="0.22" />
+  <rect x="446.8" y="248.0" width="114.5" height="4.0" fill="#0D9488" rx="2" />
+  <text x="522.2" y="243.0" fill="#0F172A" font-size="12" font-weight="700" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">68.5 MiB</text>
+  <rect x="609.6" y="226.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="609.6" y="226.0" width="115.8" height="26.0" fill="#EA580C" rx="5" opacity="0.22" />
+  <rect x="609.6" y="248.0" width="115.8" height="4.0" fill="#EA580C" rx="2" />
+  <text x="685.0" y="243.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">69.3 MiB</text>
+  <rect x="772.4" y="226.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="772.4" y="226.0" width="150.8" height="26.0" fill="#BE185D" rx="5" opacity="0.22" />
+  <rect x="772.4" y="248.0" width="150.8" height="4.0" fill="#BE185D" rx="2" />
+  <text x="847.8" y="243.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">90.2 MiB</text>
+  <rect x="935.2" y="226.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="935.2" y="226.0" width="114.6" height="26.0" fill="#2563EB" rx="5" opacity="0.22" />
+  <rect x="935.2" y="248.0" width="114.6" height="4.0" fill="#2563EB" rx="2" />
+  <text x="1010.6" y="243.0" fill="#0F172A" font-size="12" font-weight="700" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">68.6 MiB</text>
+  <line x1="28.0" y1="256.0" x2="1092.0" y2="256.0" stroke="#F1F5F9" stroke-width="1" />
+  <text x="28.0" y="279.0" fill="#0F172A" font-size="13" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">mini-sql/tpch</text>
+  <rect x="284.0" y="262.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="284.0" y="262.0" width="150.8" height="26.0" fill="#475569" rx="5" opacity="0.22" />
+  <rect x="284.0" y="284.0" width="150.8" height="4.0" fill="#475569" rx="2" />
+  <text x="359.4" y="279.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">63.1 MiB</text>
+  <rect x="446.8" y="262.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="446.8" y="262.0" width="146.2" height="26.0" fill="#0D9488" rx="5" opacity="0.22" />
+  <rect x="446.8" y="284.0" width="146.2" height="4.0" fill="#0D9488" rx="2" />
+  <text x="522.2" y="279.0" fill="#0F172A" font-size="12" font-weight="700" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">61.2 MiB</text>
+  <rect x="609.6" y="262.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="609.6" y="262.0" width="148.5" height="26.0" fill="#EA580C" rx="5" opacity="0.22" />
+  <rect x="609.6" y="284.0" width="148.5" height="4.0" fill="#EA580C" rx="2" />
+  <text x="685.0" y="279.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">62.1 MiB</text>
+  <rect x="772.4" y="262.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="772.4" y="262.0" width="148.3" height="26.0" fill="#BE185D" rx="5" opacity="0.22" />
+  <rect x="772.4" y="284.0" width="148.3" height="4.0" fill="#BE185D" rx="2" />
+  <text x="847.8" y="279.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">62.0 MiB</text>
+  <rect x="935.2" y="262.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="935.2" y="262.0" width="146.8" height="26.0" fill="#2563EB" rx="5" opacity="0.22" />
+  <rect x="935.2" y="284.0" width="146.8" height="4.0" fill="#2563EB" rx="2" />
+  <text x="1010.6" y="279.0" fill="#0F172A" font-size="12" font-weight="700" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">61.4 MiB</text>
+  <line x1="28.0" y1="292.0" x2="1092.0" y2="292.0" stroke="#F1F5F9" stroke-width="1" />
+  <text x="28.0" y="315.0" fill="#0F172A" font-size="13" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">jq/access/compact/4t</text>
+  <rect x="284.0" y="298.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="284.0" y="298.0" width="150.8" height="26.0" fill="#475569" rx="5" opacity="0.22" />
+  <rect x="284.0" y="320.0" width="150.8" height="4.0" fill="#475569" rx="2" />
+  <text x="359.4" y="315.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">38.3 MiB</text>
+  <rect x="446.8" y="298.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="446.8" y="298.0" width="121.4" height="26.0" fill="#0D9488" rx="5" opacity="0.22" />
+  <rect x="446.8" y="320.0" width="121.4" height="4.0" fill="#0D9488" rx="2" />
+  <text x="522.2" y="315.0" fill="#0F172A" font-size="12" font-weight="700" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">30.8 MiB</text>
+  <rect x="609.6" y="298.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="609.6" y="298.0" width="135.3" height="26.0" fill="#EA580C" rx="5" opacity="0.22" />
+  <rect x="609.6" y="320.0" width="135.3" height="4.0" fill="#EA580C" rx="2" />
+  <text x="685.0" y="315.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">34.4 MiB</text>
+  <rect x="772.4" y="298.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="772.4" y="298.0" width="134.7" height="26.0" fill="#BE185D" rx="5" opacity="0.22" />
+  <rect x="772.4" y="320.0" width="134.7" height="4.0" fill="#BE185D" rx="2" />
+  <text x="847.8" y="315.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">34.2 MiB</text>
+  <rect x="935.2" y="298.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="935.2" y="298.0" width="124.9" height="26.0" fill="#2563EB" rx="5" opacity="0.22" />
+  <rect x="935.2" y="320.0" width="124.9" height="4.0" fill="#2563EB" rx="2" />
+  <text x="1010.6" y="315.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">31.7 MiB</text>
+  <line x1="28.0" y1="328.0" x2="1092.0" y2="328.0" stroke="#F1F5F9" stroke-width="1" />
+  <text x="28.0" y="351.0" fill="#0F172A" font-size="13" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">mini-uv/crates-10k</text>
+  <rect x="284.0" y="334.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="284.0" y="334.0" width="147.8" height="26.0" fill="#475569" rx="5" opacity="0.22" />
+  <rect x="284.0" y="356.0" width="147.8" height="4.0" fill="#475569" rx="2" />
+  <text x="359.4" y="351.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">26.0 MiB</text>
+  <rect x="446.8" y="334.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="446.8" y="334.0" width="137.1" height="26.0" fill="#0D9488" rx="5" opacity="0.22" />
+  <rect x="446.8" y="356.0" width="137.1" height="4.0" fill="#0D9488" rx="2" />
+  <text x="522.2" y="351.0" fill="#0F172A" font-size="12" font-weight="700" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">24.1 MiB</text>
+  <rect x="609.6" y="334.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="609.6" y="334.0" width="141.0" height="26.0" fill="#EA580C" rx="5" opacity="0.22" />
+  <rect x="609.6" y="356.0" width="141.0" height="4.0" fill="#EA580C" rx="2" />
+  <text x="685.0" y="351.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">24.8 MiB</text>
+  <rect x="772.4" y="334.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="772.4" y="334.0" width="143.0" height="26.0" fill="#BE185D" rx="5" opacity="0.22" />
+  <rect x="772.4" y="356.0" width="143.0" height="4.0" fill="#BE185D" rx="2" />
+  <text x="847.8" y="351.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">25.2 MiB</text>
+  <rect x="935.2" y="334.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="935.2" y="334.0" width="150.8" height="26.0" fill="#2563EB" rx="5" opacity="0.22" />
+  <rect x="935.2" y="356.0" width="150.8" height="4.0" fill="#2563EB" rx="2" />
+  <text x="1010.6" y="351.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">26.5 MiB</text>
+  <line x1="28.0" y1="364.0" x2="1092.0" y2="364.0" stroke="#F1F5F9" stroke-width="1" />
+  <text x="28.0" y="387.0" fill="#0F172A" font-size="13" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">http/plaintext/4w</text>
+  <rect x="284.0" y="370.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="284.0" y="370.0" width="150.8" height="26.0" fill="#475569" rx="5" opacity="0.22" />
+  <rect x="284.0" y="392.0" width="150.8" height="4.0" fill="#475569" rx="2" />
+  <text x="359.4" y="387.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">18.8 MiB</text>
+  <rect x="446.8" y="370.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="446.8" y="370.0" width="93.2" height="26.0" fill="#0D9488" rx="5" opacity="0.22" />
+  <rect x="446.8" y="392.0" width="93.2" height="4.0" fill="#0D9488" rx="2" />
+  <text x="522.2" y="387.0" fill="#0F172A" font-size="12" font-weight="700" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">11.6 MiB</text>
+  <rect x="609.6" y="370.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="609.6" y="370.0" width="118.9" height="26.0" fill="#EA580C" rx="5" opacity="0.22" />
+  <rect x="609.6" y="392.0" width="118.9" height="4.0" fill="#EA580C" rx="2" />
+  <text x="685.0" y="387.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">14.8 MiB</text>
+  <rect x="772.4" y="370.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="772.4" y="370.0" width="102.9" height="26.0" fill="#BE185D" rx="5" opacity="0.22" />
+  <rect x="772.4" y="392.0" width="102.9" height="4.0" fill="#BE185D" rx="2" />
+  <text x="847.8" y="387.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">12.8 MiB</text>
+  <rect x="935.2" y="370.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="935.2" y="370.0" width="96.8" height="26.0" fill="#2563EB" rx="5" opacity="0.22" />
+  <rect x="935.2" y="392.0" width="96.8" height="4.0" fill="#2563EB" rx="2" />
+  <text x="1010.6" y="387.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">12.0 MiB</text>
+  <line x1="28.0" y1="400.0" x2="1092.0" y2="400.0" stroke="#F1F5F9" stroke-width="1" />
+  <text x="28.0" y="423.0" fill="#0F172A" font-size="13" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">raster2d/tiger</text>
+  <rect x="284.0" y="406.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="284.0" y="406.0" width="150.8" height="26.0" fill="#475569" rx="5" opacity="0.22" />
+  <rect x="284.0" y="428.0" width="150.8" height="4.0" fill="#475569" rx="2" />
+  <text x="359.4" y="423.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">7.4 MiB</text>
+  <rect x="446.8" y="406.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="446.8" y="406.0" width="111.9" height="26.0" fill="#0D9488" rx="5" opacity="0.22" />
+  <rect x="446.8" y="428.0" width="111.9" height="4.0" fill="#0D9488" rx="2" />
+  <text x="522.2" y="423.0" fill="#0F172A" font-size="12" font-weight="700" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">5.5 MiB</text>
+  <rect x="609.6" y="406.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="609.6" y="406.0" width="129.1" height="26.0" fill="#EA580C" rx="5" opacity="0.22" />
+  <rect x="609.6" y="428.0" width="129.1" height="4.0" fill="#EA580C" rx="2" />
+  <text x="685.0" y="423.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">6.3 MiB</text>
+  <rect x="772.4" y="406.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="772.4" y="406.0" width="127.8" height="26.0" fill="#BE185D" rx="5" opacity="0.22" />
+  <rect x="772.4" y="428.0" width="127.8" height="4.0" fill="#BE185D" rx="2" />
+  <text x="847.8" y="423.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">6.2 MiB</text>
+  <rect x="935.2" y="406.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="935.2" y="406.0" width="115.9" height="26.0" fill="#2563EB" rx="5" opacity="0.22" />
+  <rect x="935.2" y="428.0" width="115.9" height="4.0" fill="#2563EB" rx="2" />
+  <text x="1010.6" y="423.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">5.7 MiB</text>
+  <line x1="28.0" y1="436.0" x2="1092.0" y2="436.0" stroke="#F1F5F9" stroke-width="1" />
+  <text x="28.0" y="459.0" fill="#0F172A" font-size="13" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">mini-wasm/coremark</text>
+  <rect x="284.0" y="442.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="284.0" y="442.0" width="150.8" height="26.0" fill="#475569" rx="5" opacity="0.22" />
+  <rect x="284.0" y="464.0" width="150.8" height="4.0" fill="#475569" rx="2" />
+  <text x="359.4" y="459.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">4.0 MiB</text>
+  <rect x="446.8" y="442.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="446.8" y="442.0" width="65.6" height="26.0" fill="#0D9488" rx="5" opacity="0.22" />
+  <rect x="446.8" y="464.0" width="65.6" height="4.0" fill="#0D9488" rx="2" />
+  <text x="522.2" y="459.0" fill="#0F172A" font-size="12" font-weight="700" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">1.7 MiB</text>
+  <rect x="609.6" y="442.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="609.6" y="442.0" width="96.6" height="26.0" fill="#EA580C" rx="5" opacity="0.22" />
+  <rect x="609.6" y="464.0" width="96.6" height="4.0" fill="#EA580C" rx="2" />
+  <text x="685.0" y="459.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">2.6 MiB</text>
+  <rect x="772.4" y="442.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="772.4" y="442.0" width="89.6" height="26.0" fill="#BE185D" rx="5" opacity="0.22" />
+  <rect x="772.4" y="464.0" width="89.6" height="4.0" fill="#BE185D" rx="2" />
+  <text x="847.8" y="459.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">2.4 MiB</text>
+  <rect x="935.2" y="442.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="935.2" y="442.0" width="72.1" height="26.0" fill="#2563EB" rx="5" opacity="0.22" />
+  <rect x="935.2" y="464.0" width="72.1" height="4.0" fill="#2563EB" rx="2" />
+  <text x="1010.6" y="459.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">1.9 MiB</text>
+  <line x1="28.0" y1="472.0" x2="1092.0" y2="472.0" stroke="#F1F5F9" stroke-width="1" />
+  <text x="28.0" y="495.0" fill="#0F172A" font-size="13" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">cdcl-sat/3col120_5_2</text>
+  <rect x="284.0" y="478.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="284.0" y="478.0" width="150.8" height="26.0" fill="#475569" rx="5" opacity="0.22" />
+  <rect x="284.0" y="500.0" width="150.8" height="4.0" fill="#475569" rx="2" />
+  <text x="359.4" y="495.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">3.9 MiB</text>
+  <rect x="446.8" y="478.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="446.8" y="478.0" width="62.9" height="26.0" fill="#0D9488" rx="5" opacity="0.22" />
+  <rect x="446.8" y="500.0" width="62.9" height="4.0" fill="#0D9488" rx="2" />
+  <text x="522.2" y="495.0" fill="#0F172A" font-size="12" font-weight="700" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">1.6 MiB</text>
+  <rect x="609.6" y="478.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="609.6" y="478.0" width="92.8" height="26.0" fill="#EA580C" rx="5" opacity="0.22" />
+  <rect x="609.6" y="500.0" width="92.8" height="4.0" fill="#EA580C" rx="2" />
+  <text x="685.0" y="495.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">2.4 MiB</text>
+  <rect x="772.4" y="478.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="772.4" y="478.0" width="93.8" height="26.0" fill="#BE185D" rx="5" opacity="0.22" />
+  <rect x="772.4" y="500.0" width="93.8" height="4.0" fill="#BE185D" rx="2" />
+  <text x="847.8" y="495.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">2.4 MiB</text>
+  <rect x="935.2" y="478.0" width="150.8" height="26.0" fill="#F1F5F9" rx="5" />
+  <rect x="935.2" y="478.0" width="65.5" height="26.0" fill="#2563EB" rx="5" opacity="0.22" />
+  <rect x="935.2" y="500.0" width="65.5" height="4.0" fill="#2563EB" rx="2" />
+  <text x="1010.6" y="495.0" fill="#0F172A" font-size="12" font-weight="500" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">1.7 MiB</text>
+</svg>

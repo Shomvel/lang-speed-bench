@@ -274,6 +274,14 @@ def cmd_export(args):
     subprocess.run(cmd, cwd=ROOT, check=True)
 
 
+def cmd_charts(args):
+    from harness import charts
+    run_dir = args.run or LATEST_RUN
+    out_dir = args.out or (ROOT / "charts")
+    for path in charts.render_all(run_dir, out_dir, git=args.git, check=args.check):
+        print(path)
+
+
 def cmd_test(_args):
     subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
                    cwd=ROOT, check=True)
@@ -342,6 +350,13 @@ def build_parser():
     p_exp.add_argument("--table", choices=("cases", "builds", "symbols", "rotations"), default="cases")
     p_exp.add_argument("--git", action="store_true", help="also verify Git provenance")
     p_exp.set_defaults(func=cmd_export)
+
+    p_cht = sub.add_parser("charts", help="generate or check SVG bar charts from verified receipts")
+    p_cht.add_argument("run", nargs="?", type=Path, help=f"receipt dir (default: {LATEST_RUN.relative_to(ROOT)})")
+    p_cht.add_argument("--out", type=Path, help="output directory (default: charts/)")
+    p_cht.add_argument("--git", action="store_true", help="also verify Git provenance")
+    p_cht.add_argument("--check", action="store_true", help="fail if committed SVG charts are stale")
+    p_cht.set_defaults(func=cmd_charts)
 
     p_tst = sub.add_parser("test", help="run the harness unit test suite")
     p_tst.set_defaults(func=cmd_test)

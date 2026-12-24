@@ -45,9 +45,12 @@ low server CPU. The probes do not measure clock frequency directly. See
 
 ### Balanced 10-workload view
 
-Run `./bench summary` to reproduce this table. Each workload receives equal
-weight (geometric mean of unflagged speedups vs C++ `1.00×`; `s/t` shows
-scored vs total cases in that workload):
+![Speed relative to C++ (paired-v2)](charts/speed.svg)
+
+Run `./bench summary` (or `./bench charts` to regenerate the SVGs) to
+reproduce these numbers. Each workload receives equal weight (geometric mean
+of unflagged speedups vs C++ `1.00×`; `s/t` shows scored vs total cases in
+that workload):
 
 | Workload | Cases | blood [safe] | cpp [unchecked] | rust [safe] | zig-safe [safe] | zig-fast [unchecked] |
 |---|---:|---:|---:|---:|---:|---:|
@@ -176,6 +179,8 @@ BFS diagnostic (ms, unscored). Decode includes launch and one input read. Each t
 
 ### Build cost and size
 
+![Build speed and binary size](charts/builds.svg)
+
 Build budget: CPUs 0–7; up to eight C++ compiles before the link. No DWARF debug sections in any measured executable.
 
 One release binary per configuration:
@@ -187,6 +192,10 @@ One release binary per configuration:
 | rust | 7.382 | 4.826 | 596920 | 463487 |
 | zig-safe | 18.852 | 7.027 | 381368 | 305754 |
 | zig-fast | 17.145 | 5.273 | 220280 | 185945 |
+
+### Peak memory overview
+
+![Median peak memory (RSS, MiB)](charts/memory.svg)
 
 ## Execution and limits
 
@@ -244,6 +253,7 @@ Use the unified `./bench` CLI (Python 3.11+, zero external dependencies):
 ./bench doctor     # Check local OS/CPU/RAM/Docker/image readiness
 ./bench verify     # Replay & verify the published paired-v2 receipt (< 1s, no compiler)
 ./bench summary    # Print the balanced 10-workload summary table
+./bench charts     # Regenerate charts/{speed,builds,memory}.svg from verified receipts
 ./bench test       # Run the harness unit test suite
 ```
 
