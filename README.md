@@ -8,6 +8,7 @@ and CPU below.
 
 [Run and raw data](results/20261224-linux-x86_64-v3/) ·
 [Reproduce](#reproduce) · [Rules](SPEC/rules.md) ·
+[Fairness](SPEC/fairness.md) ·
 [Alignment and limitations](SPEC/alignment.md) · [Earlier runs](results/README.md)
 
 ## Results
