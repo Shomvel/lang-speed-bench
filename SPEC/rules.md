@@ -34,6 +34,9 @@ overrides, PGO, host-specific flags or output caches.
 
 ## Reproduction and review
 
+See [the implementation alignment notes](alignment.md) for the full-suite
+check counts, source layout, allocator details and limits of symbol analysis.
+
 Use two discarded warmups and 15 or 25 measured rotations. Pin serial jobs to
 CPU 2 and four-way jobs to 0–3; reserve 4–7 for wrk. Publish every measured
 sample, including outliers. Report median, MAD, IQR and directionally consistent
