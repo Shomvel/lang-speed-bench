@@ -92,6 +92,10 @@ one-pass time differs by ≥ 8% from its scored median, or when the median
 decode time reaches the full scored 1t median. These checks protect the
 diagnostic table only; they do not discard scored samples.
 
+The [separate allocation diagnostic](../results/diagnostics/paired-v2/bfs/)
+records where minor faults recur on 1tx8. It uses one instrumented C++
+copy and unmodified controls; none of its observations enter the main run.
+
 ## Oracle
 
 For each root emit little-endian u32 root, unreachable count, number of

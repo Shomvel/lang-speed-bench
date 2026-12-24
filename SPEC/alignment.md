@@ -118,6 +118,10 @@ Blood package files are not separate translation units in the Rust sense.
   show three extra OS threads for C++, Rust and Zig and four for Blood,
   whose runtime also starts a rescue thread. The [extra passes](05-bfs.md#separate-diagnostics)
   estimate traversal cost separately from the scored process time.
+  In the [separate R-MAT allocation check](../results/diagnostics/paired-v2/bfs/),
+  C++ incurred about 3,050 minor faults per additional serial pass in
+  the per-level step. The glibc arena contracted after large batches.
+  Each lane still starts a level with 256 entries in all four ports.
 - **Raster:** nonnegative span endpoints, tile indexes and compositing
   arithmetic use unsigned integers. Edge deltas, signed winding and
   crossing arithmetic retain their signs. C++ uses native-width tile and
