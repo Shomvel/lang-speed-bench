@@ -6,6 +6,7 @@ describe the current method. See also the [host requirements](../env/README.md).
 
 | Run | Measured workloads | Rounds | Cases | Builds | Samples | Checks/build |
 |---|---|---:|---:|---:|---:|---:|
+| [Paired v2](20261224-linux-x86_64-v3-paired-v2/report.md) | All ten workloads | 25 | 36 | 5 | 4,500 | 98 |
 | [Paired v1](20261224-linux-x86_64-v3-paired-v1/report.md) | All ten workloads | 25 | 36 | 5 | 4,500 | 98 |
 | [Original full run](20261224-linux-x86_64-v3/report.md) | All ten workloads | 25 | 36 | 5 | 4,500 | 76 |
 | [M1 pilot](20261224-linux-x86_64-v3-m1/report.md) | Inflate | 15 | 2 | 5 | 150 | 26 |
@@ -17,7 +18,7 @@ From a full Git clone, run this from the repository root. No Linux guest,
 compiler, network or additional Python package is needed to replay receipts.
 
 ```sh
-python3 -B harness/verify_results.py --git results/20261224-linux-x86_64-v3-paired-v1
+python3 -B harness/verify_results.py --git results/20261224-linux-x86_64-v3-paired-v2
 ```
 
 The verifier reads four files covered by `SHA256SUMS`:
@@ -61,6 +62,112 @@ as its only argument. It verifies the run before writing CSV:
 - On v1, missing probes have no rows. See [what v1 missed](../SPEC/fairness.md#what-paired-v1-missed).
   On v2, the script checks that the combined `probe`, `tail` and `startup`
   decisions agree with the published ones for every comparison.
+
+### What was withheld (paired v2)
+
+Of 144 comparisons against C++ in [paired v2](20261224-linux-x86_64-v3-paired-v2/),
+we report **75** speed ratios and withhold **69**. There were 27 `startup`,
+25 `split`, 24 `tail`, 8 `probe`, 3 `spread` and 1 `drift` flags; a
+comparison can have several. No comparison triggered `client` or `load`.
+Sixteen C++ reference cells also show flags; they are excluded from the
+144 comparisons. All five clean executables match the candidate executables
+in the [36-case same-guest A/B comparison](diagnostics/paired-v2/)
+byte-for-byte.
+
+- **HTTP (24 withheld, 16 by `tail` alone):** all 250 four-worker plaintext
+  and JSON windows met the CPU criteria (median client use 2.80–2.99 cores,
+  server 3.95–3.96) and throughput central gaps were 0.6–2.6%. Batch
+  `p99_us` crossed the `tail` limit (P80/P20 − 1 ≥ 20% or IQR/median ≥ 10%)
+  on all six routes, including C++ (relative IQR 11.0–31.0%). Both `health`
+  routes also triggered `split`, plus `drift` for Blood 1w and `spread` for
+  Zig Safe 4w.
+- **Short commands (27 withheld, 23 by `startup` alone):** seven cases had
+  a file median under 5 ms: `jq/mixed/name/1t` (all except Zig Safe at
+  5.98 ms), `jq/mixed/name/4t`, `jq/mixed/select/4t`, `jq/mixed/compact/4t`
+  (also `split`), `jq/twitter/compact/1t`, `jq/citm_catalog/compact/1t` and
+  `cdcl-sat/3col60_5_9`.
+- **Core-speed probes and slow B+ tree rounds (8 withheld):** both B+ tree
+  cases crossed the v2 `probe` span and IQR thresholds despite small
+  adjacent probe steps (central gaps 2.4–5.3%, below the v1 8% step limit).
+  On `btree/ycsb10m-key16`, rounds 1–5 also ran in 18.19–37.56 s versus
+  7.57–15.79 s in rounds 6–25, triggering `split` on all five builds (plus
+  `spread` on Zig Fast). All 23 serial observations in the run at or above
+  2× their case/build median occurred in rounds 1–5 of `btree/ycsb10m-key16`.
+  By contrast, `zlib/silesia` had probe P80/P20 spans of 3.1–5.2% and all
+  four comparisons are reportable.
+- **Other serial splits and spread (10 withheld):** `mini-wasm/coremark`
+  (C++ central gap 14.6%, Blood 12.5%, Zig Safe 37.3%), `mini-sql/tpch`
+  (central gaps 10.3–26.6% across all five builds), `jq/access/name/4t`
+  (Rust 9.0%) and `bfs/rmat20-4t` (Zig Safe `spread`).
+
+Slowest single round per build on the two probe-flagged B+ tree cases and
+`zlib/silesia` (times in s, probes in ms; leave-one-out relative change on
+paired ratios was −0.39% to +0.19% on `u64`, −1.15% to +0.32% on `key16`
+and −0.13% to +0.05% on `silesia`):
+
+| Case | Build | Median wall s | Slowest round | Wall s | CPU s | Probe / median ms | Involuntary switches / median | Probe P80/P20 − 1 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| btree/ycsb10m-u64 | Blood | 9.095 | 10 | 11.696 | 11.685 | 1.607 / 1.386 | 31 / 27 | 12.7% |
+| btree/ycsb10m-u64 | C++ | 6.666 | 4 | 8.738 | 8.732 | 1.516 / 1.430 | 26 / 21 | 12.6% |
+| btree/ycsb10m-u64 | Rust | 8.685 | 10 | 10.782 | 10.772 | 1.518 / 1.411 | 47 / 26 | 10.8% |
+| btree/ycsb10m-u64 | Zig Safe | 7.620 | 5 | 9.850 | 9.844 | 1.548 / 1.398 | 32 / 21 | 10.9% |
+| btree/ycsb10m-u64 | Zig Fast | 7.070 | 10 | 11.149 | 11.139 | 1.564 / 1.395 | 36 / 22 | 11.2% |
+| btree/ycsb10m-key16 | Blood | 11.770 | 1 | 37.558 | 31.376 | 1.587 / 1.460 | 107 / 28 | 14.9% |
+| btree/ycsb10m-key16 | C++ | 9.722 | 3 | 29.031 | 28.399 | 1.630 / 1.481 | 76 / 26 | 15.4% |
+| btree/ycsb10m-key16 | Rust | 10.743 | 2 | 31.607 | 30.673 | 1.653 / 1.478 | 74 / 33 | 14.4% |
+| btree/ycsb10m-key16 | Zig Safe | 10.310 | 1 | 30.427 | 27.384 | 1.641 / 1.432 | 71 / 26 | 15.6% |
+| btree/ycsb10m-key16 | Zig Fast | 9.684 | 1 | 29.176 | 28.205 | 1.783 / 1.485 | 55 / 26 | 15.7% |
+| zlib/silesia | Blood | 1.336 | 10 | 1.399 | 1.399 | 1.521 / 1.420 | 3 / 12 | 3.1% |
+| zlib/silesia | C++ | 1.316 | 11 | 1.376 | 1.375 | 1.463 / 1.407 | 4 / 20 | 3.4% |
+| zlib/silesia | Rust | 1.364 | 12 | 1.424 | 1.420 | 1.474 / 1.413 | 16 / 16 | 4.7% |
+| zlib/silesia | Zig Safe | 1.378 | 16 | 1.443 | 1.442 | 1.441 / 1.432 | 4 / 18 | 5.2% |
+| zlib/silesia | Zig Fast | 1.323 | 10 | 1.394 | 1.391 | 1.499 / 1.419 | 22 / 19 | 3.5% |
+
+In the slow `btree/ycsb10m-key16` rounds, wall time, process CPU time,
+core-speed probes and involuntary context switches all rose together; the
+records retain every observation and withhold the ratios under the preset
+`split` and `probe` rules without asserting a host cause.
+
+### BFS measurement blocks (paired v2)
+
+The warmed 15-round diagnostic block (375 invocations, 825 CPU probes) ran
+next to the scored BFS block. Unlike v1, every decode-only median stayed
+well below the scored 1t median, but all 15 diagnostic estimates triggered
+a preset flag (11 `spread`, 5 `drift`; Zig Fast 1t triggered both) and are
+replaced by flags in [report.md](20261224-linux-x86_64-v3-paired-v2/report.md).
+The raw medians in ms from
+[env.json](20261224-linux-x86_64-v3-paired-v2/env.json) and
+[summary.json](20261224-linux-x86_64-v3-paired-v2/summary.json) are:
+
+| Build | Diagnostic decode | Diagnostic 1t | Scored 1t | Diagnostic 4t | Scored 4t |
+|---|---:|---:|---:|---:|---:|
+| Blood | 170.74 | 264.11 | 292.08 | 237.28 | 247.89 |
+| C++ | 170.48 | 261.00 | 291.42 | 235.81 | 244.01 |
+| Rust | 171.45 | 274.21 | 305.82 | 243.40 | 252.00 |
+| Zig Safe | 186.20 | 309.46 | 346.89 | 273.37 | 292.77 |
+| Zig Fast | 169.80 | 278.29 | 313.64 | 234.92 | 249.93 |
+
+Diagnostic 1t ran 9.6–11.3% faster than scored 1t, crossing the 8% `drift`
+limit on all five builds. Decode and 4t extra-pass series crossed the
+`spread` limits (IQR/median ≥ 10% or P80/P20 − 1 ≥ 20%).
+
+### Sensitivity to round order (paired v2)
+
+```sh
+python3 -B results/diagnostics/sensitivity.py results/20261224-linux-x86_64-v3-paired-v2
+```
+
+| Comparison group | Count | Balanced flip | Blocks straddle | Omissions straddle | Omission shift ≥5% |
+|---|---:|---:|---:|---:|---:|
+| Reportable | 75 | 0 | 6 | 1 | 0 |
+| Withheld | 69 | 1 | 9 | 1 | 0 |
+
+Zero reportable comparisons flipped sides on the first 20 balanced rounds
+or shifted by 5% across five-round omissions. Six reportable comparisons
+straddled 1 across five-round blocks (`zlib/silesia` Zig Fast,
+`bfs/rmat20-1t` Blood, `bfs/rmat20-4t` Blood/Rust/Zig Fast and
+`mini-uv/crates-10k` Zig Fast); only `bfs/rmat20-4t` Blood (0.99×)
+straddled 1 across block omissions. Treat these as near ties.
 
 ## Reading paired v1
 
@@ -257,7 +364,7 @@ On the native Linux host described in the [environment guide](../env/README.md),
 choose one of the published directories and a new output path. For example:
 
 ```sh
-python3 -B harness/reproduce.py results/20261224-linux-x86_64-v3-paired-v1 ./out
+python3 -B harness/reproduce.py results/20261224-linux-x86_64-v3-paired-v2 ./out
 ```
 
 This executes code from the recorded Git revision. It checks the baseline
@@ -280,7 +387,7 @@ Use one directory at a time. The exporter checks the original receipts
 before printing anything to stdout; diagnostic messages go to stderr.
 
 ```sh
-run=results/20261224-linux-x86_64-v3-paired-v1
+run=results/20261224-linux-x86_64-v3-paired-v2
 python3 -B harness/export.py --git "$run" > cases.csv
 python3 -B harness/export.py --table builds "$run" > builds.csv
 python3 -B harness/export.py --table symbols "$run" > symbols.csv
@@ -292,12 +399,12 @@ python3 -B harness/export.py --table rotations "$run" > rotations.csv
   over C++. HTTP p99 is in microseconds per batch, with the request count
   alongside. Resource columns are medians. The peak memory column sums
   worker peaks **within** each measurement before taking the median.
-- In paired v1, read `speedup_vs_cpp` for reportable comparisons. It is
+- In paired v1 and v2, read `speedup_vs_cpp` for reportable comparisons. It is
   **blank** when `flags` lists one or more reasons. The diagnostic
   `paired_median` and `ratio_of_medians` remain available to explain
   disagreements. `probe_ns` measures time for a fixed amount of work on
-  the serial CPU, not clock frequency. HTTP includes both burst sizes,
-  `client_cores` and `server_cores`.
+  the worker CPUs (median across cores for parallel cases in v2), not clock
+  frequency. HTTP includes both burst sizes, `client_cores` and `server_cores`.
 - `profile_*` columns come from a separate invocation. For HTTP, divide by
   that row's `profile_requests` for per-request counters. For other workloads
   each count covers the entire command, including all shards. Blank cells
