@@ -6,11 +6,19 @@ Each language can use its own types, standard containers and control flow.
 C++ is the reference. Rust and Blood each have one release configuration;
 Zig runs the same source with safety checks both on and off.
 
-[Report](results/20261224-linux-x86_64-v3-paired-v1/report.md) · [Raw data](results/20261224-linux-x86_64-v3-paired-v1/) · [Reproduce](#reproduce) ·
+[Historical v1 report](results/20261224-linux-x86_64-v3-paired-v1/report.md) · [Raw data](results/20261224-linux-x86_64-v3-paired-v1/) · [Reproduce](#reproduce) ·
 [Rules](SPEC/rules.md) · [Fairness](SPEC/fairness.md) ·
 [Implementation notes](SPEC/alignment.md) · [All runs](results/README.md)
 
-## Results · paired v1
+## Current protocol · paired v2
+
+[Paired v2](SPEC/rules.md#paired-comparisons-paired-v2) checks every
+worker CPU, latency variability and process startup before reporting a
+ratio. It uses the same CPU budget and no DWARF for all five builds.
+See [what v1 missed](SPEC/fairness.md#what-paired-v1-missed): 31 more
+historical ratios hit a new limit, including Zig Fast on Silesia.
+
+## Historical results · paired v1
 
 One offline guest built [the measured revision](https://github.com/Shomvel/lang-speed-bench/tree/43316d3d789d64cadabe8f345751bb1e6c438ffc).
 Every build passed **98 independent checks**, including 26 expected
@@ -36,11 +44,9 @@ the rounds, see [sensitivity to round order](results/README.md#sensitivity-to-ro
 Seventeen rows come from the JSON workload. A win count would give
 that workload disproportionate weight.
 
-The two cases highlighted in the [original audit](SPEC/fairness.md#3-measurement-hygiene)
-passed the checks in this run. Blood took 35.75 ms on `jq/access/select/1t`
-versus 41.38 ms for C++ (paired ratio 1.147×). Zig Fast and C++ were
-close on `zlib/silesia` (0.990×). These are within-run comparisons.
-The historical programs ran on a different guest with a different schedule.
+This table records the old implementation and v1 policy only. The v1
+probe check missed gradual variation and did not cover HTTP or parallel
+commands. Do not interpret this table as a result for the current sources.
 
 | Case | Unit | blood [safe] | cpp [unchecked] | rust [safe] | zig-safe [safe] | zig-fast [unchecked] |
 |---|---|---:|---:|---:|---:|---:|
@@ -235,6 +241,6 @@ from the returned samples and verifies all five file roles.
 Language adapters live in [harness/plugins](harness/plugins/). A plugin exposes
 a variant-to-safety mapping and a build plan, and supplies a driver implementing
 `EXE WORKLOAD MODE FILE [FILE ...]`. Each new language provides its own sources
-beside the others. The paired-v1 contract covers the five configurations
+beside the others. The paired-v2 contract covers the five configurations
 listed in the [rules](SPEC/rules.md). A new contender needs a corresponding
 build plan, safety and dependency checks and a balanced schedule.

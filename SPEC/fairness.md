@@ -1,15 +1,11 @@
 # Fairness in cross-language benchmarks
 
-Baseline reviewed: [9392ed5](https://github.com/Shomvel/lang-speed-bench/tree/9392ed57c2b3a84aa598d6645c5c85a3c6866cea)
-and its [published run](../results/20261224-linux-x86_64-v3/report.md).
-
-**Implementation status:** the [paired-v1 alignment notes](alignment.md)
-describe the changes in the current sources. The observations below refer
-to the original programs. Source links in the audit point to that snapshot.
-Explanations involving the loader, allocator or CPU clock are hypotheses:
-the historical counter data alone do not isolate their individual effects.
-The [same-guest comparison](../results/diagnostics/implementation/) shows
-what changed when the original and revised binaries ran side by side.
+The current [paired-v2 rules](rules.md#paired-comparisons-paired-v2)
+fix the work, safety constraints and build budget before collecting samples.
+The [implementation notes](alignment.md) cover all ten workloads.
+See [the v1 follow-up](#what-paired-v1-missed) for a reproducible failure
+of the first stability test, and [the original audit](#audit-of-the-9392ed5-baseline)
+for the earlier implementation and measurement issues.
 
 Comparing native languages on the same workload sounds straightforward until
 the first real disassembly and counter audit. Equal output does not imply equal
@@ -102,11 +98,53 @@ the benchmark exists to measure and should never be artificially equalized:
   Report these alongside `user`/`sys` time, minor faults, peak RSS and
   hardware counters.
 
+## What paired v1 missed
+
+The [v1 report](../results/20261224-linux-x86_64-v3-paired-v1/report.md)
+showed Zig Fast at 0.99× C++ on Silesia. **Do not use that ratio to
+compare the implementations.** The speed probe changed gradually across
+rounds. No adjacent step in the central part of either sorted series
+reached 8%, yet the middle 60% of each series spanned almost 19%.
+
+| Silesia probe series | Largest central step | P80 / P20 − 1 | IQR / median |
+|---|---:|---:|---:|
+| C++ | 6.32% | 18.73% | 16.55% |
+| Zig Fast | 4.55% | 19.05% | 14.31% |
+| Both, same CPU | 3.09% | 19.00% | 16.55% |
+| v2 limit (any one suffices) | 8% | 8% | 5% |
+
+Reproduce these values from the verified samples:
+
+```sh
+python3 -B results/diagnostics/stability.py results/20261224-linux-x86_64-v3-paired-v1 > v1.csv
+```
+
+Of 144
+comparisons, v1 withheld 27. Applying just the new checks for which data
+exist flags at least **31 more**: one Silesia comparison, nine with
+unstable HTTP batch p99s and 21 short invocations (17 JSON, four SAT).
+The 52 comparisons without probes in v1 include all HTTP cases and all
+four-core file commands. Missing observations cannot establish stability.
+This is a sensitivity check, not a replacement result for the old binaries.
+The probe measures CPU time for fixed work and cannot identify a clock
+frequency or establish why it changed.
+
+In v2, test each worker CPU after each measured file command and HTTP
+throughput window. Check HTTP latency after warming every socket and
+pinning each client thread to a separate CPU. Run the BFS diagnostics
+next to the scored BFS block, warm all five modes and suppress unstable
+estimates. Keep profiles separate from timing. The [build contract](rules.md#release-build-budget)
+sets the same CPU budget and rejects debug sections in all measured ELFs.
+
 ## Audit of the `9392ed5` baseline
 
 Inspecting all ten workloads, the drivers, the build plans and the hardware
 counters from [20261224-linux-x86_64-v3](../results/20261224-linux-x86_64-v3/)
 identified three categories of distortion in the published baseline.
+The [first implementation comparison](../results/diagnostics/implementation/)
+measured changes from that baseline to the v1 implementations in one guest.
+Loader, allocator and CPU clock explanations are hypotheses unless tested
+separately.
 
 ### 1. Accidental costs and how they were addressed
 
@@ -173,7 +211,7 @@ not measure the isolated cost of a single statement. See also the
   The original ratio of medians for Blood was 0.643. Pairing by round gives
   0.863. For Zig Fast on `zlib/silesia`, the figures are 0.865 and 0.926.
   Both comparisons would trigger `split` and `drift` under the
-  [current rules](rules.md#paired-comparisons-paired-v1). These calculations
+  [paired rules](rules.md#paired-comparisons-paired-v2). These calculations
   illustrate sensitivity using the original schedule. That run had no
   frequency telemetry or speed probes; the cause is unknown.
 - **Process startup on millisecond cases**:
