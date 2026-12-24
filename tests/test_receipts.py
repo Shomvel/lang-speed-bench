@@ -33,13 +33,48 @@ class Receipts(unittest.TestCase):
         for metric in ("rps", "p99_us"):
             with self.subTest(metric=metric), self.assertRaisesRegex(ValueError, "HTTP metric"):
                 verify_sample(dict(sample, case="bfs/rmat20-4t", **{metric: 100}), 4)
-        row = dict(sample, case="http/json/4w", worker_peaks_kib=[123] * 4, worker_cpu_s=[.25] * 4,
-                   server_cores=1)
+        row = dict(sample, case="http/json/4w", wall_s=2, worker_peaks_kib=[123] * 4,
+                   worker_cpu_s=[.25] * 4, server_cores=.5)
         verify_sample(row, 4)
         with self.assertRaisesRegex(ValueError, "server CPU"):
             verify_sample(dict(row, worker_cpu_s=[1]), 4)
         with self.assertRaisesRegex(ValueError, "server CPU"):
             verify_sample(dict(row, server_cores=4), 4)
+
+    def test_http_server_load_cannot_use_less_than_the_client_window(self):
+        sample = dict(case="http/json/4w", worker_peaks_kib=[123] * 4,
+                      user_s=6.4, system_s=1, worker_cpu_s=[1.85] * 4,
+                      minor_faults=1, major_faults=0, voluntary_switches=1, involuntary_switches=1)
+        # 7.4 CPU seconds would cross the 3.8-core load cutoff with a 1.9s denominator.
+        for elapsed in (2, 2.01):
+            verify_sample(dict(sample, wall_s=elapsed, server_cores=7.4 / elapsed), 4)
+        for elapsed in (1.9, 1.999999999):
+            with self.subTest(elapsed=elapsed), self.assertRaisesRegex(ValueError, "throughput window"):
+                verify_sample(dict(sample, wall_s=elapsed, server_cores=7.4 / elapsed), 4)
+
+    def test_only_serial_file_samples_have_a_speed_sentinel(self):
+        sample = dict(worker_peaks_kib=[123], wall_s=2, user_s=1, system_s=1,
+                      minor_faults=1, major_faults=0, voluntary_switches=1, involuntary_switches=1)
+        serial = dict(sample, case="bfs/rmat20-1t")
+        verify_sample(dict(serial, probe_ns=1000), 1)
+        with self.assertRaisesRegex(ValueError, "missing serial"):
+            verify_sample(serial, 1)
+        threaded = dict(sample, case="bfs/rmat20-4t")
+        http = dict(sample, case="http/health/1w", worker_cpu_s=[2], server_cores=1)
+        for row, cores in [(threaded, 4), (http, 1)]:
+            verify_sample(row, cores)
+            with self.subTest(case=row["case"]), self.assertRaisesRegex(ValueError, "unexpected serial"):
+                verify_sample(dict(row, probe_ns=1000), cores)
+
+    def test_booleans_cannot_replace_matching_cpu_or_counter_values(self):
+        sample = dict(case="http/health/1w", worker_peaks_kib=[123], wall_s=2, user_s=1,
+                      system_s=1, worker_cpu_s=[2], server_cores=1,
+                      minor_faults=1, major_faults=0, voluntary_switches=1, involuntary_switches=1)
+        for key, value in [("user_s", True), ("major_faults", False), ("server_cores", True)]:
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "accounting"):
+                verify_sample(dict(sample, **{key: value}), 1)
+        with self.assertRaisesRegex(ValueError, "server CPU"):
+            verify_sample(dict(sample, worker_cpu_s=[True], system_s=0, server_cores=.5), 1)
 
     def test_profile_counts_drained_batches_separately_from_throughput(self):
         case = "http/json/4w"
@@ -52,6 +87,19 @@ class Receipts(unittest.TestCase):
         for key in ("requests", "drained_requests", "client_cores", "rps"):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "profile load"):
                 with patch.dict(load, {key: load[key] + 1}):
+                    verify_profiles(env, ["cpp"])
+
+    def test_health_profile_requires_one_real_drained_request(self):
+        case = "http/health/1w"
+        load = dict(throughput="100000 2000000000 1000000000\n", client_cores=.5,
+                    client_cpu_s=1, requests=100_001, drained_requests=1, rps=50_000)
+        env = dict(perf={"supported": ["instructions"]}, profiles={case: {"cpp": {"instructions": 40}}},
+                   accounting={}, comparison=POLICY, profile_loads={case: {"cpp": load}},
+                   latency_client={"cases": {case: dict(connections=1, pipeline=1)}})
+        verify_profiles(env, ["cpp"])
+        for key in ("drained_requests", "client_cpu_s"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "profile load"):
+                with patch.dict(load, {key: True}):
                     verify_profiles(env, ["cpp"])
 
     def test_different_committed_source_invalidates_well_formed_run(self):

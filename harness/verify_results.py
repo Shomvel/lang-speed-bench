@@ -55,6 +55,15 @@ def checked_cases(env, timed=None):
     return {name: gate["cores"] for name, gate in gates.items()}
 
 
+def _finite(value):
+    # JSON booleans compare equal to 0 and 1 in Python.
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def _matches_load(row, expected):
+    return all(_finite(row.get(k)) and row[k] == v for k, v in expected.items())
+
+
 def verify_profiles(env, names):
     events = set(env["perf"]["supported"])
     loads = env.get("profile_loads", {})
@@ -76,41 +85,51 @@ def verify_profiles(env, names):
                 raise ValueError("missing HTTP profile load")
             for load in loads[case].values():
                 if (type(load["requests"]) is not int or load["requests"] <= 0
-                        or not math.isfinite(load["rps"]) or load["rps"] <= 0):
+                        or not _finite(load["rps"]) or load["rps"] <= 0):
                     raise ValueError("invalid HTTP profile load")
                 if env.get("comparison") == POLICY:
                     config = env["latency_client"]["cases"][case]
                     expected = parse_throughput(load["throughput"], config)
                     expected["requests"] += expected["drained_requests"]
-                    if any(load[k] != v for k, v in expected.items()):
+                    if not _matches_load(load, expected):
                         raise ValueError("inconsistent HTTP profile load")
 
 
 def verify_sample(row, cores):
     case = row["case"]
+    http = case.startswith("http/")
     workers = cores if case.startswith(("jq/", "http/")) else 1
     peaks = row["worker_peaks_kib"]
     if len(peaks) != workers or any(type(p) is not int or p < 0 for p in peaks):
         raise ValueError("wrong number of measured workers or invalid peak")
-    if not case.startswith("http/"):
+    if not http:
         if row.keys() & {"rps", "throughput", "client_cores", "client_cpu_s", "requests",
                          "server_cores", "worker_cpu_s",
                          "drained_requests", "p99_us", "latency_100ns", "wrk"}:
             raise ValueError("HTTP metric on file workload")
-        if cores == 1 and (type(row.get("probe_ns")) is not int or row["probe_ns"] <= 0):
+    if not http and cores == 1:
+        if type(row.get("probe_ns")) is not int or row["probe_ns"] <= 0:
             raise ValueError("missing serial speed sentinel")
-    if not math.isfinite(row["wall_s"]) or row["wall_s"] <= 0:
+    elif "probe_ns" in row:
+        raise ValueError("unexpected serial speed sentinel")
+    if not _finite(row.get("wall_s")) or row["wall_s"] <= 0:
         raise ValueError("invalid elapsed time")
-    for key in ("user_s", "system_s", "minor_faults", "major_faults",
-                "voluntary_switches", "involuntary_switches"):
-        if key not in row or not math.isfinite(row[key]) or row[key] < 0:
+    for key in ("user_s", "system_s"):
+        if not _finite(row.get(key)) or row[key] < 0:
             raise ValueError("missing or invalid process accounting")
-    if case.startswith("http/"):
+    for key in ("minor_faults", "major_faults", "voluntary_switches", "involuntary_switches"):
+        if type(row.get(key)) is not int or row[key] < 0:
+            raise ValueError("missing or invalid process accounting")
+    if http:
+        # The outer monotonic timer encloses the entire native client run.
+        if row["wall_s"] < WINDOW_NS / 1e9:
+            raise ValueError("HTTP elapsed time shorter than throughput window")
         cpu = row["user_s"] + row["system_s"]
-        by_worker = row["worker_cpu_s"]
-        if (len(by_worker) != workers or any(v < 0 for v in by_worker)
+        by_worker = row.get("worker_cpu_s")
+        if (not isinstance(by_worker, list) or len(by_worker) != workers
+                or any(not _finite(v) or v < 0 for v in by_worker)
                 or not math.isclose(sum(by_worker), cpu, rel_tol=1e-12)
-                or row["server_cores"] != cpu / row["wall_s"]):
+                or not _finite(row.get("server_cores")) or row["server_cores"] != cpu / row["wall_s"]):
             raise ValueError("inconsistent HTTP server CPU accounting")
 
 
@@ -175,14 +194,15 @@ def verify(directory, revision=None, rounds=None, *, git=False, include_samples=
         if paired:
             verify_sample(row, cores[row["case"]])
         if "accounting" in env:
-            if not row["worker_peaks_kib"] or sum(row["worker_peaks_kib"]) != row["peak_rss_kib"]:
+            if (not row["worker_peaks_kib"] or type(row["peak_rss_kib"]) is not int
+                    or sum(row["worker_peaks_kib"]) != row["peak_rss_kib"]):
                 raise ValueError("inconsistent memory accounting")
         if row["case"].startswith("http/"):
-            if percentile(row["latency_100ns"]) != row["p99_us"]:
+            if not _finite(row["p99_us"]) or percentile(row["latency_100ns"]) != row["p99_us"]:
                 raise ValueError("HTTP latency differs from histogram")
             load = (parse_throughput(row["throughput"], client["cases"][row["case"]])
                     if native else parse_wrk(row["wrk"]))
-            if any(row[k] != v for k, v in load.items()):
+            if not _matches_load(row, load):
                 raise ValueError("HTTP throughput differs from client log")
     cases = list(dict.fromkeys(r["case"] for r in samples))
     if set(cases) != set(env["profiles"]) or cases != env.get("case_order", cases):
