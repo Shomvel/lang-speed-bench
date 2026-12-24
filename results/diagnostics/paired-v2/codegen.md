@@ -27,6 +27,27 @@ all 23 table entries for 40–62 previously shared the numeric default,
 which then tested `opcode - 40 <= 22`. They now jump directly to 0x1dbf9
 and the default is at 0x1dcea. In the [instrumented execution](traces/),
 loads and stores account for 1,353,902 of 14,922,339 events (9.07%).
+Another 3,171,288 [events](../implementation/wasm-opcodes.csv) have
+opcodes above 68 and also went through A's default. This gives 4,525,190
+visits to the old guard, including arithmetic as well as memory accesses.
+
+The [selected instruction paths](blood-paths.txt) come from the two
+release ELFs used for the A/B measurements. A fetches the frame base and
+function ID along with the PC. B advances the PC through a short borrow
+and checks for overflow before reading the instruction. It reloads and
+checks the frame index when it needs the base or function ID. For example,
+see the compare at 0x1df1a in local.get. Count the instructions in
+`fetch_and_table`, the selected handler, then `loop_tail`:
+
+| Successful path, no stack growth | A | B |
+|---|---:|---:|
+| local.get | 26 + 14 + 8 = 48 | 27 + 19 + 8 = 54 |
+| local.set | 26 + 14 + 8 = 48 | 27 + 19 + 8 = 54 |
+| local.tee | 26 + 13 + 8 = 47 | 27 + 16 + 8 = 51 |
+
+Removing the old guard and copying less frame data did not shorten these
+paths. Static path lengths do not measure cycles, branch misses or the
+frequency of reallocation. See the [separate profiles](profiles.csv).
 
 Inspect the clean pre-edit ELF with `objdump -dC --no-show-raw-insn`,
 `readelf -SW` and `nm -D --undefined-only`. The C++ JSON counts include
@@ -43,6 +64,13 @@ little-endian 32-bit offsets starting at the table base in .rodata.
 Add the base address to each offset to recover the target for opcodes
 0 through 68. The JSON includes both the absolute targets and a digest
 of the original offset bytes. Stripped B was read directly.
+
+Both Blood dispatch ELFs match the [A/B run](collection.json) in full,
+as do both C++ builds and all five B builds in the static inspection.
+For A, Blood and both Zig inspection builds have matching .text but
+different full hashes. A's Rust build differs in 79 of 458,207 .text bytes:
+49 RIP-relative `lea` displacements. All 113,794 disassembly addresses
+match. The instructions shown for the 16-byte search agree exactly.
 
 ## Build settings can change executable code
 

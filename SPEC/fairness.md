@@ -140,6 +140,14 @@ next to the scored BFS block, warm all five modes and suppress unstable
 estimates. Keep profiles separate from timing. The [build contract](rules.md#release-build-budget)
 sets the same CPU budget and rejects debug sections in all measured ELFs.
 
+The [same-guest A/B experiment](../results/diagnostics/paired-v2/) compares
+the old and revised implementations on all 36 cases. It includes the
+[actual dispatch and search paths](../results/diagnostics/paired-v2/codegen.md),
+the [event streams](../results/diagnostics/paired-v2/traces/) and a
+[separate BFS memory check](../results/diagnostics/paired-v2/bfs/).
+For 101 of 180 case/build combinations, the four adjacent pairs changed
+in both directions. Keep these measurements separate from the scored run.
+
 ## Audit of the `9392ed5` baseline
 
 Inspecting all ten workloads, the drivers, the build plans and the hardware
