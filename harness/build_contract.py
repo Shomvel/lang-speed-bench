@@ -1,4 +1,5 @@
-"""Replay the paired-v1 compiler contract using receipt data, never commands."""
+"""Replay the paired-v1 host and compiler contracts from data, never commands."""
+import math
 import re
 
 
@@ -8,10 +9,13 @@ ALLOCATOR = re.compile(r"(?:malloc|calloc|free|realloc|posix_memalign|aligned_al
                        r"munmap|malloc_usable_size|_Znwm|_Znam|_ZdlPv|_ZdaPv)(?:@GLIBC(?:XX)?_[0-9.]+)?")
 ATOMIC = {"zlib", "jq", "http", "btree", "bfs", "raster2d", "cdcl-sat"}
 SUBSYSTEMS = {"mini-wasm", "mini-sql", "mini-uv"}
+SHA256 = re.compile(r"[0-9a-f]{64}")
+GIB = 1 << 30
+V3 = set("cx16 lahf_lm popcnt sse4_1 sse4_2 ssse3 avx avx2 bmi1 bmi2 f16c fma movbe xsave".split())
 
 # These choices are not visible in the compiler argv. The Git verifier checks
 # the reported digests against the source tree; archive replay has only harness/.
-RUST_DRIVER = "549b7b1e71840fc1315ca8a4fb6aad10b048dac151cfa8c44cc5b6746a5cea49"  # forbid(unsafe_code)
+RUST_DRIVER = "b721a913bdbc88a05387ee0a4b0e0ecab4605f357e5582662ba8a7b7b95f5bfe"  # forbid(unsafe_code)
 HTTP_PROFILE = "b1065ead2fa876dae50a6ff94b2b7c91702d2bc706682d3dcf2eff811690036b"  # thin LTO
 HTTP_LOCK = "4261039ead7ada94a61ebcfb966c6cffa4cfd4efb7d2bc7c39dc805086852b1e"
 
@@ -25,6 +29,55 @@ def _prefix(path, suffix):
             or any(x in ("", ".", "..") for x in root.split("/")[1:])):
         raise ValueError("invalid guest directory")
     return root
+
+
+def _directories(builds):
+    source = builds["cpp"]["plan"]["clean"][0][-3]
+    checkout = _prefix(source, "workloads/" + source.rpartition("/workloads/")[2])
+    cache = builds["zig-safe"]["plan"]["env"]["ZIG_GLOBAL_CACHE_DIR"]
+    return checkout, _prefix(cache, "build/zig-safe/global-cache")
+
+
+def checked_host(env):
+    """Replay env/verify.py resource minima and the measurement helper builds."""
+    try:
+        r = env["resources"]
+        flags = set(r["common_features"])
+        if (not re.fullmatch(r"Ubuntu 24\.04(?:\.\d+)?(?: LTS)?", r["os"])
+                or not re.fullmatch(r"\d+\.\d+(?:\.\d+)*\+?", r["kernel"])
+                or r["machine"] != "x86_64" or r["x86_64_v3"] is not True
+                or not V3 <= flags or not flags.intersection({"abm", "lzcnt"})):
+            raise ValueError("expected x86-64-v3 Ubuntu 24.04")
+        cpus = r["affinity"]
+        if (any(type(n) is not int or n < 0 for n in cpus) or cpus != sorted(set(cpus))
+                or not set(range(8)) <= set(cpus) or type(r["nproc"]) is not int
+                or type(r["cpu_quota"]) not in (int, float) or not 8 <= r["cpu_quota"] <= r["nproc"]):
+            raise ValueError("insufficient CPU affinity or quota")
+        if (any(type(r[k]) is not int for k in ("memory_bytes", "disk_bytes", "free_bytes"))
+                or r["memory_bytes"] < 15 * GIB or r["disk_bytes"] < 60 * GIB
+                or not 8 * GIB <= r["free_bytes"] <= r["disk_bytes"]):
+            raise ValueError("insufficient guest memory or disk")
+
+        checkout, scratch = _directories(env["builds"])
+        accounting = env["accounting"]
+        if (accounting["clock"] != "CLOCK_MONOTONIC"
+                or accounting["memory"] != "sum of wait4 worker peaks; live VmHWM for HTTP"
+                or not SHA256.fullmatch(accounting["sha256"])
+                or accounting["command"] != ["clang", "-std=c17", "-O2", "-Wall", "-Wextra", "-Werror",
+                                              checkout + "/harness/account.c", "-o", scratch + "/account"]):
+            raise ValueError("invalid worker accounting helper")
+        if ("http" in env["workloads"]) != ("latency_client" in env):
+            raise ValueError("unexpected or missing HTTP client")
+        if "latency_client" in env:
+            client = env["latency_client"]
+            if (client["method"] != "closed loop, nearest rank, upper bucket edge"
+                    or not SHA256.fullmatch(client["sha256"])
+                    or client["command"] != ["clang++", "-std=c++20", "-O3", "-pthread",
+                                             "-fno-exceptions", "-fno-rtti",
+                                             checkout + "/harness/latency.cpp", "-o", scratch + "/latency"]):
+                raise ValueError("invalid HTTP client helper")
+    except (KeyError, TypeError, AttributeError, IndexError) as exc:
+        raise ValueError("malformed host receipt") from exc
 
 
 def _cpp(workloads, sources, root=""):
@@ -103,9 +156,7 @@ def checked_plans(env):
                 or set(workloads) - ATOMIC - SUBSYSTEMS or set(builds) != set(SAFETY)):
             raise ValueError("wrong build matrix or workload list")
         expected = _plans(workloads, sources)
-        checkout = _prefix(builds["cpp"]["plan"]["clean"][0][-3], expected["cpp"]["clean"][0][-3])
-        scratch = _prefix(builds["zig-safe"]["plan"]["env"]["ZIG_GLOBAL_CACHE_DIR"],
-                          "build/zig-safe/global-cache")
+        checkout, scratch = _directories(builds)
         result = {}
         for name, safety in SAFETY.items():
             row = builds[name]
@@ -116,6 +167,13 @@ def checked_plans(env):
                 plan = dict(plan, env={"ZIG_GLOBAL_CACHE_DIR": f"{scratch}/build/{name}/global-cache"})
             if row["safety"] != safety or row["plan"] != plan:
                 raise ValueError(f"unexpected {name} build plan or safety label")
+            if any(type(t) not in (int, float) or not math.isfinite(t) or t <= 0
+                   for t in (row["clean_s"], row["incremental_s"])):
+                raise ValueError(f"invalid {name} build duration")
+            sizes = [row[k] for k in ("bytes", "stripped_bytes", "text_bytes")]
+            if (not SHA256.fullmatch(row["sha256"]) or any(type(b) is not int or b <= 0 for b in sizes)
+                    or sizes[2] > min(sizes[:2])):
+                raise ValueError(f"invalid {name} binary metadata")
             imports = row["allocator_imports"]
             if (not imports or not all(ALLOCATOR.fullmatch(s) for s in imports)
                     or imports != sorted(set(imports))):
@@ -123,5 +181,5 @@ def checked_plans(env):
             result[name] = dict(safety=safety, plan=expected[name], ldd=_dependencies(name, row["ldd"]),
                                 allocator_imports=imports)
         return result
-    except (KeyError, TypeError, AttributeError, IndexError) as exc:
+    except (KeyError, TypeError, AttributeError, IndexError, OverflowError) as exc:
         raise ValueError("malformed build receipt") from exc

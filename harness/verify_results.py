@@ -9,7 +9,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from harness.report import POLICY, summarize, markdown
-from harness.build_contract import checked_plans
+from harness.build_contract import checked_host, checked_plans
 from harness.oracles.http import CASES, LATENCY_COUNT, WINDOW_NS, parse_throughput, parse_wrk, percentile
 
 
@@ -152,9 +152,8 @@ def verify(directory, revision=None, rounds=None, *, git=False, include_samples=
     samples = [json.loads(line) for line in data["samples.jsonl"].splitlines()]
     if paired:
         checked_plans(env)
+        checked_host(env)
         cores = checked_cases(env)
-        if "accounting" not in env:
-            raise ValueError("missing worker accounting")
     client = env.get("latency_client", {})
     native = "throughput_ns" in client
     if native:

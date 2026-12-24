@@ -1,18 +1,21 @@
-"""Check paired receipts against real plugin plans without invoking a compiler."""
+"""Check paired receipts against real plugin plans and exercise HTTP-only dispatch."""
 import copy
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 
 from harness import build
-from harness.build_contract import checked_plans
+from harness.build_contract import checked_host, checked_plans
+
+RUN = build.ROOT / "results/20261224-linux-x86_64-v3/env.json"
 
 
 def receipt(workloads):
     # Borrow actual Linux loader output, not the historical compiler flags.
-    run = build.ROOT / "results/20261224-linux-x86_64-v3/env.json"
-    builds = json.loads(run.read_bytes())["builds"]
+    builds = json.loads(RUN.read_bytes())["builds"]
     paths = {slug: next((build.ROOT / "workloads").glob("*/" + slug)) for slug in workloads}
     sources = {str(p.relative_to(build.ROOT)): build.digest(p)
                for root in [build.HERE / "plugins", *paths.values()]
@@ -30,6 +33,12 @@ class BuildContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.env = receipt(["mini-wasm", "http", "jq"])
+
+    def test_single_workloads_and_full_suite(self):
+        workloads = json.loads(RUN.read_bytes())["workloads"]
+        for selected in [[slug] for slug in workloads] + [workloads]:
+            with self.subTest(workloads=selected):
+                checked_plans(receipt(selected))
 
     def test_only_transient_paths_and_load_addresses_are_ignored(self):
         original = copy.deepcopy(self.env)
@@ -89,3 +98,91 @@ class BuildContract(unittest.TestCase):
             change(env["builds"])
             with self.subTest(change=change), self.assertRaises(ValueError):
                 checked_plans(env)
+
+    def test_invalid_build_measurements(self):
+        for field, value in [("clean_s", 0), ("clean_s", float("inf")), ("incremental_s", float("nan")),
+                             ("incremental_s", -1), ("clean_s", True), ("bytes", 0),
+                             ("stripped_bytes", 2.5), ("text_bytes", False), ("text_bytes", 1 << 32),
+                             ("sha256", "A" * 64), ("sha256", "1" * 63)]:
+            env = copy.deepcopy(self.env)
+            env["builds"]["cpp"][field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                checked_plans(env)
+
+
+class HttpOnlyDriver(unittest.TestCase):
+    # Isolate generated dispatch from Linux epoll, Cargo downloads and actual network I/O.
+    def check_driver(self, name, stub, command):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            language = name.split("-")[0]
+            driver = "main.rs" if language == "rust" else "main.zig"
+            source = work / "source" / language
+            source.mkdir(parents=True)
+            (source / driver).write_text(stub)
+            if name == "rust":
+                for manifest in ("Cargo.toml", "Cargo.lock"):
+                    (source / manifest).touch()
+            plugin, _ = build.plugins()[name]
+            plugin.prepare(work, {"http": source.parent}, name)
+            subprocess.run(command, cwd=work, check=True, timeout=120)
+            for args, code, output in [(["--build-id"], 0, b"driver-v1\n"),
+                                       (["http", "serve", "8080"], 0, b""),
+                                       (["http", "serve", "8081"], 2, b""),
+                                       (["jq", "name", driver], 2, b"")]:
+                result = subprocess.run(["./bench", *args], cwd=work, capture_output=True, timeout=5)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (code, output, b""))
+
+    @unittest.skipUnless(shutil.which("rustc"), "requires rustc")
+    def test_rust(self):
+        self.check_driver("rust", 'pub fn serve(p: &str) -> Result<(), ()> {'
+                          'if p == "8080" { Ok(()) } else { Err(()) } }',
+                          ["rustc", "--edition=2021", "-Dwarnings", "main.rs", "-o", "bench"])
+
+    @unittest.skipUnless(shutil.which("zig"), "requires Zig 0.14.1")
+    def test_zig(self):
+        if subprocess.check_output(["zig", "version"], text=True).strip() != "0.14.1":
+            self.skipTest("requires Zig 0.14.1")
+        self.check_driver("zig-safe", 'pub fn serve(p: []const u8) !void {'
+                          'if (!@import("std").mem.eql(u8, p, "8080")) return error.BadPort; }',
+                          ["zig", "build-exe", "main.zig", "-lc", "-femit-bin=bench"])
+
+
+class HostContract(unittest.TestCase):
+    def setUp(self):
+        # The guest preflight fields and helper commands also exist on the published full run.
+        self.env = json.loads(RUN.read_bytes())
+
+    def test_resource_minima_and_alternative_lzcnt_name(self):
+        r = self.env["resources"]
+        r.update(cpu_quota=8.0, memory_bytes=15 << 30, disk_bytes=60 << 30, free_bytes=8 << 30)
+        r["common_features"] = sorted(set(r["common_features"]) - {"abm"} | {"lzcnt"})
+        checked_host(self.env)
+        for field, value in [
+            ("os", "Ubuntu 22.04 LTS"), ("kernel", "Darwin"), ("machine", "aarch64"), ("x86_64_v3", 1),
+            ("common_features", sorted(set(r["common_features"]) - {"avx2"})),
+            ("common_features", sorted(set(r["common_features"]) - {"lzcnt"})),
+            ("affinity", list(range(1, 9))), ("affinity", [False, *range(1, 8)]), ("nproc", 7),
+            ("cpu_quota", 7.9), ("cpu_quota", float("nan")), ("free_bytes", 100 << 30),
+            ("free_bytes", r["free_bytes"] - 1), ("memory_bytes", r["memory_bytes"] - 1),
+            ("disk_bytes", r["disk_bytes"] - 1),
+        ]:
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                checked_host(dict(self.env, resources={**r, field: value}))
+
+    def test_helper_provenance_and_method(self):
+        for helper, field, value in [
+            ("accounting", "clock", "CLOCK_REALTIME"), ("accounting", "memory", "polling"),
+            ("accounting", "sha256", "x" * 64), ("latency_client", "sha256", ""),
+            ("latency_client", "method", "average"),
+            ("latency_client", "command", [*self.env["latency_client"]["command"], "-march=native"]),
+            ("accounting", "command", [*self.env["accounting"]["command"][:-1], "/elsewhere/account"]),
+        ]:
+            env = {**self.env, helper: {**self.env[helper], field: value}}
+            with self.subTest(helper=helper, field=field), self.assertRaises(ValueError):
+                checked_host(env)
+        self.env.pop("latency_client")
+        with self.assertRaises(ValueError):
+            checked_host(self.env)
+        self.env["workloads"].remove("http")
+        checked_host(self.env)

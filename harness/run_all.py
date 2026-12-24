@@ -18,7 +18,7 @@ from env import extras
 from harness import build, measure, report
 from harness.oracles import inflate, queries, http
 from harness.verify_results import checked_cases
-from harness.build_contract import checked_plans
+from harness.build_contract import checked_host, checked_plans
 
 ARTIFACTS = ("env.json", "samples.jsonl", "summary.json", "report.md")
 DEFAULT = ("zlib", "jq", "http", "btree", "bfs", "raster2d", "cdcl-sat",
@@ -135,6 +135,7 @@ def execute(args):
         checked_plans(env)
         checked_cases(env, cases)
         env["accounting"] = measure.prepare(scratch, cases + diagnostics)
+        checked_host(env)
         if {c["slug"] for c in cases} != set(src):
             raise ValueError("workload has no timed cases")
         events = env["perf"]["supported"]

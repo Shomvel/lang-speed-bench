@@ -11,6 +11,9 @@ def prepare(work: Path, workloads, variant):
         call = f'@import("{slug}/main.zig").run(a, mode, input)'
         if slug != "http":
             dispatch.append(f'if (eq(op, "{slug}")) return {call};')
+    if not dispatch:
+        # All file commands are invalid in an HTTP-only build.
+        dispatch = ["_ = op;", "_ = mode;", "_ = input;"]
     net = 'if (eq(args[1], "http") and eq(args[2], "serve")) return @import("http/main.zig").serve(args[3]);'
     template = Path(__file__).parent
     main = (template / "driver.zig.in").read_text()

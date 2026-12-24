@@ -12,7 +12,10 @@ def prepare(work: Path, workloads, variant):
         if slug != "http":
             arms.append(f'"{slug}" => {name}::run(&args[1], &input)?,')
     net = 'if args[0] == "http" && args[1] == "serve" { return http::serve(&args[2]); }'
-    main = (Path(__file__).parent / "driver.rs.in").read_text()
+    template = (Path(__file__).parent / "driver.rs.in").read_text()
+    # An HTTP-only driver has no file operation from which to infer the output type.
+    prefix, files, suffix = template.split("    @files@\n")
+    main = prefix + (files if arms else "    Err(())\n") + suffix
     (work / "main.rs").write_text(main.replace("@mods@", "\n".join(mods))
                                   .replace("@arms@", "\n            ".join(arms))
                                   .replace("@http@", net if "http" in workloads else ""))
