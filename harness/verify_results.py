@@ -94,6 +94,7 @@ def verify_sample(row, cores):
         raise ValueError("wrong number of measured workers or invalid peak")
     if not case.startswith("http/"):
         if row.keys() & {"rps", "throughput", "client_cores", "client_cpu_s", "requests",
+                         "server_cores", "worker_cpu_s",
                          "drained_requests", "p99_us", "latency_100ns", "wrk"}:
             raise ValueError("HTTP metric on file workload")
         if cores == 1 and (type(row.get("probe_ns")) is not int or row["probe_ns"] <= 0):
@@ -104,6 +105,13 @@ def verify_sample(row, cores):
                 "voluntary_switches", "involuntary_switches"):
         if key not in row or not math.isfinite(row[key]) or row[key] < 0:
             raise ValueError("missing or invalid process accounting")
+    if case.startswith("http/"):
+        cpu = row["user_s"] + row["system_s"]
+        by_worker = row["worker_cpu_s"]
+        if (len(by_worker) != workers or any(v < 0 for v in by_worker)
+                or not math.isclose(sum(by_worker), cpu, rel_tol=1e-12)
+                or row["server_cores"] != cpu / row["wall_s"]):
+            raise ValueError("inconsistent HTTP server CPU accounting")
 
 
 def verify(directory, revision=None, rounds=None, *, git=False, include_samples=False):
@@ -158,7 +166,8 @@ def verify(directory, revision=None, rounds=None, *, git=False, include_samples=
     native = "throughput_ns" in client
     if native:
         expected = {c["name"]: dict(connections=c["connections"], pipeline=c["pipeline"],
-                                    threads=min(c["connections"], 4)) for c in CASES}
+                                    latency_pipeline=c["latency_pipeline"], threads=min(c["connections"], 4))
+                    for c in CASES}
         if (client["throughput_ns"] != WINDOW_NS or client["cases"] != expected
                 or client["samples"] != LATENCY_COUNT or client["bucket_ns"] != 100):
             raise ValueError("wrong HTTP load configuration")

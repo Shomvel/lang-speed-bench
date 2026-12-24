@@ -78,6 +78,10 @@ a comparison meeting any of these predeclared sensitivity checks:
 - **client**: in either pipelined HTTP series the client uses a median
   of at least 3.6 of its four cores. Below this threshold, scheduling,
   connection distribution and the loopback stack can still limit rates.
+- **load**: in either pipelined HTTP series, median server CPU use is
+  below 95% of the worker budget (0.95 or 3.8 cores). Account for the
+  full server lifetime, divided by client wall time. Health is deliberately
+  single-connection and exempt from both HTTP capacity checks.
 
 These are diagnostics, not significance tests or proof of throttling.
 Flagged comparisons retain raw samples, medians, spreads and reasons;

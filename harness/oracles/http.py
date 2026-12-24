@@ -20,7 +20,8 @@ CLIENT = Path(__file__).resolve().parents[1] / "latency.cpp"
 WINDOW_NS = 2_000_000_000
 LATENCY_COUNT = 16384
 CASES = [dict(name=f"http/{route}/{workers}w", slug="http", cores=workers, route=route,
-              connections=1 if route == "health" else 64, pipeline=1 if route == "health" else 16)
+              connections=1 if route == "health" else 64, pipeline=1 if route == "health" else 32,
+              latency_pipeline=1 if route == "health" else 16)
          for workers in (1, 4) for route in ("plaintext", "json", "health")]
 
 
@@ -132,7 +133,7 @@ class Server:
             peaks = [hwm(p.pid) for p in self.procs]
             if any(not peak for peak in peaks):
                 raise RuntimeError("server exited during test")
-            rows = []
+            per_pid = {}
             live = {p.pid: p for p in self.procs}
             while live:
                 exchange(self.port, request("__stop"), response("health", True))
@@ -149,16 +150,18 @@ class Server:
                     raise RuntimeError("unexpected HTTP worker exit")
                 proc = dead[0]
                 del live[proc.pid]
-                rows.append(reap(proc))
+                per_pid[proc.pid] = reap(proc)
                 if proc.returncode:
                     raise RuntimeError(f"HTTP exit {proc.returncode}")
             self.stream.seek(0)
             if diag := self.stream.read(512):
                 raise RuntimeError(f"unexpected HTTP stdout/stderr: {diag!r}")
             # wait4 would include the Python harness's pre-exec image here.
+            rows = [per_pid[p.pid] for p in self.procs]
             usage = totals(rows)
             del usage["maxrss_kib"]
-            self.stats = dict(worker_peaks_kib=peaks, peak_rss_kib=sum(peaks), **usage)
+            self.stats = dict(worker_peaks_kib=peaks, peak_rss_kib=sum(peaks),
+                              worker_cpu_s=[r["user_s"] + r["system_s"] for r in rows], **usage)
         finally:
             self.cleanup()
 
@@ -266,13 +269,15 @@ def prepare(scratch, cases):
     for case in cases:
         case["client"] = client
         for label, fn in [("request", request), ("response", response)]:
-            path = scratch / (case["route"] + "." + label)
-            path.write_bytes(fn(case["route"]) * case["pipeline"])
-            case[label] = path
+            for prefix, size in [("", case["latency_pipeline"]), ("throughput_", case["pipeline"])]:
+                path = scratch / f"{case['route']}.{prefix}{label}"
+                path.write_bytes(fn(case["route"]) * size)
+                case[prefix + label] = path
     return dict(command=cmd, sha256=digest(client), samples=LATENCY_COUNT,
                 bucket_ns=100, method="closed loop, nearest rank, upper bucket edge",
                 throughput_ns=WINDOW_NS, cases={c["name"]: dict(connections=c["connections"],
-                    pipeline=c["pipeline"], threads=min(4, c["connections"])) for c in cases})
+                    pipeline=c["pipeline"], latency_pipeline=c["latency_pipeline"],
+                    threads=min(4, c["connections"])) for c in cases})
 
 
 def percentile(histogram):
@@ -328,7 +333,7 @@ def sample(binary, case, events=None):
             time.sleep(.15)
         clients = case["connections"]
         args = ["taskset", "-c", "4-7", case["client"], str(server.port), str(min(clients, 4)),
-                str(clients), "throughput", case["request"], case["response"]]
+                str(clients), "throughput", case["throughput_request"], case["throughput_response"]]
         try:
             start = time.monotonic_ns()
             job = subprocess.run(args, text=True, capture_output=True, timeout=15, check=True)
@@ -351,4 +356,6 @@ def sample(binary, case, events=None):
             load["requests"] += load["drained_requests"]
             load["throughput"] = job.stdout
             return {key: counters[key] for key in events}, load
-    return dict(wall_s=elapsed, **load, **server.stats, throughput=job.stdout, **latency(binary, case))
+    cores = (server.stats["user_s"] + server.stats["system_s"]) / elapsed
+    return dict(wall_s=elapsed, server_cores=cores, **load, **server.stats,
+                throughput=job.stdout, **latency(binary, case))

@@ -1,9 +1,29 @@
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
+from harness.oracles import http
 from harness.oracles.http import parse_throughput, parse_wrk, percentile
 
 
 class NativeReceipts(unittest.TestCase):
+    def test_independent_throughput_and_latency_payloads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            cases = [case.copy() for case in http.CASES]
+            (scratch / "latency").touch()
+            with patch.object(http.subprocess, "run"):
+                client = http.prepare(scratch, cases)
+            for case in cases:
+                route = case["route"]
+                cfg = client["cases"][case["name"]]
+                burst, latency = (1, 1) if route == "health" else (32, 16)
+                self.assertEqual((cfg["pipeline"], cfg["latency_pipeline"]), (burst, latency))
+                for field, payload in (("request", http.request(route)), ("response", http.response(route))):
+                    self.assertEqual(case[field].read_bytes(), payload * latency)
+                    self.assertEqual(case["throughput_" + field].read_bytes(), payload * burst)
+
     def test_only_completed_batches_count_towards_throughput(self):
         case = dict(connections=64, pipeline=16)
         load = parse_throughput("125000 2000000000 5600000000\n", case)

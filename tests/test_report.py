@@ -77,13 +77,16 @@ class PairedMeasurements(unittest.TestCase):
     def test_throughput_direction_and_client_saturation(self):
         case = "http/json/4w"
         rows = [dict(case=case, variant=v, position=j, round=i,
-                     rps=200 if v == "rust" else 100, client_cores=3.9 if v == "blood" else 2)
+                     rps=200 if v == "rust" else 100, client_cores=3.9 if v == "blood" else 2,
+                     server_cores=3.6 if v == "zig-fast" else 3.8)
                 for i, order in enumerate(orders(self.names, 15, paired=True))
                 for j, v in enumerate(order)]
         variants = summarize(rows, [case], self.names, 15, paired=True)["results"][case]["variants"]
         self.assertEqual(variants["rust"]["speedup"], 2)
         self.assertIsNone(variants["blood"]["speedup"])
         self.assertEqual(variants["blood"]["flags"], ["client"])
+        self.assertEqual(variants["zig-fast"]["flags"], ["load"])
+        self.assertIsNone(variants["zig-fast"]["speedup"])
 
     def test_bfs_setup_does_not_enter_incremental_cost(self):
         times = {"decode": .125, "1t": .205, "1tx8": .765, "4t": .145, "4tx8": .285}

@@ -33,14 +33,21 @@ class Receipts(unittest.TestCase):
         for metric in ("rps", "p99_us"):
             with self.subTest(metric=metric), self.assertRaisesRegex(ValueError, "HTTP metric"):
                 verify_sample(dict(sample, case="bfs/rmat20-4t", **{metric: 100}), 4)
+        row = dict(sample, case="http/json/4w", worker_peaks_kib=[123] * 4, worker_cpu_s=[.25] * 4,
+                   server_cores=1)
+        verify_sample(row, 4)
+        with self.assertRaisesRegex(ValueError, "server CPU"):
+            verify_sample(dict(row, worker_cpu_s=[1]), 4)
+        with self.assertRaisesRegex(ValueError, "server CPU"):
+            verify_sample(dict(row, server_cores=4), 4)
 
     def test_profile_counts_drained_batches_separately_from_throughput(self):
         case = "http/json/4w"
         load = dict(throughput="125000 2000000000 5600000000\n", client_cores=2.8,
-                    client_cpu_s=5.6, requests=2_001_024, drained_requests=1024, rps=1_000_000)
+                    client_cpu_s=5.6, requests=4_002_048, drained_requests=2048, rps=2_000_000)
         env = dict(perf={"supported": ["instructions"]}, profiles={case: {"cpp": {"instructions": 40}}},
                    accounting={}, comparison=POLICY, profile_loads={case: {"cpp": load}},
-                   latency_client={"cases": {case: dict(connections=64, pipeline=16)}})
+                   latency_client={"cases": {case: dict(connections=64, pipeline=32)}})
         verify_profiles(env, ["cpp"])
         for key in ("requests", "drained_requests", "client_cores", "rps"):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "profile load"):

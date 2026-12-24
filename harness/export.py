@@ -27,6 +27,9 @@ def cases(env, summary):
                            ratio_of_medians=scores["ratio_of_medians"],
                            flags=",".join(scores["flags"]),
                            client_cores=scores.get("client_cores", {}).get("median"),
+                           server_cores=scores.get("server_cores", {}).get("median"),
+                           requests_per_throughput_burst=env.get("latency_client", {}).get(
+                               "cases", {}).get(case, {}).get("pipeline"),
                            probe_ns=scores.get("probe_ns", {}).get("median"))
             # The pipeline depth describes the *separate* tail latency capture.
             batch = None

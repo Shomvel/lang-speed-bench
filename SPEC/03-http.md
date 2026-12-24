@@ -52,17 +52,20 @@ workers one by one on new connections.
 Start fresh servers for each measurement. Pin one server to CPU 2 or four
 servers individually to 0–3. The [native client](../harness/latency.cpp)
 runs on CPUs 4–7. Plaintext and JSON use four client threads, 64 connections
-and 16 requests per batch. Health deliberately uses one thread and one
+and 32 requests per client burst at both worker counts. A server still
+handles at most 16 requests per output batch. Health uses one thread and one
 connection with one outstanding request, including with four listeners:
 it does not measure aggregate four-worker capacity.
 
 All connections must open before releasing a common start gate. Count
-complete, byte-validated batches in a two-second monotonic interval.
-There is one batch in flight per connection. Drain and validate the final
-batch on each connection without adding it to the numerator. Any timeout,
+complete, byte-validated bursts in a two-second monotonic interval.
+There is one burst in flight per connection. Drain and validate the final
+burst on each connection without adding it to the numerator (2,048 extra
+requests for plaintext and JSON, one for health). Any timeout,
 socket error or incorrect response invalidates the sample. The client emits
-batch count, window nanoseconds and consumed process CPU nanoseconds.
-Record client core usage separately from the servers. Server resource
+burst count, window nanoseconds and consumed process CPU nanoseconds.
+Record client core usage separately from the servers. Each server's CPU
+time and RSS peak are listed in CPU order. Server resource
 accounting includes setup and teardown; the throughput window excludes both.
 Separate perf runs include drained requests in their own request count.
 The older wrk c16/p16 receipts measure a different client and concurrency;
@@ -71,7 +74,9 @@ do not pool them with these data. This is not an official TFB score.
 ## Latency
 
 After each throughput run start a fresh server group. Run the same client
-in its separate latency mode with the same connection and pipeline counts.
+in its separate latency mode with the same connection count but **16**
+requests per plaintext or JSON batch. This p99 is not the latency of a
+32-request throughput burst.
 Each connection sends the next batch after receiving the full preceding
 response. Compare every response with the wire oracle. No rate correction.
 Record 16,384 batches, evenly divided among the connections. Count elapsed

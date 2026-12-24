@@ -101,6 +101,9 @@ def compare(rows, baseline, metric):
     if metric == "rps" and not rows[0]["case"].startswith("http/health/"):
         if any(stats.median(r["client_cores"] for r in side) >= 3.6 for side in (baseline, rows)):
             flags.append("client")
+        workers = 4 if rows[0]["case"].endswith("/4w") else 1
+        if any(stats.median(r["server_cores"] for r in side) < .95 * workers for side in (baseline, rows)):
+            flags.append("load")
     return dict(paired=paired, ratio_of_medians=raw, center_gap=gap, flags=flags)
 
 
@@ -158,7 +161,8 @@ def markdown(summary, env):
     if env.get("comparison") == POLICY:
         rows[4:4] = ["Ratios use the median of same-round comparisons. A flagged cell shows "
                      "no ratio: split = separated timings; spread = noisy pairs; drift = "
-                     "ratios disagree; probe = variable core speed; client = high client CPU. "
+                     "ratios disagree; probe = variable core speed; client = high client CPU; "
+                     "load = low server CPU. "
                      "See SPEC/rules.md for thresholds. All observations are retained.", ""]
     for case, group in summary["results"].items():
         metric = group["metric"]
@@ -173,6 +177,18 @@ def markdown(summary, env):
                 value += f", p99 {scores['p99_us']['median']:.1f} µs"
             line.append(value)
         rows.append("| " + " | ".join(line) + " |")
+    if env.get("comparison") == POLICY and "latency_client" in env:
+        rows.extend(["", "HTTP CPU use in cores (median server / client). Server CPU includes setup and "
+                     "teardown and is divided by client wall time. Client CPU covers the two-second "
+                     "throughput window. Health uses one connection, even with four listeners.", "",
+                     f"| Case | {heading} |", "|---|" + "---:|" * len(builds)])
+        for case, group in summary["results"].items():
+            if group["metric"] == "rps":
+                cells = []
+                for name in builds:
+                    scores = group["variants"][name]
+                    cells.append(f"{scores['server_cores']['median']:.2f} / {scores['client_cores']['median']:.2f}")
+                rows.append("| " + " | ".join([case, *cells]) + " |")
     if "bfs_diagnostics" in env:
         costs = bfs_costs(env["bfs_diagnostics"], sorted(builds))
         rows.extend(["", "BFS diagnostic (ms, unscored). Decode includes launch and one input read. "
