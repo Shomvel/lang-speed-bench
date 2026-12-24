@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
-#include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -60,11 +59,11 @@ struct Fence {
 };
 
 struct BPlus {
-    std::unique_ptr<Id[]> rows;
+    std::vector<Id> rows;
     std::vector<Fence> nodes;
     Id leaves = 0;
 
-    bool build(std::span<const Id> values, Id high) {
+    bool build(const std::vector<Id> &values, Id high) {
         Id low = *std::min_element(values.begin(), values.end());
         if (high - low > 1'000'000) return false;
         std::vector<Id> offsets(high - low + 1, 0);
@@ -75,11 +74,10 @@ struct BPlus {
             n = sum;
             sum = next;
         }
-        // The prefix sums assign every row slot exactly once.
-        rows = std::make_unique_for_overwrite<Id[]>(values.size());
+        rows.resize(values.size());
         for (Id i = 0; i < values.size(); ++i)
             rows[offsets[values[i] - low]++] = i;
-        Id n = values.size();
+        Id n = rows.size();
         for (Id i = 0; i < n; i += 64) {
             Id end = std::min(n, i + 64);
             nodes.push_back({values[rows[end - 1]], i, end - i});
@@ -97,9 +95,9 @@ struct BPlus {
         return true;
     }
 
-    Id seek(std::span<const Id> values, Cell lower) const {
+    Id seek(const std::vector<Id> &values, Cell lower) const {
         Id at = nodes.size() - 1;
-        if (nodes[at].high < lower) return values.size();
+        if (nodes[at].high < lower) return rows.size();
         while (at >= leaves) {
             at = nodes[at].begin;
             while (nodes[at].high < lower) ++at;
@@ -113,7 +111,7 @@ struct BPlus {
 struct Column {
     Text name;
     Id table, kind, high = 0;
-    std::unique_ptr<Id[]> cells;
+    std::vector<Id> cells;
     BPlus index;
 };
 
@@ -155,17 +153,17 @@ struct Catalog {
                 for (auto &prev : columns) if (same(prev.name, c.name)) return false;
                 // The whole column is in bounds. The input need not be aligned.
                 static_assert(std::endian::native == std::endian::little);
-                c.cells = std::make_unique_for_overwrite<Id[]>(rows);
+                c.cells.reserve(rows);
                 const auto *data = r.data.data();
                 for (Id row = 0; row < rows; ++row) {
                     Id value;
                     std::memcpy(&value, data + row * sizeof(Id), sizeof(Id));
-                    c.cells[row] = value;
+                    c.cells.push_back(value);
                     c.high = std::max(c.high, value);
                 }
                 r.data = r.data.subspan(rows * sizeof(Id));
                 if (c.kind == 1 && c.high >= nd) return false;
-                if (c.kind == 2 && !c.index.build({c.cells.get(), rows}, c.high)) return false;
+                if (c.kind == 2 && !c.index.build(c.cells, c.high)) return false;
                 columns.push_back(std::move(c));
             }
         }

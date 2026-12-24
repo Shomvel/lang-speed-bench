@@ -17,25 +17,22 @@ struct Version {
     bool parse(string_view text, size_t &n) {
         n = 0;
         parts = {};
-        size_t pos = 0;
-        while (n < parts.size()) {
-            const size_t start = pos;
-            uint32_t value = 0;
-            while (pos < text.size() && text[pos] != '.') {
-                const char c = text[pos];
-                if (pos - start == 8 || c < '0' || c > '9')
-                    return false;
-                value = value * 10 + uint32_t(c - '0');
-                ++pos;
-            }
-            if (pos == start || (pos - start > 1 && text[start] == '0'))
+        for (;;) {
+            size_t i = text.find('.');
+            auto field = text.substr(0, i);
+            if (n == 3 || field.empty() || field.size() > 8 ||
+                (field.size() > 1 && field[0] == '0'))
                 return false;
-            parts[n++] = value;
-            if (pos == text.size())
+            for (char c : field) {
+                if (c < '0' || c > '9')
+                    return false;
+                parts[n] = parts[n] * 10 + uint32_t(c - '0');
+            }
+            ++n;
+            if (i == string_view::npos)
                 return true;
-            ++pos;
+            text.remove_prefix(i + 1);
         }
-        return false;
     }
     bool release(string_view text) {
         size_t n;
@@ -44,8 +41,8 @@ struct Version {
     Version after(size_t i) const {
         Version v = *this;
         ++v.parts[i];
-        if (i == 0) v.parts[1] = 0;
-        if (i < 2) v.parts[2] = 0;
+        while (++i < 3)
+            v.parts[i] = 0;
         return v;
     }
 };
@@ -56,43 +53,42 @@ struct Interval {
 
     // Intersect each comparator with the running half-open interval.
     bool parse(string_view req) {
-        if (req.size() == 1 && req.front() == '*')
+        if (req == "*")
             return true;
         for (;;) {
-            if (req.empty())
+            auto i = req.find(',');
+            auto part = req.substr(0, i);
+            size_t split = 0;
+            while (split < part.size() && (part[split] < '0' || part[split] > '9'))
+                ++split;
+            if (split == part.size())
                 return false;
-            char op = req.front();
-            if (op >= '0' && op <= '9')
-                op = '^';
-            else
-                req.remove_prefix(1);
-            const bool inclusive = (op == '<' || op == '>') && !req.empty() && req.front() == '=';
-            if (inclusive)
-                req.remove_prefix(1);
-            size_t i = 0;
-            while (i < req.size() && req[i] != ',')
-                ++i;
+            auto op = part.substr(0, split);
             Version v;
             size_t n;
-            if (!v.parse(req.substr(0, i), n))
+            if (!v.parse(part.substr(split), n))
                 return false;
-            if (op == '^') {
+            if (op.empty() || op == "^") {
                 size_t stable = v.parts[0] || n == 1 ? 0 : v.parts[1] || n == 2 ? 1 : 2;
                 lo = std::max(lo, v);
                 hi = std::min(hi, v.after(stable));
-            } else if (op == '~') {
+            } else if (op == "~") {
                 lo = std::max(lo, v);
                 hi = std::min(hi, v.after(n == 1 ? 0 : 1));
-            } else if (op == '=') {
+            } else if (op == "=") {
                 lo = std::max(lo, v);
                 hi = std::min(hi, v.after(n - 1));
-            } else if (op == '>')
-                lo = std::max(lo, inclusive ? v : v.after(n - 1));
-            else if (op == '<')
-                hi = std::min(hi, inclusive ? v.after(n - 1) : v);
+            } else if (op == ">=")
+                lo = std::max(lo, v);
+            else if (op == ">")
+                lo = std::max(lo, v.after(n - 1));
+            else if (op == "<=")
+                hi = std::min(hi, v.after(n - 1));
+            else if (op == "<")
+                hi = std::min(hi, v);
             else
                 return false;
-            if (i == req.size())
+            if (i == string_view::npos)
                 return true;
             req.remove_prefix(i + 1);
         }

@@ -248,9 +248,7 @@ pub fn inflate_gzip(input: &[u8]) -> Result<Vec<u8>, ()> {
     if n > 64 << 20 {
         return Err(());
     }
-    // Reserve one buffer, then initialize all ISIZE bytes as in the other ports.
-    let mut out = Vec::with_capacity(n);
-    out.resize(n, 0);
+    let mut out = vec![0; n];
     let mut b = Bits {
         src: &input[10..end],
         pos: 0,

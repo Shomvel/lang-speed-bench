@@ -7,8 +7,7 @@ using std::vector;
 
 struct Span {
     size_t start, end;
-    // Only token spans validated by Reader are used as string slices.
-    string_view get(string_view src) const { return {src.data() + start, end - start}; }
+    string_view get(string_view src) const { return src.substr(start, end - start); }
 };
 struct Edge {
     Span name, req;

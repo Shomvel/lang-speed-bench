@@ -181,6 +181,20 @@ fn over(src: u8, dst: u8, a: u32) -> u8 {
     ((src.to_u32() * a + dst.to_u32() * (255 - a) + 127) / 255).to_u8()
 }
 
+fn blend_row(mut samples: [u8], mut pixels: [u8], color: Color) {
+    for x in 0u64..16u64 {
+        let hits = samples[x]
+        if hits == 0 { continue }
+        samples[x] = 0
+        let alpha = (color.opacity.to_u32() * hits.to_u32() + 8) / 16
+        let i = x * 4
+        pixels[i] = over(color.r, pixels[i], alpha)
+        pixels[i + 1] = over(color.g, pixels[i + 1], alpha)
+        pixels[i + 2] = over(color.b, pixels[i + 2], alpha)
+        pixels[i + 3] = over(255, pixels[i + 3], alpha)
+    }
+}
+
 fn Canvas.blend_tiles(mut s: Canvas, band: u32, color: Color, mut frame: Vec<u8>) {
     if s.left >= s.right { return }
     // Tile-major coverage; row-major output, including partial final bands.
@@ -188,17 +202,7 @@ fn Canvas.blend_tiles(mut s: Canvas, band: u32, color: Color, mut frame: Vec<u8>
         for y in 0u64..16u64 {
             let base = tile * 256 + y * 16
             let row = ((band.to_u64() * 16 + y) * s.width.to_u64() + tile * 16) * 4
-            for x in 0u64..16u64 {
-                let hits = s.coverage[base + x]
-                if hits == 0 { continue }
-                s.coverage[base + x] = 0
-                let alpha = (color.opacity.to_u32() * hits.to_u32() + 8) / 16
-                let i = row + x * 4
-                frame[i] = over(color.r, frame[i], alpha)
-                frame[i + 1] = over(color.g, frame[i + 1], alpha)
-                frame[i + 2] = over(color.b, frame[i + 2], alpha)
-                frame[i + 3] = over(255, frame[i + 3], alpha)
-            }
+            blend_row(mut s.coverage[base..base+16], mut frame[row..row+64], color)
         }
     }
 }

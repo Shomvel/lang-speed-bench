@@ -3,7 +3,6 @@
 #include <atomic>
 #include <cstdint>
 #include <condition_variable>
-#include <memory>
 #include <mutex>
 #include <span>
 #include <string_view>
@@ -63,13 +62,6 @@ struct Level {
 };
 
 Batch Level::bfs_step(unsigned lane) const {
-    const auto* offsets = g.offsets.data();
-    const auto* neighbors = g.neighbors.data();
-    auto* cells = marks.data();
-    const auto queue = frontier;
-    const auto bitmap = bits;
-    const auto distance = depth;
-    const auto lanes = threads;
     const size_t size = bottom ? g.size() : frontier.size();
     const size_t begin = size * lane / threads;
     const size_t end = size * (lane + 1) / threads;
@@ -78,12 +70,12 @@ Batch Level::bfs_step(unsigned lane) const {
     if (bottom) {
         // Partition destinations. Stop at the first neighbor in this level.
         for (size_t v = begin; v < end; ++v) {
-            if (cells[v].load(std::memory_order_relaxed) != 0) continue;
-            const size_t edge_end = offsets[v + 1];
-            for (size_t j = offsets[v]; j < edge_end; ++j) {
-                const uint32_t u = neighbors[j];
-                if ((bitmap[u / 64] >> (u % 64)) & 1) {
-                    if (claim(cells[v], distance, lanes)) batch.found.push_back(v);
+            if (marks[v].load(std::memory_order_relaxed) != 0) continue;
+            const size_t edge_end = g.offsets[v + 1];
+            for (size_t j = g.offsets[v]; j < edge_end; ++j) {
+                const uint32_t u = g.neighbors[j];
+                if ((bits[u / 64] >> (u % 64)) & 1) {
+                    if (claim(marks[v], depth, threads)) batch.found.push_back(v);
                     break;
                 }
             }
@@ -91,13 +83,13 @@ Batch Level::bfs_step(unsigned lane) const {
     } else {
         // Partition sources; several lanes may race to discover one neighbor.
         for (size_t i = begin; i < end; ++i) {
-            const uint32_t u = queue[i];
-            const size_t edge_end = offsets[u + 1];
-            for (size_t j = offsets[u]; j < edge_end; ++j) {
-                const uint32_t v = neighbors[j];
-                if (claim(cells[v], distance, lanes)) {
+            const uint32_t u = frontier[i];
+            const size_t edge_end = g.offsets[u + 1];
+            for (size_t j = g.offsets[u]; j < edge_end; ++j) {
+                const uint32_t v = g.neighbors[j];
+                if (claim(marks[v], depth, threads)) {
                     batch.found.push_back(v);
-                    batch.work += offsets[v + 1] - offsets[v];
+                    batch.work += g.degree(v);
                 }
             }
         }
@@ -160,8 +152,8 @@ void bfs_walk(const Graph& g, uint32_t root, std::span<Worker> workers, std::vec
     frontier.reserve(g.size());
     frontier.push_back(root);
     const auto words = (g.size() + 63) / 64;
-    auto storage = std::make_unique_for_overwrite<uint64_t[]>(words);
-    std::span<uint64_t> bits(storage.get(), words);
+    std::vector<uint64_t> bits;
+    bits.reserve(words);
     size_t remaining = g.neighbors.size(), scout = g.degree(root), visited = 0;
     bool bottom = false;
     while (!frontier.empty()) {
@@ -170,7 +162,8 @@ void bfs_walk(const Graph& g, uint32_t root, std::span<Worker> workers, std::vec
         visited += previous;
         if (scout > remaining / 15) bottom = true;
         if (bottom) {
-            std::fill(bits.begin(), bits.end(), 0);
+            bits.clear();
+            bits.resize(words, 0);
             for (uint32_t v : frontier) bits[v / 64] |= uint64_t(1) << (v % 64);
         } else {
             remaining -= scout;

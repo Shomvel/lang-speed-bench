@@ -54,16 +54,16 @@ same. In particular, short SAT commands are sensitive to startup costs.
 
 | Workload | Files per language | C++ lines | Rust lines | Zig lines | Blood lines |
 |---|---:|---:|---:|---:|---:|
-| zlib | 1 | 202 | 308 | 242 | 223 |
-| jq | 1 | 411 | 415 | 299 | 316 |
+| zlib | 1 | 202 | 306 | 242 | 223 |
+| jq | 1 | 395 | 415 | 299 | 316 |
 | http | 1 | 318 | 361 | 297 | 341 |
 | btree | 1 | 284 | 320 | 306 | 323 |
-| bfs | 1 | 244 | 245 | 224 | 154 |
-| raster2d | 1 | 253 | 277 | 272 | 253 |
-| cdcl-sat | 1 | 291 | 338 | 337 | 328 |
-| mini-wasm | 8 | 1,833 | 2,216 | 1,647 | 1,575 |
-| mini-sql | 6 | 874 | 1,200 | 865 | 881 |
-| mini-uv | 7 | 669 | 847 | 698 | 638 |
+| bfs | 1 | 237 | 245 | 224 | 154 |
+| raster2d | 1 | 253 | 277 | 272 | 257 |
+| cdcl-sat | 1 | 286 | 338 | 337 | 328 |
+| mini-wasm | 8 | 1,833 | 2,216 | 1,647 | 1,569 |
+| mini-sql | 6 | 871 | 1,200 | 865 | 881 |
+| mini-uv | 7 | 664 | 847 | 698 | 638 |
 
 Physical lines include comments, blank lines and headers, excluding the
 generated driver, manifests, data and references. They describe source
@@ -81,26 +81,27 @@ Blood package files are not separate translation units in the Rust sense.
   pages. Typed keys and values occupy separate 32-slot arrays within
   each page. All four ports use a narrowing binary search. Rust no longer
   requests the standard library's unpredictable selection on every step.
-  Blood scans a bounded leaf slice and copies the two fixed half-page
-  slices on a split. A variable-length merge moves only the occupied
-  entries. Both words of composite keys remain significant; both widths,
-  all operations and all seven folds still run.
-- **Inflate:** initialize one output of the declared size per member.
-  Rust reserves capacity then resizes, and checks addition of each match
-  length before the forward copy. Memory reuse by the system allocator
-  can still differ between processes. A failed bit read cannot supply a
-  real zero. Bit readers can
-  mark failure and check it at the next decision point instead of returning
-  a result from each hot operation. The implementations validate lengths,
-  copy overlapping matches forward and run the same separate CRC pass.
+  Blood scans a bounded leaf slice and uses `std.slice.copy_from` on
+  splits and merges. Both words of composite keys remain significant;
+  both widths, all operations and all seven folds still run.
+- **Inflate:** initialize one output of the declared size per member
+  using each language's standard allocation (`std::vector::resize`,
+  `vec![0; n]`, `alloc` + `@memset`, `resize_u8`). Rust checks addition
+  of each match length before the forward copy. Memory reuse and zero-page
+  behavior by the system allocator can still differ between processes. A
+  failed bit read cannot supply a real zero. Bit readers can mark failure
+  and check it at the next decision point instead of returning a result
+  from each hot operation. The implementations validate lengths, copy
+  overlapping matches forward and run the same separate CRC pass.
 - **JSON:** the parser reuses 512 u32 indexes, clearing logical depth
   between records. Compare decoded key length before testing equality.
   The [tape size hint](02-jq.md) starts only when one value outgrows
-  4,096 slots. C++ and Rust keep this reservation off the common path.
-  C++ scans with local cursors and emits a fixed tape range. The
-  projection output hint is one eighth of the input; the compact and
-  entries hints use its full size. The four processes parse their own complete line ranges;
-  concatenated output must match jq on the original unsplit input.
+  4,096 slots. C++ and Rust keep this reservation in a separate helper
+  off the common path. C++ evaluates the emitted tape bound once before
+  iterating. The projection output hint is one eighth of the input; the
+  compact and entries hints use its full size. The four processes parse
+  their own complete line ranges; concatenated output must match jq on
+  the original unsplit input.
 - **HTTP:** a slot owns its inline 4 KiB output array. After incremental
   CRLF framing, validate request-line and header bytes as they are
   scanned. Each server emits punctuation and quotes the same two printable
@@ -113,7 +114,7 @@ Blood package files are not separate translation units in the Rust sense.
   Read [the client contract](03-http.md) before interpreting throughput.
 - **BFS:** reuse three helper lanes with the caller as lane zero for
   all roots and levels. C++ uses aligned batches, blocking condition
-  variables and local CSR ranges. Zig uses semaphores, Rust scoped threads
+  variables and a single CSR end-bound lookup per vertex. Zig uses semaphores, Rust scoped threads
   and channels, Blood its task pool. The [v1 thread traces](../results/diagnostics/bfs/)
   show three extra OS threads for C++, Rust and Zig and four for Blood,
   whose runtime also starts a rescue thread. The [extra passes](05-bfs.md#separate-diagnostics)
@@ -125,31 +126,32 @@ Blood package files are not separate translation units in the Rust sense.
 - **Raster:** nonnegative span endpoints, tile indexes and compositing
   arithmetic use unsigned integers. Edge deltas, signed winding and
   crossing arithmetic retain their signs. C++ uses native-width tile and
-  byte offsets. Rust and Zig slice 16 coverage bytes and 64 destination
-  bytes per row. Rust walks disjoint four-byte chunks. No SIMD intrinsics.
+  byte offsets. Rust, Zig and Blood slice 16 coverage bytes and 64
+  destination bytes per row. Rust walks disjoint four-byte chunks. No
+  SIMD intrinsics.
 - **SAT:** the four DIMACS readers recognize the same four whitespace
-  bytes. Cache each watched clause's length; C++ keeps stable arrays
-  separate from the growing trail. The startup rule in [paired-v2](rules.md#paired-comparisons-paired-v2)
+  bytes. Cache each watched clause's length in all four ports. The
+  startup rule in [paired-v2](rules.md#paired-comparisons-paired-v2)
   withholds ratios for millisecond-scale process launches.
 - **Wasm:** the interpreter dispatches with each language's switch or
   match, using typed scalar accesses after checking guest memory bounds.
   Each port handles memory opcodes directly, distinguishes local.set and
   local.tee, and updates the surviving operand in place for select, numeric
-  instructions and memory growth. Blood borrows a frame to advance the PC;
-  it does not retain the borrow across a call. Stores use fixed widths.
+  instructions and memory growth. Stores use fixed widths.
   The spec gate exercises binary modules; 430 malformed quoted text
   assertions have no binary representation.
 - **SQL:** reuse one 1,024-lane batch across queries, reserve the declared
-  dictionary size and check the column extent before decoding. C++ uses
-  overwrite allocations for cells and row IDs; Rust uses string slices
-  for LIKE and zips fields with group and batch columns. Retain
-  index construction and query planning on every invocation. Money
+  dictionary size and check the column extent before decoding into
+  standard column vectors (`std::vector`, `Vec`, `[]u32`). Rust uses
+  string slices for LIKE and zips fields with group and batch columns.
+  Retain index construction and query planning on every invocation. Money
   and rates use fixed-point integers. AVG converts to binary64 for output.
 - **Resolver:** reserve growable package, release and edge arrays from
   [bounded input-length estimates](10-mini-uv.md#format-and-algorithm).
-  Validate names as they are scanned. C++ parses short comparator and
-  version fields directly. Reserve pending clause space on backjump.
-  Keep fresh solver state per project,
+  Validate names as they are scanned. Each language uses its standard
+  string slicing and equality for SemVer parsing (`std::string_view`,
+  `slice::split`, `std.mem.splitScalar`). Reserve pending clause space
+  on backjump. Keep fresh solver state per project,
   with one selected version per package.
 
 ## Toolchain and library boundaries

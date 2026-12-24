@@ -43,27 +43,17 @@ struct Parser {
 
     uint8_t at() const { return p < src.size() ? src[p] : 0; }
     void ws() {
-        auto i = p;
-        while (i < src.size()) {
-            const auto c = src[i];
-            if (c != ' ' && c != '\r' && c != '\t' && c != '\n')
-                break;
-            ++i;
-        }
-        p = i;
+        while (at() == ' ' || at() == '\r' || at() == '\t' || at() == '\n')
+            ++p;
     }
-    [[gnu::cold, gnu::noinline]] void grow_and_push(Token token) {
+    void reserve_document() {
         // Only a large individual value warrants a file-sized estimate.
-        if (tape.size() == 4096)
-            tape.reserve(std::clamp<size_t>((src.size() + 3) / 4, 8192, 1 << 20));
-        tape.push_back(token);
+        tape.reserve(std::clamp<size_t>((src.size() + 3) / 4, 8192, 1 << 20));
     }
-    [[gnu::always_inline]] void push(Kind kind, uint32_t off = 0, uint32_t len = 0) {
-        const auto size = tape.size();
-        const Token token{kind, off, len, uint32_t(size + 1)};
-        if (size == 4096 || size == tape.capacity()) [[unlikely]]
-            return grow_and_push(token);
-        tape.push_back(token);
+    void push(Kind kind, uint32_t off = 0, uint32_t len = 0) {
+        if (tape.size() == 4096)
+            reserve_document();
+        tape.push_back({kind, off, len, uint32_t(tape.size() + 1)});
     }
     bool hex4(uint32_t &u) {
         u = 0;
@@ -145,52 +135,47 @@ struct Parser {
     bool string_token(bool key) {
         if (at() != '"')
             return false;
-        const auto input = src;
-        uint32_t from = p + 1, segment = from, base = arena.size();
-        auto pos = from;
-        while (pos < input.size()) {
-            uint8_t c = input[pos++];
+        uint32_t from = ++p, segment = from, base = arena.size();
+        while (p < src.size()) {
+            uint8_t c = src[p++];
             if (c < 32)
                 return false;
             if (c == '"' || c == '\\') {
-                p = pos;
                 if (c == '"' && segment == from) {
                     push(key ? Key : Str, from, p - 1 - from);
                     return true;
                 }
-                append(arena, input.subspan(segment, pos - 1 - segment));
+                append(arena, src.subspan(segment, p - 1 - segment));
                 if (c == '"') {
                     push(key ? EscKey : Esc, base, arena.size() - base);
                     return true;
                 }
                 if (!escape())
                     return false;
-                segment = pos = p;
+                segment = p;
             } else if (c >= 128) {
                 if (c < 194 || c > 244)
                     return false;
-                const unsigned extra = c < 224 ? 1 : c < 240 ? 2 : 3;
-                if (input.size() - pos < extra)
-                    return false;
-                auto first = input[pos];
+                auto first = at();
                 if ((c == 224 && first < 160) || (c == 237 && first >= 160) ||
                     (c == 240 && first < 144) || (c == 244 && first >= 144))
                     return false;
-                for (unsigned i = 0; i < extra; ++i) {
-                    if ((input[pos++] & 192) != 128)
+                int extra = c < 224 ? 1 : c < 240 ? 2 : 3;
+                while (extra--) {
+                    if ((at() & 192) != 128)
                         return false;
+                    ++p;
                 }
             }
         }
         return false;
     }
     bool digits() {
-        const auto first = p;
-        auto i = first;
-        while (i < src.size() && digit(src[i]))
-            ++i;
-        p = i;
-        return i != first;
+        if (!digit(at()))
+            return false;
+        while (digit(at()))
+            ++p;
+        return true;
     }
     bool atom() {
         auto start = p;
@@ -317,10 +302,9 @@ struct Parser {
             return;
         }
         bool comma = false;
-        const auto input = src;
-        const auto decoded = View(arena);
-        for (const auto &token : std::span(tape).subspan(i, tape[i].next - i)) {
-            auto k = token.kind;
+        const auto end = tape[i].next;
+        for (auto j = i; j < end; ++j) {
+            auto k = tape[j].kind;
             if (comma && k != EndObject && k != EndArray)
                 out.push_back(',');
             comma = k != Object && k != Array && k != Key && k != EscKey;
@@ -338,10 +322,10 @@ struct Parser {
                 out.push_back(']');
                 break;
             case Atom:
-                append(out, input.subspan(token.off, token.len));
+                append(out, text(j));
                 break;
             default:
-                quote(out, (k == Esc || k == EscKey ? decoded : input).subspan(token.off, token.len));
+                quote(out, text(j));
                 if (k == Key || k == EscKey)
                     out.push_back(':');
             }

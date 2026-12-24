@@ -85,11 +85,10 @@ struct Solver {
     }
 
     // 0: unknown, 1: true, 2: false
-    static Word state(const Word* values, Word lit) {
-        Word x = values[lit / 2];
+    Word state(Word lit) const {
+        Word x = value[lit / 2];
         return x == 0 ? 0 : x == 1 + (lit & 1) ? 1 : 2;
     }
-    Word state(Word lit) const { return state(value.data(), lit); }
     void assign(Word lit, Word cause) {
         Word v = lit / 2;
         value[v] = 1 + (lit & 1);
@@ -132,30 +131,26 @@ struct Solver {
     }
 
     Word propagate() {
-        // assign() may grow the trail, but never these three arrays.
-        auto* words = arena.data();
-        auto* heads = head.data();
-        const auto* values = value.data();
         while (cursor < trail.size()) {
             Word lit = trail[cursor++] ^ 1;
-            Word watch = heads[lit], prev = 0;
+            Word watch = head[lit], prev = 0;
             while (watch) {
                 Word off = watch / 2, slot = watch & 1;
-                Word link = off + 1 + slot, next = words[link], base = off + 3;
-                Word other = words[base + (1 - slot)];
-                const Word other_state = state(values, other);
+                Word link = off + 1 + slot, next = arena[link], base = off + 3;
+                Word other = arena[base + (1 - slot)];
+                const Word other_state = state(other);
                 if (other_state != 1) {
-                    const Word length = words[off];
+                    const Word length = arena[off];
                     Word k = 2;
-                    while (k < length && state(values, words[base + k]) == 2) ++k;
+                    while (k < length && state(arena[base + k]) == 2) ++k;
                     if (k < length) {
-                        Word fresh = words[base + k];
-                        words[base + slot] = fresh;
-                        words[base + k] = lit;
-                        if (prev) words[prev] = next;
-                        else heads[lit] = next;
-                        words[link] = heads[fresh];
-                        heads[fresh] = watch;
+                        Word fresh = arena[base + k];
+                        arena[base + slot] = fresh;
+                        arena[base + k] = lit;
+                        if (prev) arena[prev] = next;
+                        else head[lit] = next;
+                        arena[link] = head[fresh];
+                        head[fresh] = watch;
                         watch = next;
                         continue;
                     }

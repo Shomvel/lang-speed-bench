@@ -196,10 +196,10 @@ fn Tree.rebalance<K: std.Copy>(mut t: Tree<K>, parent: u64, i: u64) {
     } else {
         let first = t.pages[l].count
         let n = t.pages[r].count
-        for s in 0..n {
-            t.pages[l].keys[first+s] = t.pages[r].keys[s]
-            t.pages[l].values[first+s] = t.pages[r].values[s]
-        }
+        let keys = t.pages[r].keys
+        let values = t.pages[r].values
+        let _ = std.slice.copy_from(mut t.pages[l].keys[first..first+n], keys[0..n])
+        let _ = std.slice.copy_from(mut t.pages[l].values[first..first+n], values[0..n])
         t.pages[l].count += n
         t.pages[l].next = t.pages[r].next
         t.recycle(r)
