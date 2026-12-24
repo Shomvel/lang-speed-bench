@@ -69,6 +69,60 @@ checks worker reuse across levels, roots and repeated traversals. These
 experiments have their own builds and schedules. They contribute no
 observations to a scored run.
 
+### What was withheld
+
+Of 144 comparisons against C++, we report **117** speed ratios and
+withhold **27**. There were 20 `split`, 14 `spread` and 3 `drift` flags;
+a comparison can have several. No pair triggered `probe`, `client` or
+`load`. Three reference cells also show flags. They are excluded from
+the 144 comparisons. The four affected serial primary distributions were
+Blood, Rust and Zig Safe on Silesia and Rust on the 16-byte tree.
+The 2,875 serial probes showed no split by the preset rule.
+
+### Four-worker HTTP
+
+All 250 plaintext and JSON windows had client use below 3.6 cores and
+server use of at least 3.8 cores. Despite that headroom, timings shifted
+across rounds. For each build divide the median requests/s over rounds
+1–5 by that build's median over rounds 6–25. The table gives the range
+across the five builds. The last column is the largest central gap in
+the 25 sorted C++ rates, as defined by the [split rule](../SPEC/rules.md#paired-comparisons-paired-v1).
+
+| Route | First five / last twenty | C++ gap |
+|---|---:|---:|
+| Plaintext | 129.6–133.8% | 9.30% |
+| JSON | 65.6–74.0% | 20.01% |
+| Health | 76.4–89.7% | 11.71% |
+
+A split in C++ alone is enough to withhold every ratio in that row.
+All five builds shifted in the same direction within a route. The
+records do not isolate the cause. Health uses one connection and is
+exempt from both CPU thresholds. These time blocks describe the
+observations; neither was used to select rounds.
+
+### BFS measurement blocks
+
+The five diagnostic rounds include the same one- and four-lane commands
+as the later 25 scored rounds, in addition to read/decode and eight-pass
+runs. These are **medians in ms** for the same input and executables. In
+[env.json](20261224-linux-x86_64-v3-paired-v1/env.json), group
+`bfs_diagnostics` by variant and take the median of `wall_s` for each
+mode. The scored columns come from [the main table](20261224-linux-x86_64-v3-paired-v1/report.md).
+
+| Build | Diagnostic decode | Diagnostic 1t | Scored 1t | Diagnostic 4t | Scored 4t |
+|---|---:|---:|---:|---:|---:|
+| Blood | 337.76 | 424.02 | 246.09 | 341.78 | 212.86 |
+| C++ | 273.53 | 476.99 | 271.37 | 424.04 | 239.31 |
+| Rust | 303.73 | 450.88 | 256.06 | 375.57 | 220.50 |
+| Zig Safe | 266.39 | 481.55 | 293.00 | 400.13 | 254.90 |
+| Zig Fast | 272.77 | 435.63 | 259.13 | 353.00 | 210.99 |
+
+For four builds even the earlier decode-only median exceeded the later
+full 1t time. Read/decode alone is substantial, but the data do not
+support attributing a percentage of a scored run to it. The estimates
+for an additional pass use only the paired runs **within** the
+[diagnostic block](../SPEC/05-bfs.md#separate-diagnostics).
+
 ### Sensitivity to round order
 
 Run the [order diagnostic](diagnostics/sensitivity.py) on a verified set
@@ -91,8 +145,19 @@ python3 -B results/diagnostics/sensitivity.py results/20261224-linux-x86_64-v3-p
 - `omission_shift_5pct`: at least one of those estimates differs by 5%
   or more from the full paired median, relative to that median.
 
-The omissions overlap heavily. Neither a change near parity nor the
-absence of a change establishes statistical significance.
+In the [25-round run](20261224-linux-x86_64-v3-paired-v1/) the results were:
+
+| Comparison group | Count | Balanced flip | Blocks straddle | Omissions straddle | Omission shift ≥5% |
+|---|---:|---:|---:|---:|---:|
+| Reportable | 117 | 3 | 8 | 3 | 0 |
+| Withheld | 27 | 2 | 10 | 3 | 0 |
+
+The same three reportable comparisons changed sides after removing
+the last block and straddled 1 across omissions: Zig Safe on
+`jq/access/compact/4t`, Zig Fast on `btree/ycsb10m-key16` and Rust on
+`mini-wasm/coremark`. All three round to 1.00×. Interpret them as near
+ties. The reduced samples overlap heavily; these diagnostics are not
+statistical significance tests.
 
 ## Variation in the original full run
 

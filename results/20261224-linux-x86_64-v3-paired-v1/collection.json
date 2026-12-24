@@ -1,0 +1,14 @@
+{
+  "revision": "43316d3d789d64cadabe8f345751bb1e6c438ffc",
+  "tree": "ae0d77a01d213994423b3711abf916bd9080f162",
+  "archive_sha256": "165b99360f3ecb79e8e58d1d5dc92c851019fa314b277b19fc99b1c664f79311",
+  "image_recipe_sha256": "9b1652936668b07ff70088bb9afc7cc7b0e9812c06a42878b60ff0734d37e02e",
+  "network": "offline",
+  "guest_cpus": 8,
+  "guest_memory_mib": 16384,
+  "command_exit": 0,
+  "started_utc": "2026-12-24T08:34:28+00:00",
+  "finished_utc": "2026-12-24T09:59:20+00:00",
+  "guest_removed": true,
+  "receipt_sha256": "19a379be79568539e3fbdf517bd1e3c4b57fdf67d1a304643c336399cad8ac13"
+}

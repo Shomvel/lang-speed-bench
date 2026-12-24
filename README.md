@@ -1,133 +1,177 @@
 # lang-speed-bench
 
-**Aligned Native** compares four implementations across ten workloads on
-Linux x86-64-v3. C++ is the 1.00× reference. Rust and Blood each have one
-release configuration; Zig runs the same source with safety checks on and
-off. These results are specific to the programs, inputs, compiler versions
-and CPU below.
+**Aligned Native** compares four languages across ten workloads on Linux
+x86-64-v3. The algorithm, inputs, operations and required output are fixed.
+Each language can use its own types, standard containers and control flow.
+C++ is the reference. Rust and Blood each have one release configuration;
+Zig runs the same source with safety checks both on and off.
 
-[Run and raw data](results/20261224-linux-x86_64-v3/) ·
-[Reproduce](#reproduce) · [Rules](SPEC/rules.md) ·
-[Fairness](SPEC/fairness.md) ·
-[Alignment and limitations](SPEC/alignment.md) · [Earlier runs](results/README.md)
+[Report](results/20261224-linux-x86_64-v3-paired-v1/report.md) · [Raw data](results/20261224-linux-x86_64-v3-paired-v1/) · [Reproduce](#reproduce) ·
+[Rules](SPEC/rules.md) · [Fairness](SPEC/fairness.md) ·
+[Implementation notes](SPEC/alignment.md) · [All runs](results/README.md)
 
-## Historical results (before the fairness changes)
+## Results · paired v1
 
-This table describes the original programs. The [current implementations](SPEC/alignment.md)
-use typed tree pages, persistent traversal workers and a different HTTP
-client. New runs follow the [paired comparison policy](SPEC/rules.md#paired-comparisons-paired-v1).
-Do not combine their measurements with this baseline.
+One offline guest built [the measured revision](https://github.com/Shomvel/lang-speed-bench/tree/43316d3d789d64cadabe8f345751bb1e6c438ffc).
+Every build passed **98 independent checks**, including 26 expected
+rejections. For each of 36 cases the harness discarded two warmups per
+build, then collected 25 rounds with balanced execution order. All
+**4,500 samples** are retained.
 
-A single offline guest built and checked all five applications at
-[9392ed5](https://github.com/Shomvel/lang-speed-bench/tree/9392ed57c2b3a84aa598d6645c5c85a3c6866cea).
-Each passed 76 checks before timing. The harness discarded two warmups
-per build and case, then rotated each build through each position five
-times. **36 cases × 5 builds × 25 rounds = 4,500 retained samples**.
+Read each cell as **median ± median absolute deviation (MAD)**. A ratio
+above 1 favors the candidate. We take the median of same-round ratios:
+C++ time / candidate time for file commands, candidate rate / C++ rate
+for HTTP. The ratio can differ from
+dividing the displayed medians. HTTP p99 is the median of 25 separately
+measured batch p99s (16 requests for plaintext and JSON, one for health).
 
-Read each cell as **median ± median absolute deviation (speed vs C++)**.
-For elapsed time, speed is C++ time divided by candidate time. For HTTP
-it is candidate requests per second divided by C++ requests per second.
-Higher ratios are better. Differences smaller than the run-to-run variation
-are weak evidence. Seventeen rows are JSON cases, so a simple win count
-would overweight one workload.
+The [sensitivity rules](SPEC/rules.md#paired-comparisons-paired-v1)
+withheld **27 of 144** comparisons against C++ (20 `split`, 14 `spread`, 3 `drift`; flags
+can overlap). A flag replaces the ratio but leaves the measurements visible.
+`split` marks separated observations, `spread` variable pairs, `drift`
+disagreement with the ratio of medians, and `probe` a split in core-speed
+probes. `client` and `load` mark high client CPU and low server CPU. The
+probes do not measure clock frequency directly. For checks on the order of
+the rounds, see [sensitivity to round order](results/README.md#sensitivity-to-round-order).
+Seventeen rows come from the JSON workload. A win count would give
+that workload disproportionate weight.
 
-HTTP p99 is the median of 25 independently measured batch percentiles.
-Each sample uses 16,384 closed-loop batches with response validation.
-A batch contains **16 requests** for plaintext and JSON, and **one** for
-health. [Why not wrk latency?](SPEC/03-http.md#latency)
-
-### What stood out in this run
-
-- C++ had the shortest median time for both B+ tree traces: 6.33 s
-  for 64-bit keys and 7.50 s for 16-byte keys. Median peak memory with the
-  wider keys ranged from 560 to 592 MiB across builds.
-- Zig Fast completed the Tiger raster in 21.31 ms (1.78× C++), and
-  Blood in 26.43 ms (1.43×). Rust resolved the package snapshot in
-  56.97 ms (1.30×) with a 24.8 MiB median peak versus 39.8 MiB for C++.
-- Four-worker plaintext throughput clustered at 3.98–4.02 million
-  requests/s. All four comparisons with C++ changed direction across
-  the five cycles. The four-thread BFS gains were 1.01–1.16× relative
-  to each build's own serial run.
-
-The [variation notes](results/README.md#variation-in-the-full-run) flag
-the cases with the most variation and explain the complete-cycle check.
+The two cases highlighted in the [original audit](SPEC/fairness.md#3-measurement-hygiene)
+passed the checks in this run. Blood took 35.75 ms on `jq/access/select/1t`
+versus 41.38 ms for C++ (paired ratio 1.147×). Zig Fast and C++ were
+close on `zlib/silesia` (0.990×). These are within-run comparisons.
+The historical programs ran on a different guest with a different schedule.
 
 | Case | Unit | blood [safe] | cpp [unchecked] | rust [safe] | zig-safe [safe] | zig-fast [unchecked] |
 |---|---|---:|---:|---:|---:|---:|
-| zlib/silesia | ms | 1526.86 ± 19.52 (0.98×) | 1498.50 ± 29.11 (1.00×) | 1597.56 ± 100.80 (0.94×) | 1684.69 ± 24.93 (0.89×) | 1732.11 ± 159.00 (0.87×) |
-| zlib/synthetic | ms | 34.01 ± 0.25 (1.02×) | 34.56 ± 0.40 (1.00×) | 36.17 ± 0.43 (0.96×) | 41.70 ± 0.44 (0.83×) | 38.44 ± 0.49 (0.90×) |
-| jq/access/name/1t | ms | 46.57 ± 3.49 (0.91×) | 42.31 ± 5.53 (1.00×) | 42.16 ± 2.85 (1.00×) | 73.87 ± 7.49 (0.57×) | 45.03 ± 2.94 (0.94×) |
-| jq/access/name/4t | ms | 18.82 ± 0.29 (0.87×) | 16.38 ± 0.24 (1.00×) | 17.20 ± 0.21 (0.95×) | 27.14 ± 0.47 (0.60×) | 17.75 ± 0.20 (0.92×) |
-| jq/access/select/1t | ms | 70.88 ± 14.60 (0.64×) | 45.56 ± 1.68 (1.00×) | 50.56 ± 4.09 (0.90×) | 76.96 ± 3.79 (0.59×) | 51.14 ± 3.22 (0.89×) |
-| jq/access/select/4t | ms | 22.35 ± 0.11 (0.89×) | 19.91 ± 0.15 (1.00×) | 20.37 ± 0.24 (0.98×) | 30.85 ± 0.24 (0.65×) | 20.67 ± 0.13 (0.96×) |
-| jq/access/compact/1t | ms | 68.51 ± 1.33 (1.01×) | 68.92 ± 1.31 (1.00×) | 69.33 ± 0.31 (0.99×) | 95.83 ± 1.31 (0.72×) | 73.23 ± 0.87 (0.94×) |
-| jq/access/compact/4t | ms | 29.32 ± 0.24 (1.02×) | 29.93 ± 0.22 (1.00×) | 29.62 ± 0.24 (1.01×) | 40.40 ± 0.33 (0.74×) | 30.43 ± 0.16 (0.98×) |
-| jq/mixed/name/1t | ms | 6.53 ± 0.08 (0.97×) | 6.36 ± 0.11 (1.00×) | 6.27 ± 0.09 (1.01×) | 9.86 ± 0.24 (0.64×) | 6.46 ± 0.06 (0.98×) |
-| jq/mixed/name/4t | ms | 3.54 ± 0.08 (1.11×) | 3.93 ± 0.10 (1.00×) | 3.55 ± 0.08 (1.11×) | 4.69 ± 0.06 (0.84×) | 3.42 ± 0.06 (1.15×) |
-| jq/mixed/select/1t | ms | 12.74 ± 0.18 (0.92×) | 11.76 ± 0.36 (1.00×) | 11.29 ± 0.55 (1.04×) | 16.66 ± 0.98 (0.71×) | 11.64 ± 0.39 (1.01×) |
-| jq/mixed/select/4t | ms | 4.12 ± 0.09 (1.08×) | 4.45 ± 0.05 (1.00×) | 3.94 ± 0.04 (1.13×) | 5.24 ± 0.08 (0.85×) | 3.82 ± 0.04 (1.17×) |
-| jq/mixed/compact/1t | ms | 9.72 ± 0.05 (1.10×) | 10.72 ± 0.12 (1.00×) | 10.16 ± 0.10 (1.05×) | 13.15 ± 0.07 (0.81×) | 10.46 ± 0.12 (1.02×) |
-| jq/mixed/compact/4t | ms | 4.86 ± 0.04 (1.17×) | 5.70 ± 0.04 (1.00×) | 5.11 ± 0.06 (1.11×) | 6.25 ± 0.06 (0.91×) | 5.07 ± 0.06 (1.12×) |
-| jq/entries/compact/1t | ms | 25.66 ± 0.34 (1.34×) | 34.31 ± 0.48 (1.00×) | 26.20 ± 0.28 (1.31×) | 46.99 ± 0.28 (0.73×) | 40.16 ± 0.73 (0.85×) |
-| jq/entries/entries/1t | ms | 25.67 ± 0.44 (1.32×) | 33.77 ± 0.38 (1.00×) | 25.75 ± 0.27 (1.31×) | 46.61 ± 0.38 (0.72×) | 39.78 ± 0.37 (0.85×) |
-| jq/twitter/compact/1t | ms | 4.82 ± 0.27 (1.40×) | 6.75 ± 0.34 (1.00×) | 5.44 ± 0.35 (1.24×) | 7.51 ± 0.39 (0.90×) | 6.34 ± 0.27 (1.06×) |
-| jq/citm_catalog/compact/1t | ms | 7.70 ± 0.37 (1.38×) | 10.62 ± 0.95 (1.00×) | 7.94 ± 0.79 (1.34×) | 13.55 ± 1.08 (0.78×) | 10.70 ± 0.91 (0.99×) |
-| jq/canada/compact/1t | ms | 13.00 ± 0.14 (1.38×) | 17.97 ± 0.30 (1.00×) | 12.96 ± 0.24 (1.39×) | 21.90 ± 0.54 (0.82×) | 20.39 ± 0.36 (0.88×) |
-| http/plaintext/1w | req/s | 1556013.41 ± 51059.88 (0.97×), p99 325.5 µs | 1604607.56 ± 27349.78 (1.00×), p99 319.6 µs | 1606209.97 ± 35239.95 (1.00×), p99 317.7 µs | 1400848.28 ± 32006.87 (0.87×), p99 356.9 µs | 1542291.89 ± 50549.96 (0.96×), p99 325.7 µs |
-| http/json/1w | req/s | 1220557.96 ± 107205.11 (0.92×), p99 405.8 µs | 1329592.62 ± 153129.61 (1.00×), p99 364.6 µs | 1241454.59 ± 115503.10 (0.93×), p99 396.8 µs | 1145502.99 ± 88606.36 (0.86×), p99 437.5 µs | 1289103.28 ± 148143.15 (0.97×), p99 407.1 µs |
-| http/health/1w | req/s | 42659.62 ± 1703.79 (0.99×), p99 28.7 µs | 43244.95 ± 1704.05 (1.00×), p99 27.9 µs | 41160.12 ± 3461.39 (0.95×), p99 28.3 µs | 42292.38 ± 2766.96 (0.98×), p99 28.2 µs | 41845.51 ± 3144.90 (0.97×), p99 28.4 µs |
-| http/plaintext/4w | req/s | 3980121.53 ± 73577.43 (0.99×), p99 126.4 µs | 4015547.88 ± 82802.85 (1.00×), p99 124.7 µs | 4008671.16 ± 62907.83 (1.00×), p99 125.6 µs | 3995924.12 ± 78499.44 (1.00×), p99 141.5 µs | 3981978.12 ± 58039.21 (0.99×), p99 109.3 µs |
-| http/json/4w | req/s | 3883688.60 ± 31661.19 (1.00×), p99 131.3 µs | 3875702.45 ± 41892.85 (1.00×), p99 130.4 µs | 3879517.72 ± 44040.08 (1.00×), p99 133.5 µs | 3830379.75 ± 74837.33 (0.99×), p99 129.7 µs | 3882715.39 ± 69509.33 (1.00×), p99 128.1 µs |
-| http/health/4w | req/s | 33274.34 ± 244.92 (0.98×), p99 34.4 µs | 33890.06 ± 291.89 (1.00×), p99 33.4 µs | 33836.94 ± 294.88 (1.00×), p99 33.2 µs | 33729.14 ± 280.24 (1.00×), p99 33.2 µs | 33896.65 ± 390.82 (1.00×), p99 33.3 µs |
-| btree/ycsb10m-u64 | ms | 7907.31 ± 19.30 (0.80×) | 6331.35 ± 23.56 (1.00×) | 7363.92 ± 13.77 (0.86×) | 8034.02 ± 19.02 (0.79×) | 6580.41 ± 18.89 (0.96×) |
-| btree/ycsb10m-key16 | ms | 9420.97 ± 30.89 (0.80×) | 7503.90 ± 29.72 (1.00×) | 8792.13 ± 22.11 (0.85×) | 9912.97 ± 25.77 (0.76×) | 8137.62 ± 20.55 (0.92×) |
-| bfs/rmat20-1t | ms | 295.26 ± 0.71 (0.97×) | 285.81 ± 1.03 (1.00×) | 257.06 ± 1.16 (1.11×) | 406.01 ± 2.11 (0.70×) | 333.30 ± 1.70 (0.86×) |
-| bfs/rmat20-4t | ms | 263.37 ± 2.97 (0.93×) | 245.76 ± 2.93 (1.00×) | 225.99 ± 2.34 (1.09×) | 400.15 ± 12.92 (0.61×) | 291.18 ± 4.58 (0.84×) |
-| raster2d/tiger | ms | 26.43 ± 0.09 (1.43×) | 37.88 ± 0.05 (1.00×) | 37.14 ± 0.06 (1.02×) | 29.28 ± 0.20 (1.29×) | 21.31 ± 0.04 (1.78×) |
-| cdcl-sat/3col120_5_2 | ms | 222.20 ± 0.38 (0.97×) | 214.99 ± 0.67 (1.00×) | 222.36 ± 1.12 (0.97×) | 229.53 ± 0.35 (0.94×) | 212.81 ± 0.23 (1.01×) |
-| cdcl-sat/3col160_5_6 | ms | 114.14 ± 0.25 (0.97×) | 110.19 ± 0.16 (1.00×) | 115.08 ± 0.20 (0.96×) | 118.16 ± 0.12 (0.93×) | 109.57 ± 0.23 (1.01×) |
-| cdcl-sat/3col60_5_9 | ms | 2.59 ± 0.02 (1.17×) | 3.04 ± 0.06 (1.00×) | 2.74 ± 0.03 (1.11×) | 2.64 ± 0.03 (1.15×) | 2.49 ± 0.05 (1.22×) |
-| mini-wasm/coremark | ms | 75.32 ± 0.12 (1.08×) | 81.57 ± 0.16 (1.00×) | 67.09 ± 0.52 (1.22×) | 74.12 ± 0.18 (1.10×) | 65.66 ± 0.06 (1.24×) |
-| mini-sql/tpch | ms | 94.11 ± 0.51 (0.96×) | 89.98 ± 0.73 (1.00×) | 89.20 ± 0.84 (1.01×) | 119.66 ± 1.14 (0.75×) | 97.95 ± 0.81 (0.92×) |
-| mini-uv/crates-10k | ms | 59.98 ± 0.24 (1.24×) | 74.24 ± 0.42 (1.00×) | 56.97 ± 0.31 (1.30×) | 78.12 ± 0.73 (0.95×) | 72.60 ± 0.45 (1.02×) |
+| zlib/silesia | ms | 1424.70 ± 127.41 (split) | 1361.76 ± 88.86 (1.00×) | 1478.95 ± 181.26 (split, drift) | 1459.74 ± 117.66 (split) | 1392.84 ± 96.69 (0.99×) |
+| zlib/synthetic | ms | 22.47 ± 0.07 (1.03×) | 23.06 ± 0.15 (1.00×) | 23.30 ± 0.20 (0.99×) | 23.66 ± 0.16 (0.98×) | 22.78 ± 0.09 (1.01×) |
+| jq/access/name/1t | ms | 29.26 ± 0.22 (1.17×) | 34.27 ± 0.52 (1.00×) | 31.36 ± 0.23 (1.10×) | 45.23 ± 0.44 (0.76×) | 29.57 ± 0.37 (1.16×) |
+| jq/access/name/4t | ms | 8.31 ± 0.16 (1.21×) | 10.17 ± 0.17 (1.00×) | 9.15 ± 0.23 (1.12×) | 12.35 ± 0.21 (0.82×) | 8.33 ± 0.13 (1.22×) |
+| jq/access/select/1t | ms | 35.75 ± 0.51 (1.15×) | 41.38 ± 0.75 (1.00×) | 38.32 ± 0.54 (1.07×) | 51.17 ± 0.80 (0.81×) | 35.58 ± 0.28 (1.16×) |
+| jq/access/select/4t | ms | 9.72 ± 0.14 (1.19×) | 11.60 ± 0.16 (1.00×) | 10.51 ± 0.16 (1.10×) | 13.53 ± 0.14 (0.85×) | 9.62 ± 0.11 (1.20×) |
+| jq/access/compact/1t | ms | 52.03 ± 0.42 (1.15×) | 60.24 ± 0.98 (1.00×) | 57.48 ± 0.23 (1.05×) | 63.05 ± 0.79 (0.96×) | 54.85 ± 0.46 (1.09×) |
+| jq/access/compact/4t | ms | 14.93 ± 0.86 (spread) | 17.38 ± 1.03 (1.00×) | 16.42 ± 0.76 (spread) | 17.59 ± 0.76 (1.00×) | 15.11 ± 0.70 (1.15×) |
+| jq/mixed/name/1t | ms | 4.59 ± 0.04 (1.27×) | 5.86 ± 0.07 (1.00×) | 5.22 ± 0.08 (1.12×) | 6.93 ± 0.05 (0.84×) | 4.60 ± 0.04 (1.27×) |
+| jq/mixed/name/4t | ms | 1.93 ± 0.04 (1.40×) | 2.73 ± 0.06 (1.00×) | 2.21 ± 0.04 (1.22×) | 2.50 ± 0.03 (1.08×) | 1.90 ± 0.04 (1.42×) |
+| jq/mixed/select/1t | ms | 5.29 ± 0.05 (1.26×) | 6.70 ± 0.11 (1.00×) | 5.87 ± 0.06 (1.13×) | 7.59 ± 0.09 (0.87×) | 5.23 ± 0.05 (1.28×) |
+| jq/mixed/select/4t | ms | 2.59 ± 0.38 (spread) | 3.75 ± 0.48 (1.00×) | 3.07 ± 0.37 (spread) | 3.54 ± 0.55 (split) | 2.74 ± 0.40 (split, spread) |
+| jq/mixed/compact/1t | ms | 7.60 ± 0.07 (1.25×) | 9.49 ± 0.07 (1.00×) | 8.73 ± 0.06 (1.08×) | 9.27 ± 0.08 (1.02×) | 8.14 ± 0.04 (1.16×) |
+| jq/mixed/compact/4t | ms | 2.72 ± 0.08 (1.35×) | 3.69 ± 0.09 (1.00×) | 3.09 ± 0.07 (1.20×) | 3.14 ± 0.09 (1.18×) | 2.80 ± 0.04 (1.33×) |
+| jq/entries/compact/1t | ms | 13.68 ± 0.13 (1.15×) | 15.92 ± 0.19 (1.00×) | 15.12 ± 0.15 (1.05×) | 17.81 ± 0.12 (0.89×) | 13.86 ± 0.14 (1.14×) |
+| jq/entries/entries/1t | ms | 13.50 ± 0.10 (1.16×) | 15.70 ± 0.18 (1.00×) | 14.81 ± 0.10 (1.05×) | 17.53 ± 0.13 (0.89×) | 13.54 ± 0.10 (1.16×) |
+| jq/twitter/compact/1t | ms | 2.90 ± 0.03 (1.30×) | 3.78 ± 0.07 (1.00×) | 3.36 ± 0.07 (1.13×) | 4.56 ± 0.07 (0.83×) | 3.04 ± 0.05 (1.24×) |
+| jq/citm_catalog/compact/1t | ms | 4.36 ± 0.06 (1.23×) | 5.32 ± 0.07 (1.00×) | 4.75 ± 0.05 (1.12×) | 8.83 ± 0.21 (0.61×) | 4.43 ± 0.04 (1.20×) |
+| jq/canada/compact/1t | ms | 7.68 ± 0.13 (1.18×) | 9.04 ± 0.08 (1.00×) | 8.38 ± 0.11 (1.08×) | 11.56 ± 0.38 (0.79×) | 7.64 ± 0.14 (1.18×) |
+| http/plaintext/1w | req/s | 1581072.00 ± 44592.00 (0.95×), p99 834.4 µs | 1623472.00 ± 62528.00 (1.00×), p99 779.7 µs | 1637424.00 ± 40784.00 (1.02×), p99 757.2 µs | 1572608.00 ± 69616.00 (0.97×), p99 786.4 µs | 1512928.00 ± 41328.00 (0.94×), p99 823.6 µs |
+| http/json/1w | req/s | 1603728.00 ± 16416.00 (0.97×), p99 679.8 µs | 1662000.00 ± 12512.00 (1.00×), p99 676.3 µs | 1640976.00 ± 19584.00 (0.99×), p99 724.7 µs | 1580864.00 ± 16752.00 (0.95×), p99 708.7 µs | 1616656.00 ± 18720.00 (0.97×), p99 690.4 µs |
+| http/health/1w | req/s | 37974.50 ± 1039.50 (split, spread), p99 33.5 µs | 39329.50 ± 951.50 (1.00×), p99 32.9 µs | 39412.50 ± 1582.00 (spread), p99 32.8 µs | 38594.00 ± 593.00 (1.00×), p99 33.1 µs | 38381.00 ± 613.50 (split), p99 33.0 µs |
+| http/plaintext/4w | req/s | 5100992.00 ± 578256.00 (split), p99 652.7 µs | 5193168.00 ± 578832.00 (split), p99 828.4 µs | 5183632.00 ± 540080.00 (split, spread), p99 527.5 µs | 5219520.00 ± 612240.00 (split), p99 549.6 µs | 5047968.00 ± 505456.00 (split), p99 606.4 µs |
+| http/json/4w | req/s | 6232288.00 ± 119392.00 (split), p99 470.2 µs | 6480512.00 ± 106704.00 (split), p99 471.1 µs | 6394208.00 ± 100336.00 (split), p99 443.4 µs | 6134608.00 ± 99968.00 (split), p99 466.6 µs | 6244944.00 ± 69440.00 (split), p99 456.9 µs |
+| http/health/4w | req/s | 39705.00 ± 2586.00 (split, spread, drift), p99 31.8 µs | 42938.50 ± 5327.50 (split), p99 32.8 µs | 43416.00 ± 5174.00 (split, spread), p99 27.8 µs | 47675.00 ± 6270.50 (split, spread, drift), p99 32.6 µs | 45244.00 ± 7272.00 (split, spread), p99 32.3 µs |
+| btree/ycsb10m-u64 | ms | 7761.15 ± 140.22 (0.75×) | 5765.49 ± 89.61 (1.00×) | 7955.05 ± 171.17 (0.72×) | 6615.21 ± 189.18 (0.87×) | 6185.19 ± 103.22 (0.94×) |
+| btree/ycsb10m-key16 | ms | 9576.50 ± 445.38 (0.84×) | 7813.54 ± 389.10 (1.00×) | 12363.02 ± 894.83 (split) | 8319.32 ± 483.24 (0.95×) | 8110.56 ± 524.43 (1.00×) |
+| bfs/rmat20-1t | ms | 246.09 ± 2.51 (1.10×) | 271.37 ± 1.74 (1.00×) | 256.06 ± 1.48 (1.06×) | 293.00 ± 4.17 (0.93×) | 259.13 ± 1.85 (1.05×) |
+| bfs/rmat20-4t | ms | 212.86 ± 3.96 (spread) | 239.31 ± 8.31 (1.00×) | 220.50 ± 2.36 (1.09×) | 254.90 ± 10.99 (0.92×) | 210.99 ± 3.10 (spread) |
+| raster2d/tiger | ms | 26.42 ± 0.11 (1.00×) | 26.55 ± 0.14 (1.00×) | 30.36 ± 0.07 (0.87×) | 29.76 ± 0.16 (0.89×) | 19.79 ± 0.08 (1.34×) |
+| cdcl-sat/3col120_5_2 | ms | 223.98 ± 1.26 (0.96×) | 214.32 ± 1.70 (1.00×) | 225.34 ± 2.11 (0.95×) | 229.74 ± 1.45 (0.93×) | 215.29 ± 1.42 (0.99×) |
+| cdcl-sat/3col160_5_6 | ms | 114.41 ± 0.30 (0.95×) | 108.97 ± 0.30 (1.00×) | 115.68 ± 0.47 (0.94×) | 118.03 ± 0.72 (0.93×) | 109.89 ± 0.56 (0.99×) |
+| cdcl-sat/3col60_5_9 | ms | 2.61 ± 0.03 (1.16×) | 3.03 ± 0.06 (1.00×) | 2.72 ± 0.02 (1.12×) | 2.64 ± 0.04 (1.15×) | 2.48 ± 0.04 (1.22×) |
+| mini-wasm/coremark | ms | 61.71 ± 0.23 (0.80×) | 49.23 ± 0.50 (1.00×) | 49.27 ± 0.24 (1.00×) | 53.95 ± 0.63 (0.92×) | 53.62 ± 0.12 (0.92×) |
+| mini-sql/tpch | ms | 95.93 ± 1.74 (0.84×) | 81.04 ± 1.06 (1.00×) | 90.49 ± 1.19 (0.89×) | 99.38 ± 2.06 (0.81×) | 85.92 ± 1.26 (0.94×) |
+| mini-uv/crates-10k | ms | 55.97 ± 0.56 (1.08×) | 60.43 ± 0.25 (1.00×) | 54.11 ± 0.49 (1.12×) | 59.09 ± 0.38 (1.02×) | 55.99 ± 0.53 (1.08×) |
 
-Build cost and size (one release binary per configuration):
+## Diagnostics
+
+### HTTP load
+
+For four-worker plaintext and JSON, median client use ranged from
+2.75–2.94 cores and median server use from 3.94–3.96.
+All ten build/route combinations met both CPU criteria. Nevertheless,
+the C++ reference throughput split into distinct groups on all three
+four-worker routes. We withhold all twelve comparisons, including health.
+See [the round-by-round evidence](results/README.md#four-worker-http).
+
+[Client calibration](results/diagnostics/http/) selected four client
+threads, 64 connections and a 32-request throughput burst. The server
+still buffers at most 16 replies. Each connection drains and checks one
+final burst outside the rate. [Historical wrk measurements](results/20261224-linux-x86_64-v3/report.md)
+used a different load.
+
+HTTP CPU use in cores (median server / client). Server CPU includes setup and teardown and is divided by client wall time. Client CPU covers the two-second throughput window. Health uses one connection, even with four listeners.
+
+| Case | blood [safe] | cpp [unchecked] | rust [safe] | zig-safe [safe] | zig-fast [unchecked] |
+|---|---:|---:|---:|---:|---:|
+| http/plaintext/1w | 0.99 / 0.80 | 0.99 / 0.82 | 0.99 / 0.83 | 0.99 / 0.82 | 0.99 / 0.79 |
+| http/json/1w | 0.99 / 0.74 | 0.99 / 0.77 | 0.99 / 0.76 | 0.99 / 0.73 | 0.99 / 0.75 |
+| http/health/1w | 0.53 / 0.54 | 0.52 / 0.55 | 0.52 / 0.55 | 0.52 / 0.54 | 0.52 / 0.54 |
+| http/plaintext/4w | 3.94 / 2.81 | 3.96 / 2.94 | 3.95 / 2.86 | 3.95 / 2.86 | 3.95 / 2.75 |
+| http/json/4w | 3.95 / 2.84 | 3.96 / 2.93 | 3.95 / 2.90 | 3.96 / 2.78 | 3.96 / 2.83 |
+| http/health/4w | 0.53 / 0.54 | 0.53 / 0.56 | 0.54 / 0.56 | 0.55 / 0.56 | 0.54 / 0.57 |
+
+### BFS traversal
+
+The [thread traces](results/diagnostics/bfs/) show that the four-lane
+implementations reuse their helpers. Blood also starts a runtime rescue
+thread within the same four-CPU budget.
+
+The unscored block below ran before the timed rotations. Its single-pass
+commands took [1.57–1.77 times as long](results/README.md#bfs-measurement-blocks)
+as the same commands in the later rotations. **Do not subtract these
+decode times from the main table.**
+
+All times below are in ms. Decode includes launch and one input read.
+Each traversal column is the median of (eight passes − one pass) / 7
+for all four roots, including per-root allocation and output.
+
+| Build | Read + decode | Extra pass 1t | Extra pass 4t |
+|---|---:|---:|---:|
+| blood | 337.76 | 139.03 | 55.37 |
+| cpp | 273.53 | 180.14 | 78.52 |
+| rust | 303.73 | 139.34 | 59.86 |
+| zig-safe | 266.39 | 165.35 | 52.81 |
+| zig-fast | 272.77 | 140.07 | 57.39 |
+
+### Build cost and size
+
+One release binary per configuration:
 
 | Build | Clean s | One-file rebuild s | Stripped B | .text B |
 |---|---:|---:|---:|---:|
-| blood | 5.138 | 3.783 | 711200 | 565296 |
-| cpp | 12.850 | 1.336 | 179952 | 158285 |
-| rust | 8.088 | 4.630 | 540192 | 413503 |
-| zig-safe | 32.099 | 19.468 | 585952 | 482298 |
-| zig-fast | 33.817 | 16.463 | 394408 | 334091 |
+| blood | 4.927 | 3.373 | 728808 | 577952 |
+| cpp | 10.171 | 1.234 | 184424 | 162749 |
+| rust | 9.737 | 4.677 | 591392 | 458207 |
+| zig-safe | 27.267 | 15.190 | 593560 | 488826 |
+| zig-fast | 23.806 | 12.640 | 403288 | 341627 |
 
 ## Execution and limits
 
-The guest provided 8 virtual CPUs, 16 GiB RAM and Ubuntu 24.04.5 LTS.
-It reported AMD EPYC, x86-64-v3 and Linux 6.18.59.
-The [tool lock](env/tools.lock.json) includes Clang/LLD 21.1.8, Rust 1.94.1
-(LLVM 21.1.8), Zig 0.14.1 and Blood 0.0.21. The launch policy and completed
-collection are recorded [separately](results/20261224-linux-x86_64-v3/collection.json).
+The guest reported AMD EPYC, Ubuntu 24.04.5 LTS, Linux 6.18.59,
+8 virtual CPUs and 16 GiB of provisioned memory. The [tool lock](env/tools.lock.json)
+pins Clang/LLD 21.1.8, Rust 1.94.1 (LLVM 21.1.8), Zig 0.14.1 and Blood
+0.0.21. The [collection record](results/20261224-linux-x86_64-v3-paired-v1/collection.json)
+ties the returned files to the uploaded revision.
 
-- Serial commands use CPU 2. Four-process NDJSON, four-thread BFS and
-  four-worker HTTP use CPUs 0–3. HTTP clients use 4–7. File commands
-  include input reads, startup, output and exit. HTTP excludes server
-  startup. Four-worker health still uses only one connection.
-- [Raw measurements](results/20261224-linux-x86_64-v3/samples.jsonl)
-  include CPU time, faults, context switches and worker memory peaks.
-  A sum of worker peaks need not occur at one instant. [Distributions](results/20261224-linux-x86_64-v3/summary.json)
-  include IQR, minimum and maximum. No samples are trimmed.
-- The [environment receipt](results/20261224-linux-x86_64-v3/env.json)
-  includes full commands, build and input digests and separate profiles.
-  The probe reported instructions, cycles and branch misses in user mode.
-  LLC load misses were unavailable. Static symbol counts measure emitted
-  code, not executed instructions.
-- Each build time is a single observation for the combined application.
-  The one-file rebuild changes the driver version, verified by execution.
-  All benchmark samples use the original clean binary.
-- Safety labels describe user code. Rust release arithmetic can wrap;
-  Blood uses a worker pool for BFS. Multiple implementations can generate
-  different code from the same algorithm. See [the alignment notes](SPEC/alignment.md).
+- Serial file commands use CPU 2. Four-process NDJSON, four-lane BFS
+  and four-worker HTTP use CPUs 0–3. Clients use 4–7. File times include
+  launch, input, computation, output and exit. Startup can dominate short
+  commands. HTTP throughput excludes server launch.
+- [Raw samples](results/20261224-linux-x86_64-v3-paired-v1/samples.jsonl) record CPU time, faults, context
+  switches and worker peaks. A sum of peaks need not occur at one instant.
+  The [summary](results/20261224-linux-x86_64-v3-paired-v1/summary.json) includes IQR, range and both ratio
+  estimators. Repeated rounds on one guest are not independent host runs.
+- [Environment and build records](results/20261224-linux-x86_64-v3-paired-v1/env.json) contain commands,
+  dependency and input checks, and 180 separate user-mode
+  profiles (branch-misses, cycles, instructions). The guest did not support last-level cache
+  misses, so the full event set is marked unavailable. Missing events
+  are not zero. Static symbol sizes are not execution counts.
+- Build and rebuild times are single observations for each combined
+  executable. The rebuild changes an observable driver version; the
+  workload runs use the clean binary. Safety labels describe user code.
+  Rust release arithmetic can wrap. Blood and Zig Safe check overflow.
+- The [same-guest implementation comparison](results/diagnostics/implementation/)
+  covers 16 selected cases before and after the source changes. It includes
+  regressions and reversals. Its timings are separate from this table.
 
 ## Workloads
 
@@ -137,7 +181,7 @@ collection are recorded [separately](results/20261224-linux-x86_64-v3/collection
 | [jq](SPEC/02-jq.md) | Tape parser, four filters, single process and four shards | Image-pinned jq on the unsplit input |
 | [http](SPEC/03-http.md) | Loopback epoll HTTP/1.1 with one or four workers | Byte oracle, slow readers, malformed requests and pipelining |
 | [btree](SPEC/04-btree.md) | Build, read, update, scan and delete 10M keys at two widths | Direct-address trace replay |
-| [bfs](SPEC/05-bfs.md) | Four R-MAT roots, push/pull on one and four threads | FIFO traversal, full level histograms |
+| [bfs](SPEC/05-bfs.md) | Four R-MAT roots, push/pull with one or four traversal lanes | FIFO traversal, full level histograms |
 | [raster2d](SPEC/06-raster2d.md) | Cubic paths, fill coverage and RGBA compositing | Integer Bernstein reference, full frame |
 | [cdcl-sat](SPEC/07-cdcl-sat.md) | Parse and solve three SAT Competition coloring instances | Original clauses for SAT, RUP proof for UNSAT |
 | [mini-wasm](SPEC/08-mini-wasm.md) | Validate, lower and interpret an MVP CoreMark module | Binary spec assertions, V8 return value and full exported memory |
@@ -149,17 +193,18 @@ collection are recorded [separately](results/20261224-linux-x86_64-v3/collection
 To check the published run without compiling anything, use a full Git clone
 and Python 3.11 or newer. The verifier reads the original Git tree as data,
 checks the locks and raw samples and regenerates the report in memory.
-It also checks the [static disassembly supplement](results/README.md#static-disassembly-supplements).
+This needs the measured commit in your local Git history. Without it, omit
+`--git` for a replay of just the archived measurements and summaries.
 
 ```sh
-python3 -B harness/verify_results.py --git results/20261224-linux-x86_64-v3
+python3 -B harness/verify_results.py --git results/20261224-linux-x86_64-v3-paired-v1
 ```
 
 For a fresh measurement on a native x86-64-v3 Linux host with Docker,
 CPUs 0–7, 16 GiB of guest RAM and 64 GiB of writable storage, run:
 
 ```sh
-python3 -B harness/reproduce.py results/20261224-linux-x86_64-v3 ./out
+python3 -B harness/reproduce.py results/20261224-linux-x86_64-v3-paired-v1 ./out
 ```
 
 Choose a new destination. This builds the image and runs the recorded

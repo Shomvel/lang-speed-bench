@@ -1,0 +1,77 @@
+# Aligned Native
+
+Source: `43316d3d789d64cadabe8f345751bb1e6c438ffc`. 25 measured rounds, 4500 samples. Two warmups discarded. No outlier removal.
+
+Ratios use the median of same-round comparisons. A flagged cell shows no ratio: split = separated timings; spread = noisy pairs; drift = ratios disagree; probe = variable core speed; client = high client CPU; load = low server CPU. See SPEC/rules.md for thresholds. All observations are retained.
+
+Median ± MAD in ms or requests/s; parenthesized values are speedups vs C++. p99 is the median of separately measured batch p99s (16 requests for plaintext and JSON, one for health). IQR and range are in summary.json.
+
+| Case | Unit | blood [safe] | cpp [unchecked] | rust [safe] | zig-safe [safe] | zig-fast [unchecked] |
+|---|---|---:|---:|---:|---:|---:|
+| zlib/silesia | ms | 1424.70 ± 127.41 (split) | 1361.76 ± 88.86 (1.00×) | 1478.95 ± 181.26 (split, drift) | 1459.74 ± 117.66 (split) | 1392.84 ± 96.69 (0.99×) |
+| zlib/synthetic | ms | 22.47 ± 0.07 (1.03×) | 23.06 ± 0.15 (1.00×) | 23.30 ± 0.20 (0.99×) | 23.66 ± 0.16 (0.98×) | 22.78 ± 0.09 (1.01×) |
+| jq/access/name/1t | ms | 29.26 ± 0.22 (1.17×) | 34.27 ± 0.52 (1.00×) | 31.36 ± 0.23 (1.10×) | 45.23 ± 0.44 (0.76×) | 29.57 ± 0.37 (1.16×) |
+| jq/access/name/4t | ms | 8.31 ± 0.16 (1.21×) | 10.17 ± 0.17 (1.00×) | 9.15 ± 0.23 (1.12×) | 12.35 ± 0.21 (0.82×) | 8.33 ± 0.13 (1.22×) |
+| jq/access/select/1t | ms | 35.75 ± 0.51 (1.15×) | 41.38 ± 0.75 (1.00×) | 38.32 ± 0.54 (1.07×) | 51.17 ± 0.80 (0.81×) | 35.58 ± 0.28 (1.16×) |
+| jq/access/select/4t | ms | 9.72 ± 0.14 (1.19×) | 11.60 ± 0.16 (1.00×) | 10.51 ± 0.16 (1.10×) | 13.53 ± 0.14 (0.85×) | 9.62 ± 0.11 (1.20×) |
+| jq/access/compact/1t | ms | 52.03 ± 0.42 (1.15×) | 60.24 ± 0.98 (1.00×) | 57.48 ± 0.23 (1.05×) | 63.05 ± 0.79 (0.96×) | 54.85 ± 0.46 (1.09×) |
+| jq/access/compact/4t | ms | 14.93 ± 0.86 (spread) | 17.38 ± 1.03 (1.00×) | 16.42 ± 0.76 (spread) | 17.59 ± 0.76 (1.00×) | 15.11 ± 0.70 (1.15×) |
+| jq/mixed/name/1t | ms | 4.59 ± 0.04 (1.27×) | 5.86 ± 0.07 (1.00×) | 5.22 ± 0.08 (1.12×) | 6.93 ± 0.05 (0.84×) | 4.60 ± 0.04 (1.27×) |
+| jq/mixed/name/4t | ms | 1.93 ± 0.04 (1.40×) | 2.73 ± 0.06 (1.00×) | 2.21 ± 0.04 (1.22×) | 2.50 ± 0.03 (1.08×) | 1.90 ± 0.04 (1.42×) |
+| jq/mixed/select/1t | ms | 5.29 ± 0.05 (1.26×) | 6.70 ± 0.11 (1.00×) | 5.87 ± 0.06 (1.13×) | 7.59 ± 0.09 (0.87×) | 5.23 ± 0.05 (1.28×) |
+| jq/mixed/select/4t | ms | 2.59 ± 0.38 (spread) | 3.75 ± 0.48 (1.00×) | 3.07 ± 0.37 (spread) | 3.54 ± 0.55 (split) | 2.74 ± 0.40 (split, spread) |
+| jq/mixed/compact/1t | ms | 7.60 ± 0.07 (1.25×) | 9.49 ± 0.07 (1.00×) | 8.73 ± 0.06 (1.08×) | 9.27 ± 0.08 (1.02×) | 8.14 ± 0.04 (1.16×) |
+| jq/mixed/compact/4t | ms | 2.72 ± 0.08 (1.35×) | 3.69 ± 0.09 (1.00×) | 3.09 ± 0.07 (1.20×) | 3.14 ± 0.09 (1.18×) | 2.80 ± 0.04 (1.33×) |
+| jq/entries/compact/1t | ms | 13.68 ± 0.13 (1.15×) | 15.92 ± 0.19 (1.00×) | 15.12 ± 0.15 (1.05×) | 17.81 ± 0.12 (0.89×) | 13.86 ± 0.14 (1.14×) |
+| jq/entries/entries/1t | ms | 13.50 ± 0.10 (1.16×) | 15.70 ± 0.18 (1.00×) | 14.81 ± 0.10 (1.05×) | 17.53 ± 0.13 (0.89×) | 13.54 ± 0.10 (1.16×) |
+| jq/twitter/compact/1t | ms | 2.90 ± 0.03 (1.30×) | 3.78 ± 0.07 (1.00×) | 3.36 ± 0.07 (1.13×) | 4.56 ± 0.07 (0.83×) | 3.04 ± 0.05 (1.24×) |
+| jq/citm_catalog/compact/1t | ms | 4.36 ± 0.06 (1.23×) | 5.32 ± 0.07 (1.00×) | 4.75 ± 0.05 (1.12×) | 8.83 ± 0.21 (0.61×) | 4.43 ± 0.04 (1.20×) |
+| jq/canada/compact/1t | ms | 7.68 ± 0.13 (1.18×) | 9.04 ± 0.08 (1.00×) | 8.38 ± 0.11 (1.08×) | 11.56 ± 0.38 (0.79×) | 7.64 ± 0.14 (1.18×) |
+| http/plaintext/1w | req/s | 1581072.00 ± 44592.00 (0.95×), p99 834.4 µs | 1623472.00 ± 62528.00 (1.00×), p99 779.7 µs | 1637424.00 ± 40784.00 (1.02×), p99 757.2 µs | 1572608.00 ± 69616.00 (0.97×), p99 786.4 µs | 1512928.00 ± 41328.00 (0.94×), p99 823.6 µs |
+| http/json/1w | req/s | 1603728.00 ± 16416.00 (0.97×), p99 679.8 µs | 1662000.00 ± 12512.00 (1.00×), p99 676.3 µs | 1640976.00 ± 19584.00 (0.99×), p99 724.7 µs | 1580864.00 ± 16752.00 (0.95×), p99 708.7 µs | 1616656.00 ± 18720.00 (0.97×), p99 690.4 µs |
+| http/health/1w | req/s | 37974.50 ± 1039.50 (split, spread), p99 33.5 µs | 39329.50 ± 951.50 (1.00×), p99 32.9 µs | 39412.50 ± 1582.00 (spread), p99 32.8 µs | 38594.00 ± 593.00 (1.00×), p99 33.1 µs | 38381.00 ± 613.50 (split), p99 33.0 µs |
+| http/plaintext/4w | req/s | 5100992.00 ± 578256.00 (split), p99 652.7 µs | 5193168.00 ± 578832.00 (split), p99 828.4 µs | 5183632.00 ± 540080.00 (split, spread), p99 527.5 µs | 5219520.00 ± 612240.00 (split), p99 549.6 µs | 5047968.00 ± 505456.00 (split), p99 606.4 µs |
+| http/json/4w | req/s | 6232288.00 ± 119392.00 (split), p99 470.2 µs | 6480512.00 ± 106704.00 (split), p99 471.1 µs | 6394208.00 ± 100336.00 (split), p99 443.4 µs | 6134608.00 ± 99968.00 (split), p99 466.6 µs | 6244944.00 ± 69440.00 (split), p99 456.9 µs |
+| http/health/4w | req/s | 39705.00 ± 2586.00 (split, spread, drift), p99 31.8 µs | 42938.50 ± 5327.50 (split), p99 32.8 µs | 43416.00 ± 5174.00 (split, spread), p99 27.8 µs | 47675.00 ± 6270.50 (split, spread, drift), p99 32.6 µs | 45244.00 ± 7272.00 (split, spread), p99 32.3 µs |
+| btree/ycsb10m-u64 | ms | 7761.15 ± 140.22 (0.75×) | 5765.49 ± 89.61 (1.00×) | 7955.05 ± 171.17 (0.72×) | 6615.21 ± 189.18 (0.87×) | 6185.19 ± 103.22 (0.94×) |
+| btree/ycsb10m-key16 | ms | 9576.50 ± 445.38 (0.84×) | 7813.54 ± 389.10 (1.00×) | 12363.02 ± 894.83 (split) | 8319.32 ± 483.24 (0.95×) | 8110.56 ± 524.43 (1.00×) |
+| bfs/rmat20-1t | ms | 246.09 ± 2.51 (1.10×) | 271.37 ± 1.74 (1.00×) | 256.06 ± 1.48 (1.06×) | 293.00 ± 4.17 (0.93×) | 259.13 ± 1.85 (1.05×) |
+| bfs/rmat20-4t | ms | 212.86 ± 3.96 (spread) | 239.31 ± 8.31 (1.00×) | 220.50 ± 2.36 (1.09×) | 254.90 ± 10.99 (0.92×) | 210.99 ± 3.10 (spread) |
+| raster2d/tiger | ms | 26.42 ± 0.11 (1.00×) | 26.55 ± 0.14 (1.00×) | 30.36 ± 0.07 (0.87×) | 29.76 ± 0.16 (0.89×) | 19.79 ± 0.08 (1.34×) |
+| cdcl-sat/3col120_5_2 | ms | 223.98 ± 1.26 (0.96×) | 214.32 ± 1.70 (1.00×) | 225.34 ± 2.11 (0.95×) | 229.74 ± 1.45 (0.93×) | 215.29 ± 1.42 (0.99×) |
+| cdcl-sat/3col160_5_6 | ms | 114.41 ± 0.30 (0.95×) | 108.97 ± 0.30 (1.00×) | 115.68 ± 0.47 (0.94×) | 118.03 ± 0.72 (0.93×) | 109.89 ± 0.56 (0.99×) |
+| cdcl-sat/3col60_5_9 | ms | 2.61 ± 0.03 (1.16×) | 3.03 ± 0.06 (1.00×) | 2.72 ± 0.02 (1.12×) | 2.64 ± 0.04 (1.15×) | 2.48 ± 0.04 (1.22×) |
+| mini-wasm/coremark | ms | 61.71 ± 0.23 (0.80×) | 49.23 ± 0.50 (1.00×) | 49.27 ± 0.24 (1.00×) | 53.95 ± 0.63 (0.92×) | 53.62 ± 0.12 (0.92×) |
+| mini-sql/tpch | ms | 95.93 ± 1.74 (0.84×) | 81.04 ± 1.06 (1.00×) | 90.49 ± 1.19 (0.89×) | 99.38 ± 2.06 (0.81×) | 85.92 ± 1.26 (0.94×) |
+| mini-uv/crates-10k | ms | 55.97 ± 0.56 (1.08×) | 60.43 ± 0.25 (1.00×) | 54.11 ± 0.49 (1.12×) | 59.09 ± 0.38 (1.02×) | 55.99 ± 0.53 (1.08×) |
+
+HTTP CPU use in cores (median server / client). Server CPU includes setup and teardown and is divided by client wall time. Client CPU covers the two-second throughput window. Health uses one connection, even with four listeners.
+
+| Case | blood [safe] | cpp [unchecked] | rust [safe] | zig-safe [safe] | zig-fast [unchecked] |
+|---|---:|---:|---:|---:|---:|
+| http/plaintext/1w | 0.99 / 0.80 | 0.99 / 0.82 | 0.99 / 0.83 | 0.99 / 0.82 | 0.99 / 0.79 |
+| http/json/1w | 0.99 / 0.74 | 0.99 / 0.77 | 0.99 / 0.76 | 0.99 / 0.73 | 0.99 / 0.75 |
+| http/health/1w | 0.53 / 0.54 | 0.52 / 0.55 | 0.52 / 0.55 | 0.52 / 0.54 | 0.52 / 0.54 |
+| http/plaintext/4w | 3.94 / 2.81 | 3.96 / 2.94 | 3.95 / 2.86 | 3.95 / 2.86 | 3.95 / 2.75 |
+| http/json/4w | 3.95 / 2.84 | 3.96 / 2.93 | 3.95 / 2.90 | 3.96 / 2.78 | 3.96 / 2.83 |
+| http/health/4w | 0.53 / 0.54 | 0.53 / 0.56 | 0.54 / 0.56 | 0.55 / 0.56 | 0.54 / 0.57 |
+
+BFS diagnostic (ms, unscored). Decode includes launch and one input read. Each traversal column is the median of (eight passes − one pass) / 7 for all four roots, including per-root allocation and output. These estimates are not additive components of the scored times.
+
+| Build | Read + decode | Extra pass 1t | Extra pass 4t |
+|---|---:|---:|---:|
+| blood | 337.76 | 139.03 | 55.37 |
+| cpp | 273.53 | 180.14 | 78.52 |
+| rust | 303.73 | 139.34 | 59.86 |
+| zig-safe | 266.39 | 165.35 | 52.81 |
+| zig-fast | 272.77 | 140.07 | 57.39 |
+
+Build cost and size (one release binary per configuration):
+
+| Build | Clean s | One-file rebuild s | Stripped B | .text B |
+|---|---:|---:|---:|---:|
+| blood | 4.927 | 3.373 | 728808 | 577952 |
+| cpp | 10.171 | 1.234 | 184424 | 162749 |
+| rust | 9.737 | 4.677 | 591392 | 458207 |
+| zig-safe | 27.267 | 15.190 | 593560 | 488826 |
+| zig-fast | 23.806 | 12.640 | 403288 | 341627 |
