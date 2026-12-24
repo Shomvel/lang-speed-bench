@@ -1,0 +1,149 @@
+{
+  "scope": "Development binaries only; no timing or comparison across toolchains.",
+  "counter_sha256": "c70a81773462391cd88ed6dad0beeede6bbd5eac905329f10b74a04d24344591",
+  "disassembler": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+  "socket_check": "strace -f -qq -e trace=accept,accept4,setsockopt",
+  "protocol": [
+    "GET /health keep-alive",
+    "GET /__stop close"
+  ],
+  "builds": {
+    "blood": {
+      "sha256": "51552a63e375f53c6cb91b417389e40cd13606467067a80e16d2771aa1bbd74c",
+      "hot_symbols": 55,
+      "emitted_instructions": 159610,
+      "previous_count": 159610,
+      "duplicate_name_count": 0,
+      "high_candidate_callers": [],
+      "tcp_nodelay": true,
+      "so_reuseport": true,
+      "needed": [
+        "libc.so.6"
+      ],
+      "matched_symbols_per_workload": {
+        "jq": 8,
+        "zlib": 7,
+        "http": 5,
+        "bfs": 2,
+        "btree": 2,
+        "cdcl-sat": 8,
+        "mini-sql": 5,
+        "mini-uv": 8,
+        "mini-wasm": 2,
+        "raster2d": 8
+      }
+    },
+    "cpp": {
+      "sha256": "f21c26f5d239cc018931cb55669a551815c80ff491c398486fb2a1e5957b1fa7",
+      "hot_symbols": 40,
+      "emitted_instructions": 39908,
+      "previous_count": 39908,
+      "duplicate_name_count": 0,
+      "high_candidate_callers": [],
+      "tcp_nodelay": true,
+      "so_reuseport": true,
+      "needed": [
+        "libc.so.6",
+        "libgcc_s.so.1",
+        "libm.so.6",
+        "libstdc++.so.6"
+      ],
+      "matched_symbols_per_workload": {
+        "jq": 3,
+        "zlib": 2,
+        "http": 3,
+        "bfs": 4,
+        "btree": 3,
+        "cdcl-sat": 8,
+        "mini-sql": 1,
+        "mini-uv": 8,
+        "mini-wasm": 2,
+        "raster2d": 6
+      }
+    },
+    "rust": {
+      "sha256": "fcf7d9c23daffb92800c784ba3eb6bd32bffc402765c9a4c10d1b6e86e8641bd",
+      "hot_symbols": 37,
+      "emitted_instructions": 101843,
+      "previous_count": 100844,
+      "duplicate_name_count": 26,
+      "high_candidate_callers": [
+        "<std::backtrace_rs::symbolize::gimli::elf::Object>::section"
+      ],
+      "tcp_nodelay": true,
+      "so_reuseport": true,
+      "needed": [
+        "libc.so.6",
+        "libgcc_s.so.1"
+      ],
+      "matched_symbols_per_workload": {
+        "jq": 4,
+        "zlib": 3,
+        "http": 4,
+        "bfs": 1,
+        "btree": 4,
+        "cdcl-sat": 8,
+        "mini-sql": 1,
+        "mini-uv": 8,
+        "mini-wasm": 2,
+        "raster2d": 2
+      }
+    },
+    "zig-fast": {
+      "sha256": "ec338a8d7cd5b14ec09c6790c9b894eb8cb2923e2ddce7b489a9708f5ff204d9",
+      "hot_symbols": 22,
+      "emitted_instructions": 77788,
+      "previous_count": 77788,
+      "duplicate_name_count": 0,
+      "high_candidate_callers": [
+        "debug.Dwarf.ElfModule.load"
+      ],
+      "tcp_nodelay": true,
+      "so_reuseport": true,
+      "needed": [
+        "ld-linux-x86-64.so.2",
+        "libc.so.6"
+      ],
+      "matched_symbols_per_workload": {
+        "jq": 3,
+        "zlib": 2,
+        "http": 2,
+        "bfs": 1,
+        "btree": 1,
+        "cdcl-sat": 4,
+        "mini-sql": 1,
+        "mini-uv": 3,
+        "mini-wasm": 2,
+        "raster2d": 3
+      }
+    },
+    "zig-safe": {
+      "sha256": "d703ce81e0cc2e1591c59127a1b9d62629f4c9d83cd826f9d5ac58a545e7d31d",
+      "hot_symbols": 30,
+      "emitted_instructions": 111708,
+      "previous_count": 111708,
+      "duplicate_name_count": 0,
+      "high_candidate_callers": [
+        "debug.Dwarf.ElfModule.load"
+      ],
+      "tcp_nodelay": true,
+      "so_reuseport": true,
+      "needed": [
+        "ld-linux-x86-64.so.2",
+        "libc.so.6"
+      ],
+      "matched_symbols_per_workload": {
+        "jq": 5,
+        "zlib": 2,
+        "http": 3,
+        "bfs": 1,
+        "btree": 2,
+        "cdcl-sat": 8,
+        "mini-sql": 1,
+        "mini-uv": 3,
+        "mini-wasm": 2,
+        "raster2d": 3
+      }
+    }
+  }
+}

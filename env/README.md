@@ -42,3 +42,20 @@ not invalidate the environment; the harness then uses static disassembly.
 `--tools-only` skips the dataset and final image checks for development.
 `--capture` only prints candidate fingerprints for a deliberate toolchain
 update. Inspect those independently; never refresh locks as part of a run.
+
+## Independent Docker reproduction
+
+Both Dockerfiles at `9392ed5` were built from the archived sources on
+a native Linux x86-64 host. The default Docker bridge on that machine
+was unavailable, so only the two **builds** used `--network=host`.
+The experiment used the resulting image ID with
+[`harness/reproduce.py`](../harness/reproduce.py) at `053257b`.
+Inspection of the running container confirmed `--network=none`,
+CPUs 0–7 and a 16 GiB memory and memory-plus-swap limit. The container
+was removed after collection.
+
+The [subsystem pilot](../results/20261224-linux-x86_64-v3-m4/report.md)
+reproduced all 135 source fingerprints, 45 input hashes, tool pins, seven
+checks per build and 225 scheduled samples. The Docker timings are
+excluded from the published comparison. This is a cross-backend check
+of the experiment, not an expectation of identical timing on other CPUs.

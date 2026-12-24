@@ -1,0 +1,906 @@
+{
+  "count": 225,
+  "results": {
+    "mini-sql/tpch": {
+      "metric": "wall_s",
+      "variants": {
+        "blood": {
+          "involuntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 34,
+            "median": 1,
+            "min": 1
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "minor_faults": {
+            "iqr": 3.0,
+            "mad": 1,
+            "max": 16073,
+            "median": 16070,
+            "min": 16067
+          },
+          "peak_rss_kib": {
+            "iqr": 40.0,
+            "mad": 12,
+            "max": 63256,
+            "median": 63132,
+            "min": 63116
+          },
+          "speedup": 0.958087237497026,
+          "system_s": {
+            "iqr": 0.012337,
+            "mad": 0.007766999999999996,
+            "max": 0.044005,
+            "median": 0.027373,
+            "min": 0.019391
+          },
+          "user_s": {
+            "iqr": 0.012525500000000002,
+            "mad": 0.006509999999999988,
+            "max": 0.07825,
+            "median": 0.071054,
+            "min": 0.05178
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 2
+          },
+          "wall_s": {
+            "iqr": 0.001037910000000003,
+            "mad": 0.0005678509999999942,
+            "max": 0.107641815,
+            "median": 0.098320267,
+            "min": 0.095762304
+          }
+        },
+        "cpp": {
+          "involuntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 3,
+            "median": 1,
+            "min": 1
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "minor_faults": {
+            "iqr": 2.0,
+            "mad": 1,
+            "max": 16106,
+            "median": 16102,
+            "min": 16099
+          },
+          "peak_rss_kib": {
+            "iqr": 106.0,
+            "mad": 68,
+            "max": 64616,
+            "median": 64548,
+            "min": 64308
+          },
+          "speedup": 1.0,
+          "system_s": {
+            "iqr": 0.009607000000000004,
+            "mad": 0.004255999999999996,
+            "max": 0.049102,
+            "median": 0.043248,
+            "min": 0.031989
+          },
+          "user_s": {
+            "iqr": 0.0100805,
+            "mad": 0.004728000000000003,
+            "max": 0.061326,
+            "median": 0.051255,
+            "min": 0.04501
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 2
+          },
+          "wall_s": {
+            "iqr": 0.0010638585000000145,
+            "mad": 0.000610062999999994,
+            "max": 0.099052344,
+            "median": 0.094199393,
+            "min": 0.092283552
+          }
+        },
+        "rust": {
+          "involuntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 1,
+            "median": 1,
+            "min": 1
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "minor_faults": {
+            "iqr": 3.0,
+            "mad": 2,
+            "max": 16097,
+            "median": 16094,
+            "min": 16091
+          },
+          "peak_rss_kib": {
+            "iqr": 64.0,
+            "mad": 28,
+            "max": 63584,
+            "median": 63460,
+            "min": 63380
+          },
+          "speedup": 1.007072452412874,
+          "system_s": {
+            "iqr": 0.006756499999999999,
+            "mad": 0.003937000000000003,
+            "max": 0.040108,
+            "median": 0.032442,
+            "min": 0.024419
+          },
+          "user_s": {
+            "iqr": 0.006039000000000003,
+            "mad": 0.0037830000000000016,
+            "max": 0.069189,
+            "median": 0.060703,
+            "min": 0.05214
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 2
+          },
+          "wall_s": {
+            "iqr": 0.0006846209999999964,
+            "mad": 0.00036984400000000806,
+            "max": 0.095307733,
+            "median": 0.093537851,
+            "min": 0.091213058
+          }
+        },
+        "zig-fast": {
+          "involuntary_switches": {
+            "iqr": 1.0,
+            "mad": 0,
+            "max": 29,
+            "median": 1,
+            "min": 1
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "minor_faults": {
+            "iqr": 2.0,
+            "mad": 1,
+            "max": 22319,
+            "median": 22315,
+            "min": 22311
+          },
+          "peak_rss_kib": {
+            "iqr": 60.0,
+            "mad": 36,
+            "max": 62784,
+            "median": 62668,
+            "min": 62576
+          },
+          "speedup": 0.9120174751419662,
+          "system_s": {
+            "iqr": 0.00979300000000001,
+            "mad": 0.004698000000000001,
+            "max": 0.054894,
+            "median": 0.043401,
+            "min": 0.031265
+          },
+          "user_s": {
+            "iqr": 0.010277500000000009,
+            "mad": 0.006258999999999994,
+            "max": 0.070347,
+            "median": 0.058722,
+            "min": 0.048857
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 2
+          },
+          "wall_s": {
+            "iqr": 0.002868057000000007,
+            "mad": 0.0013712439999999937,
+            "max": 0.10707818,
+            "median": 0.103286829,
+            "min": 0.101705209
+          }
+        },
+        "zig-safe": {
+          "involuntary_switches": {
+            "iqr": 1.0,
+            "mad": 0,
+            "max": 32,
+            "median": 1,
+            "min": 1
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "minor_faults": {
+            "iqr": 1.5,
+            "mad": 1,
+            "max": 25836,
+            "median": 25834,
+            "min": 25831
+          },
+          "peak_rss_kib": {
+            "iqr": 66.0,
+            "mad": 20,
+            "max": 76896,
+            "median": 76876,
+            "min": 76800
+          },
+          "speedup": 0.7576616656921027,
+          "system_s": {
+            "iqr": 0.008363999999999996,
+            "mad": 0.003469,
+            "max": 0.06734,
+            "median": 0.051362,
+            "min": 0.032231
+          },
+          "user_s": {
+            "iqr": 0.005825499999999997,
+            "mad": 0.003359000000000001,
+            "max": 0.088636,
+            "median": 0.072071,
+            "min": 0.059418
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 2
+          },
+          "wall_s": {
+            "iqr": 0.0035423374999999924,
+            "mad": 0.0021557000000000104,
+            "max": 0.129515181,
+            "median": 0.1243291,
+            "min": 0.121039771
+          }
+        }
+      }
+    },
+    "mini-uv/crates-10k": {
+      "metric": "wall_s",
+      "variants": {
+        "blood": {
+          "involuntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 30,
+            "median": 1,
+            "min": 1
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "minor_faults": {
+            "iqr": 3.0,
+            "mad": 2,
+            "max": 7224,
+            "median": 7220,
+            "min": 7217
+          },
+          "peak_rss_kib": {
+            "iqr": 50.0,
+            "mad": 24,
+            "max": 30472,
+            "median": 30368,
+            "min": 30336
+          },
+          "speedup": 1.250679351172841,
+          "system_s": {
+            "iqr": 0.003523000000000002,
+            "mad": 0.001276000000000001,
+            "max": 0.023738,
+            "median": 0.01556,
+            "min": 0.008386
+          },
+          "user_s": {
+            "iqr": 0.004155000000000006,
+            "mad": 0.0008789999999999978,
+            "max": 0.054513,
+            "median": 0.047178,
+            "min": 0.039564
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 2
+          },
+          "wall_s": {
+            "iqr": 0.0006290729999999939,
+            "mad": 0.0003211820000000032,
+            "max": 0.067191964,
+            "median": 0.063128985,
+            "min": 0.06214498
+          }
+        },
+        "cpp": {
+          "involuntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 1,
+            "min": 1
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "minor_faults": {
+            "iqr": 2.0,
+            "mad": 1,
+            "max": 12571,
+            "median": 12569,
+            "min": 12567
+          },
+          "peak_rss_kib": {
+            "iqr": 106.0,
+            "mad": 60,
+            "max": 40848,
+            "median": 40724,
+            "min": 40568
+          },
+          "speedup": 1.0,
+          "system_s": {
+            "iqr": 0.0073065000000000005,
+            "mad": 0.004026000000000002,
+            "max": 0.039377,
+            "median": 0.024871,
+            "min": 0.007939
+          },
+          "user_s": {
+            "iqr": 0.008292,
+            "mad": 0.004478000000000003,
+            "max": 0.071456,
+            "median": 0.053888,
+            "min": 0.039377
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 2
+          },
+          "wall_s": {
+            "iqr": 0.0009321764999999926,
+            "mad": 0.0004078709999999902,
+            "max": 0.080222358,
+            "median": 0.078954118,
+            "min": 0.078414469
+          }
+        },
+        "rust": {
+          "involuntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 54,
+            "median": 1,
+            "min": 1
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "minor_faults": {
+            "iqr": 3.0,
+            "mad": 2,
+            "max": 6009,
+            "median": 6006,
+            "min": 6002
+          },
+          "peak_rss_kib": {
+            "iqr": 104.0,
+            "mad": 56,
+            "max": 25520,
+            "median": 25424,
+            "min": 25352
+          },
+          "speedup": 1.3142068151027595,
+          "system_s": {
+            "iqr": 0.0075324999999999975,
+            "mad": 0.003635999999999997,
+            "max": 0.028102,
+            "median": 0.016317,
+            "min": 0.00803
+          },
+          "user_s": {
+            "iqr": 0.007338500000000005,
+            "mad": 0.003689999999999999,
+            "max": 0.052201,
+            "median": 0.044873,
+            "min": 0.032116
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 2
+          },
+          "wall_s": {
+            "iqr": 0.0011491215000000027,
+            "mad": 0.0003686729999999999,
+            "max": 0.067748417,
+            "median": 0.060077392,
+            "min": 0.059214419
+          }
+        },
+        "zig-fast": {
+          "involuntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 30,
+            "median": 1,
+            "min": 1
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "minor_faults": {
+            "iqr": 2.0,
+            "mad": 1,
+            "max": 13505,
+            "median": 13501,
+            "min": 13497
+          },
+          "peak_rss_kib": {
+            "iqr": 36.0,
+            "mad": 12,
+            "max": 45604,
+            "median": 45480,
+            "min": 45396
+          },
+          "speedup": 1.0088721170571022,
+          "system_s": {
+            "iqr": 0.010349999999999998,
+            "mad": 0.00681,
+            "max": 0.040574,
+            "median": 0.027393,
+            "min": 0.016253
+          },
+          "user_s": {
+            "iqr": 0.010408499999999994,
+            "mad": 0.005836000000000001,
+            "max": 0.061075,
+            "median": 0.050873,
+            "min": 0.036517
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 2
+          },
+          "wall_s": {
+            "iqr": 0.0009129275000000076,
+            "mad": 0.0005038649999999922,
+            "max": 0.082636656,
+            "median": 0.078259788,
+            "min": 0.076914432
+          }
+        },
+        "zig-safe": {
+          "involuntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 1,
+            "min": 1
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "minor_faults": {
+            "iqr": 2.0,
+            "mad": 1,
+            "max": 14919,
+            "median": 14916,
+            "min": 14914
+          },
+          "peak_rss_kib": {
+            "iqr": 66.0,
+            "mad": 36,
+            "max": 54068,
+            "median": 54004,
+            "min": 53904
+          },
+          "speedup": 0.9468261165801508,
+          "system_s": {
+            "iqr": 0.005539499999999999,
+            "mad": 0.0037020000000000004,
+            "max": 0.034799,
+            "median": 0.027812,
+            "min": 0.019804
+          },
+          "user_s": {
+            "iqr": 0.005548499999999998,
+            "mad": 0.0037820000000000006,
+            "max": 0.063375,
+            "median": 0.055407,
+            "min": 0.050266
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 2
+          },
+          "wall_s": {
+            "iqr": 0.0020056499999999977,
+            "mad": 0.000510935000000004,
+            "max": 0.08566855,
+            "median": 0.083388192,
+            "min": 0.081960753
+          }
+        }
+      }
+    },
+    "mini-wasm/coremark": {
+      "metric": "wall_s",
+      "variants": {
+        "blood": {
+          "involuntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 49,
+            "median": 1,
+            "min": 1
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "minor_faults": {
+            "iqr": 2.0,
+            "mad": 1,
+            "max": 152,
+            "median": 150,
+            "min": 146
+          },
+          "peak_rss_kib": {
+            "iqr": 36.0,
+            "mad": 24,
+            "max": 2120,
+            "median": 2076,
+            "min": 2052
+          },
+          "speedup": 1.1349293375617495,
+          "system_s": {
+            "iqr": 0.0,
+            "mad": 0.0,
+            "max": 0.003953,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "user_s": {
+            "iqr": 0.0007355,
+            "mad": 0.0003100000000000047,
+            "max": 0.078283,
+            "median": 0.075811,
+            "min": 0.07116
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 2
+          },
+          "wall_s": {
+            "iqr": 0.0007702339999999946,
+            "mad": 0.0004112459999999901,
+            "max": 0.0802833,
+            "median": 0.076103516,
+            "min": 0.074501726
+          }
+        },
+        "cpp": {
+          "involuntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 50,
+            "median": 1,
+            "min": 1
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "minor_faults": {
+            "iqr": 1.0,
+            "mad": 1,
+            "max": 246,
+            "median": 245,
+            "min": 242
+          },
+          "peak_rss_kib": {
+            "iqr": 106.0,
+            "mad": 56,
+            "max": 4092,
+            "median": 4036,
+            "min": 3932
+          },
+          "speedup": 1.0,
+          "system_s": {
+            "iqr": 0.0,
+            "mad": 0.0,
+            "max": 0.003913,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "user_s": {
+            "iqr": 0.0006774999999999975,
+            "mad": 0.0003670000000000062,
+            "max": 0.090152,
+            "median": 0.086208,
+            "min": 0.081824
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 2
+          },
+          "wall_s": {
+            "iqr": 0.0006797045000000029,
+            "mad": 0.0003739600000000065,
+            "max": 0.092221508,
+            "median": 0.086372113,
+            "min": 0.085890913
+          }
+        },
+        "rust": {
+          "involuntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 1,
+            "min": 1
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "minor_faults": {
+            "iqr": 2.5,
+            "mad": 1,
+            "max": 175,
+            "median": 171,
+            "min": 168
+          },
+          "peak_rss_kib": {
+            "iqr": 90.0,
+            "mad": 56,
+            "max": 2656,
+            "median": 2548,
+            "min": 2420
+          },
+          "speedup": 1.282897990463802,
+          "system_s": {
+            "iqr": 0.0,
+            "mad": 0.0,
+            "max": 0.003954,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "user_s": {
+            "iqr": 0.002079499999999998,
+            "mad": 0.0011969999999999897,
+            "max": 0.090879,
+            "median": 0.066976,
+            "min": 0.062188
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 2
+          },
+          "wall_s": {
+            "iqr": 0.001671589000000001,
+            "mad": 0.000995222000000004,
+            "max": 0.091023373,
+            "median": 0.067325784,
+            "min": 0.065519517
+          }
+        },
+        "zig-fast": {
+          "involuntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 39,
+            "median": 1,
+            "min": 1
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "minor_faults": {
+            "iqr": 3.5,
+            "mad": 1,
+            "max": 166,
+            "median": 164,
+            "min": 160
+          },
+          "peak_rss_kib": {
+            "iqr": 96.0,
+            "mad": 16,
+            "max": 1964,
+            "median": 1916,
+            "min": 1836
+          },
+          "speedup": 1.3045515501165648,
+          "system_s": {
+            "iqr": 0.0,
+            "mad": 0.0,
+            "max": 0.003848,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "user_s": {
+            "iqr": 0.0016994999999999927,
+            "mad": 0.0009829999999999978,
+            "max": 0.068982,
+            "median": 0.066075,
+            "min": 0.061293
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 2
+          },
+          "wall_s": {
+            "iqr": 0.0013640730000000073,
+            "mad": 0.0006940589999999969,
+            "max": 0.069958829,
+            "median": 0.066208279,
+            "min": 0.065198005
+          }
+        },
+        "zig-safe": {
+          "involuntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 1,
+            "min": 1
+          },
+          "major_faults": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "minor_faults": {
+            "iqr": 2.5,
+            "mad": 1,
+            "max": 169,
+            "median": 166,
+            "min": 164
+          },
+          "peak_rss_kib": {
+            "iqr": 72.0,
+            "mad": 16,
+            "max": 2128,
+            "median": 2080,
+            "min": 2004
+          },
+          "speedup": 1.1077718832724548,
+          "system_s": {
+            "iqr": 0.0,
+            "mad": 0.0,
+            "max": 0.003901,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "user_s": {
+            "iqr": 0.001065499999999997,
+            "mad": 0.0006940000000000002,
+            "max": 0.08137,
+            "median": 0.077274,
+            "min": 0.073729
+          },
+          "voluntary_switches": {
+            "iqr": 0.0,
+            "mad": 0,
+            "max": 2,
+            "median": 2,
+            "min": 2
+          },
+          "wall_s": {
+            "iqr": 0.0007619670000000023,
+            "mad": 0.0004123570000000021,
+            "max": 0.08180506,
+            "median": 0.077969223,
+            "min": 0.077272729
+          }
+        }
+      }
+    }
+  },
+  "rounds": 15
+}

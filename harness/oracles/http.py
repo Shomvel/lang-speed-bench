@@ -154,7 +154,10 @@ class Server:
             self.stream.seek(0)
             if diag := self.stream.read(512):
                 raise RuntimeError(f"unexpected HTTP stdout/stderr: {diag!r}")
-            self.stats = dict(worker_peaks_kib=peaks, vmhwm_kib=sum(peaks), **totals(rows))
+            # wait4 would include the Python harness's pre-exec image here.
+            usage = totals(rows)
+            del usage["maxrss_kib"]
+            self.stats = dict(worker_peaks_kib=peaks, peak_rss_kib=sum(peaks), **usage)
         finally:
             self.cleanup()
 
@@ -314,5 +317,5 @@ def sample(binary, case, events=None):
                         if len(f := line.split(",")) > 2 and f[0].isdigit()}
             if not set(events).issubset(counters):
                 raise ValueError(f"cannot profile servers: {text}")
-            return counters
+            return {key: counters[key] for key in events}, load
     return dict(wall_s=elapsed, **load, **server.stats, wrk=job.stdout, **latency(binary, case))
