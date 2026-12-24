@@ -1,0 +1,11 @@
+**
+!env/
+!env/**
+!harness/
+!harness/**
+!workloads/
+!workloads/**
+**/__pycache__/
+**/target/
+**/.zig-cache/
+**/zig-out/
