@@ -125,7 +125,8 @@ pub const Solver = struct {
             if (previous < last.level) {
                 s.trail.backtrack(previous);
                 s.pending.clearRetainingCapacity();
-                for (0..s.clauses.items.len) |i| try s.pending.append(i);
+                try s.pending.ensureTotalCapacity(s.clauses.items.len);
+                for (0..s.clauses.items.len) |i| s.pending.appendAssumeCapacity(i);
                 if (derived) try s.add(conflict.items);
                 return true;
             }

@@ -147,8 +147,7 @@ struct Groups {
     }
 };
 
-inline bool sql_execute(Plan &plan, std::vector<uint8_t> &out) {
-    Batch b;
+inline bool sql_execute(Plan &plan, Batch &b, std::vector<uint8_t> &out) {
     for (auto &j : plan.joins)
         if (!sql_build(plan.db, plan.scans[j.table], j, b)) return false;
     Groups groups(plan);

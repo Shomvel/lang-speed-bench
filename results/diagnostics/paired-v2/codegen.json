@@ -1,0 +1,538 @@
+{
+  "base": {
+    "revision": "e4a77dbfbab0a2c6fed03d8b00a4c2a6f1bd8525",
+    "release": {
+      "blood": {
+        "sha256": "0801c6d07c4ee5ff9e4d19ad492ffee1df29f0cac9d17b20568bed56a3ebefe6",
+        "text_sha256": "8387b7bc133a1d70603e64fe927ed231ad46d322d086d3254bbf31025d0f84fe",
+        "text_bytes": 577952,
+        "debug_bytes": 3308613,
+        "symtab": 81240
+      },
+      "cpp": {
+        "sha256": "a62c16b56520e41040a40a9bb64ca98c8da4cf24adb26797f7cd4e07207368d7",
+        "text_sha256": "c5fd313988a5d9a8c74904ddc04efca2c63985b44504c05d16263ef9d1e14c72",
+        "text_bytes": 162749,
+        "debug_bytes": 0,
+        "symtab": 4824
+      },
+      "rust": {
+        "sha256": "c31306cb19c87726a4b896381762b53be3ef6c55b43ce050c3c5c0e573da556c",
+        "text_sha256": "83ba01c42f81746cad1216518079aad2466620e054e045fa09908a3fa0be688f",
+        "text_bytes": 458207,
+        "debug_bytes": 0,
+        "symtab": 26520
+      },
+      "zig-fast": {
+        "sha256": "7774f83398d5175d6f8ea9dddb105241fef8f966b390f1c876a17a1189f476bf",
+        "text_sha256": "c752bad7d73138a8a530ab5aaa23d02934dd066cd7494f53824253d84a284bc0",
+        "text_bytes": 341627,
+        "debug_bytes": 2040496,
+        "symtab": 9792
+      },
+      "zig-safe": {
+        "sha256": "c23a694fd9b6fd6d4a8d7b0c4096d136b811cfb8f6c07e9171d91bd11d78c6b5",
+        "text_sha256": "05512d0ea40359a95fc16305254a7da1cc83761d8374af5e59dc2121008bc7de",
+        "text_bytes": 488826,
+        "debug_bytes": 3181148,
+        "symtab": 21552
+      }
+    },
+    "jq_cpp": {
+      "push_definitions": [
+        [
+          "9220",
+          138
+        ]
+      ],
+      "push_call_sites": [
+        "797c",
+        "7bcf",
+        "7caa",
+        "91e7"
+      ],
+      "cold_call_sites": [],
+      "jq_range_insert_calls": [
+        "803c",
+        "8156",
+        "82d7",
+        "838d",
+        "8b76",
+        "9ab0",
+        "9b40",
+        "9bec"
+      ],
+      "jq_strlen_calls": [
+        "7b1c"
+      ],
+      "jq_outlined_append_calls": [],
+      "jq_outlined_default_append_calls": []
+    },
+    "bfs_cpp": {
+      "path": "top down: next edge exists, marks[v] != 0, no push",
+      "instructions": 13,
+      "load_sites": [
+        "10228",
+        "10230",
+        "10234",
+        "10238",
+        "1023c",
+        "1023f",
+        "10243",
+        "10247"
+      ],
+      "asm": [
+        "10225: inc    %rbp",
+        "10228: mov    (%rdx,%rbx,4),%esi",
+        "1022b: cmp    %rsi,%rbp",
+        "1022e: jae    101d0 <bfs::Level::bfs_step(unsigned int) const+0x260>",
+        "10230: mov    0x18(%rax),%rsi",
+        "10234: mov    (%rsi,%rbp,4),%r13d",
+        "10238: mov    0x8(%r15),%rsi",
+        "1023c: mov    (%rsi),%rsi",
+        "1023f: mov    0x30(%r15),%edi",
+        "10243: mov    0x38(%r15),%r8d",
+        "10247: mov    (%rsi,%r13,4),%r9d",
+        "1024b: test   %r9d,%r9d",
+        "1024e: jne    10225 <bfs::Level::bfs_step(unsigned int) const+0x2b5>"
+      ],
+      "worker_calls": {
+        "1131a": "call   11800 <bool std::__detail::__atomic_spin<std::__atomic_semaphore::_M_acquire()::{lambda()#1}, std::__detail::__default_spin_policy>(std::__atomic_semaphore::_M_acquire()::{lambda()#1}&, std::__detail::__default_spin_policy)>",
+        "11334": "call   2d2f0 <syscall@plt>",
+        "113d3": "call   2d2f0 <syscall@plt>"
+      }
+    },
+    "mini_uv_cpp": {
+      "symbol": "mini_uv::Index::link",
+      "static_external_sites": {
+        "memcmp": 1,
+        "bcmp": 1,
+        "memchr": 2,
+        "memset": 4,
+        "std::__throw_out_of_range_fmt(char const*, ...)": 4
+      }
+    },
+    "raster_cpp_scalar_shifts": [
+      "12766",
+      "1278f",
+      "127b6",
+      "127e1"
+    ],
+    "jq_rust": {
+      "push_definitions": [
+        [
+          "1cc90",
+          86
+        ]
+      ],
+      "push_call_sites": [
+        "1c404",
+        "1f2cc",
+        "1f594",
+        "1f696"
+      ],
+      "cold_call_sites": [],
+      "jq_range_insert_calls": [],
+      "jq_strlen_calls": [],
+      "jq_outlined_append_calls": [],
+      "jq_outlined_default_append_calls": []
+    },
+    "tree_rust_key16": [
+      "269c3: cmp    %rdx,0x8(%r10,%r15,1)",
+      "269c8: seta   %bpl",
+      "269cc: xor    %r12d,%r12d",
+      "269cf: cmp    %rsi,(%r10,%r15,1)",
+      "269d3: seta   %r12b",
+      "269d7: cmove  %ebp,%r12d",
+      "269db: test   %r12b,%r12b",
+      "269de: cmove  %r14,%r11",
+      "269e2: sub    %rbx,%rax",
+      "269e5: cmp    $0x1,%rax",
+      "269e9: ja     269b0",
+      "269eb: jmp    26930"
+    ],
+    "http_rust_quoted_calls": [
+      "254ff",
+      "25536"
+    ],
+    "http_rust_immediate_bytes": "{:}",
+    "raster_rust_scalar_shifts": [
+      "1efcc",
+      "1f03b",
+      "1f073",
+      "1f0a7"
+    ],
+    "wasm_blood_dispatch": {
+      "elf_sha256": "eb278e1b7fe4c6a2a8e253375208850c2eb2da04ec79ed0b79f5c12a6e8a9c25",
+      "table": "0xb900",
+      "table_bytes_sha256": "e794349d12b65270e8378c620a82e0e4f8379c1a179c5d76fcad62c4d2b91c0c",
+      "indirect_jump": "0x2a531",
+      "numeric_default": "0x2a758",
+      "local_set": "0x2a5c2",
+      "local_tee": "0x2a557",
+      "memory_ops": "0x2a758",
+      "default_memory_guard": true,
+      "targets": [
+        "0x2acf8",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a6dc",
+        "0x2a6fc",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a9e1",
+        "0x2a836",
+        "0x2a737",
+        "0x2a8a2",
+        "0x2a662",
+        "0x2a7c4",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a649",
+        "0x2a85f",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a907",
+        "0x2a5c2",
+        "0x2a557",
+        "0x2a57d",
+        "0x2a716",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a758",
+        "0x2a66d",
+        "0x2a5ec",
+        "0x2a533",
+        "0x2a533",
+        "0x2a533",
+        "0x2a533"
+      ],
+      "first_instructions": [
+        "2a758: lea    -0x28(%rdi),%rax",
+        "2a75c: cmp    $0x16,%rax",
+        "2a760: ja     2a941",
+        "2a766: mov    0x38(%r9),%rdx",
+        "2a76a: cmp    %rdx,%rsi",
+        "2a76d: jae    2aeb4"
+      ]
+    }
+  },
+  "candidate": {
+    "revision": "2e12c630612647814259f7d31ea9758958f1dd55",
+    "release": {
+      "blood": {
+        "sha256": "234351f7fc3b10de9d1b60435c5c7043a37e0da8ab4a3aa626b921cf044dac6e",
+        "text_sha256": "4c40a9a5d51b9eef6b362483208977526962f52dce56780d3fc63b9c414827d6",
+        "text_bytes": 579040,
+        "debug_bytes": 0,
+        "symtab": 0
+      },
+      "cpp": {
+        "sha256": "e9264b1477e01f42666b165030e84158adae0941ee9204bea83c442690dcda9b",
+        "text_sha256": "ac083f6159936e400adb74158e5a35e9482f62442d2172ddfbbeda60f6b33ebd",
+        "text_bytes": 163514,
+        "debug_bytes": 0,
+        "symtab": 4992
+      },
+      "rust": {
+        "sha256": "120e7a9a0ec242c865845ab03c5150dd13dc01c69ed031dbff59456038849e6f",
+        "text_sha256": "04466d618e49694a396fc05e773b30f9ad54b6a18f28dff54450a93876cb3adf",
+        "text_bytes": 463519,
+        "debug_bytes": 0,
+        "symtab": 26472
+      },
+      "zig-fast": {
+        "sha256": "d176d212f4f48e5d991ea06499c6942fca721a3a846bd6863e1b3fd14a351770",
+        "text_sha256": "2d5a44b3b250ee7d9399b5cd0c77e13d473cffe2ef65f33b7f49e3da2732887b",
+        "text_bytes": 185945,
+        "debug_bytes": 0,
+        "symtab": 0
+      },
+      "zig-safe": {
+        "sha256": "f55bcb4642bbb6c6852cdad70ff17466a54500559eb98c936936c99ab83da68a",
+        "text_sha256": "da8298c7a761af06ef37db04d3a88871f3ca573b2ec72cfcf759e3a1cbe1c3d3",
+        "text_bytes": 305754,
+        "debug_bytes": 0,
+        "symtab": 0
+      }
+    },
+    "jq_cpp": {
+      "push_definitions": [],
+      "cold_definitions": [
+        [
+          "9880",
+          "json_tape::Parser::grow_and_push(json_tape::Token)",
+          113
+        ]
+      ],
+      "push_call_sites": [],
+      "cold_call_sites": [
+        "801f",
+        "810b",
+        "812e",
+        "9654"
+      ],
+      "jq_range_insert_calls": [],
+      "jq_strlen_calls": [],
+      "jq_outlined_append_calls": [],
+      "jq_outlined_default_append_calls": []
+    },
+    "bfs_cpp": {
+      "path": "top down: next edge exists, marks[v] != 0, no push",
+      "instructions": 7,
+      "load_sites": [
+        "fd8e",
+        "fd92"
+      ],
+      "asm": [
+        "fd86: inc    %r14",
+        "fd89: cmp    %r14,%rdx",
+        "fd8c: je     fd30 <bfs::Level::bfs_step(unsigned int) const+0x290>",
+        "fd8e: mov    (%r8,%r14,4),%ebx",
+        "fd92: mov    (%r9,%rbx,4),%eax",
+        "fd96: test   %eax,%eax",
+        "fd98: jne    fd86 <bfs::Level::bfs_step(unsigned int) const+0x2e6>"
+      ],
+      "worker_calls": {
+        "10eb2": "call   2d7f0 <pthread_mutex_lock@plt>",
+        "10ef6": "call   2d810 <std::condition_variable::wait(std::unique_lock<std::mutex>&)@plt>",
+        "10f2c": "call   2d800 <pthread_mutex_unlock@plt>",
+        "10f91": "call   2d7f0 <pthread_mutex_lock@plt>",
+        "10faa": "call   2d7d0 <std::condition_variable::notify_one()@plt>",
+        "10fc2": "call   2d800 <pthread_mutex_unlock@plt>"
+      }
+    },
+    "mini_uv_cpp": {
+      "symbol": "mini_uv::Index::link",
+      "static_external_sites": {
+        "memcmp": 1,
+        "bcmp": 1
+      }
+    },
+    "raster_cpp": [
+      "1243a: vpmovzxbd (%r10,%r15,4),%xmm1",
+      "12440: sub    %ebp,%r12d",
+      "12443: vpackusdw %xmm1,%xmm1,%xmm1",
+      "12448: vpunpcklwd %xmm1,%xmm3,%xmm1",
+      "1244c: vpbroadcastd %xmm0,%xmm0",
+      "12451: vpsrld $0x4,%xmm0,%xmm0",
+      "12456: vpackusdw %xmm0,%xmm0,%xmm0",
+      "1245b: vmovd  %r12d,%xmm2",
+      "12460: vpbroadcastw %xmm2,%xmm2",
+      "12465: vpunpcklwd %xmm2,%xmm0,%xmm0",
+      "12469: vpmaddwd %xmm1,%xmm0,%xmm0",
+      "1246d: vpaddd %xmm4,%xmm0,%xmm0",
+      "12471: vpshufd $0xf5,%xmm0,%xmm1",
+      "12476: vpmuludq %xmm5,%xmm1,%xmm1",
+      "1247a: vpmuludq %xmm5,%xmm0,%xmm0",
+      "1247e: vpshufd $0xf5,%xmm0,%xmm0",
+      "12483: vpblendd $0xa,%xmm1,%xmm0,%xmm0",
+      "12489: vpsrld $0x7,%xmm0,%xmm0",
+      "1248e: vpshufb %xmm6,%xmm0,%xmm0",
+      "12493: vmovd  %xmm0,(%r10,%r15,4)"
+    ],
+    "jq_rust": {
+      "push_definitions": [],
+      "cold_definitions": [
+        [
+          "1c540",
+          "bench_http::jq::Parser::reserve_document",
+          65
+        ]
+      ],
+      "push_call_sites": [],
+      "cold_call_sites": [
+        "1c4d4",
+        "1c505",
+        "1f818",
+        "1f83c",
+        "1f8da",
+        "1f923",
+        "1f947"
+      ],
+      "jq_range_insert_calls": [],
+      "jq_strlen_calls": [],
+      "jq_outlined_append_calls": [],
+      "jq_outlined_default_append_calls": []
+    },
+    "tree_rust_key16": [
+      "26c7b: shl    $0x4,%r14",
+      "26c7f: xor    %ebp,%ebp",
+      "26c81: cmp    %rdx,0x8(%rax,%r14,1)",
+      "26c86: setbe  %bpl",
+      "26c8a: xor    %r15d,%r15d",
+      "26c8d: cmp    %rsi,(%rax,%r14,1)",
+      "26c91: setbe  %r15b",
+      "26c95: cmove  %ebp,%r15d",
+      "26c99: test   %r15b,%r15b",
+      "26c9c: je     26c60",
+      "26c9e: inc    %rdi",
+      "26ca1: mov    %rdi,%r11",
+      "26ca4: cmp    %rbx,%r11",
+      "26ca7: jb     26c68"
+    ],
+    "tree_rust_u64_inner": [
+      "287e0: lea    (%rcx,%rbp,1),%rdx",
+      "287e4: mov    %rdx,%rdi",
+      "287e7: shr    $1,%rdi",
+      "287ea: cmp    $0x3f,%rdx",
+      "287ee: ja     28b2d",
+      "287f4: cmp    %r14,(%rax,%rdi,8)",
+      "287f8: lea    0x1(%rdi),%rdx",
+      "287fc: cmova  %rdi,%rcx",
+      "28800: cmovbe %rdx,%rbp",
+      "28804: cmp    %rcx,%rbp",
+      "28807: jb     287e0"
+    ],
+    "http_rust_quoted_calls": [],
+    "http_rust_immediate_bytes": "{\"message\":\"Hello, World!\"}",
+    "raster_rust": [
+      "1f07f: vpmovzxbd (%rsi,%rdi,4),%xmm1",
+      "1f085: sub    %r15d,%r8d",
+      "1f088: vpackusdw %xmm1,%xmm1,%xmm1",
+      "1f08d: vpunpcklwd %xmm1,%xmm6,%xmm1",
+      "1f091: vpbroadcastd %xmm0,%xmm0",
+      "1f096: vpsrld $0x4,%xmm0,%xmm0",
+      "1f09b: vpackusdw %xmm0,%xmm0,%xmm0",
+      "1f0a0: vmovd  %r8d,%xmm2",
+      "1f0a5: vpbroadcastw %xmm2,%xmm2",
+      "1f0aa: vpunpcklwd %xmm2,%xmm0,%xmm0",
+      "1f0ae: vpmaddwd %xmm1,%xmm0,%xmm0",
+      "1f0b2: vpaddd %xmm3,%xmm0,%xmm0",
+      "1f0b6: vpshufd $0xf5,%xmm0,%xmm1",
+      "1f0bb: vpmuludq %xmm4,%xmm1,%xmm1",
+      "1f0bf: vpmuludq %xmm4,%xmm0,%xmm0",
+      "1f0c3: vpshufd $0xf5,%xmm0,%xmm0",
+      "1f0c8: vpblendd $0xa,%xmm1,%xmm0,%xmm0",
+      "1f0ce: vpsrld $0x7,%xmm0,%xmm0",
+      "1f0d3: vpshufb %xmm5,%xmm0,%xmm0",
+      "1f0d8: vmovd  %xmm0,(%rsi,%rdi,4)"
+    ],
+    "wasm_blood_dispatch": {
+      "elf_sha256": "234351f7fc3b10de9d1b60435c5c7043a37e0da8ab4a3aa626b921cf044dac6e",
+      "table": "0xb920",
+      "table_bytes_sha256": "b616ffe726b529914f8e285448f8cd72fc87d1aecef86b975c37aca755e9582f",
+      "indirect_jump": "0x1dbf7",
+      "numeric_default": "0x1dcea",
+      "local_set": "0x1dcc9",
+      "local_tee": "0x1df64",
+      "memory_ops": "0x1dbf9",
+      "default_memory_guard": false,
+      "targets": [
+        "0x1e45d",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1de19",
+        "0x1de8a",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1e0f7",
+        "0x1dd50",
+        "0x1dd2f",
+        "0x1dea4",
+        "0x1df5c",
+        "0x1dd79",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1dd16",
+        "0x1de47",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1df16",
+        "0x1dcc9",
+        "0x1df64",
+        "0x1dc84",
+        "0x1ddf8",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1dcea",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1dbf9",
+        "0x1e01a",
+        "0x1dfaa",
+        "0x1dc60",
+        "0x1dc60",
+        "0x1dc60",
+        "0x1dc60"
+      ],
+      "first_instructions": [
+        "1dbf9: mov    0x20(%r14),%rdx",
+        "1dbfd: cmp    %rdx,%r13",
+        "1dc00: jae    1e4a7",
+        "1dc06: mov    0x18(%r14),%rax",
+        "1dc0a: mov    0x10(%rax,%r15,8),%rsi",
+        "1dc0f: mov    0x38(%r10),%rdx"
+      ]
+    }
+  }
+}

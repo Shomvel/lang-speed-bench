@@ -4,7 +4,7 @@ pub struct Filter<'a> {
     pub column: usize,
     pub op: Test,
     pub value: Cell,
-    pub part: &'a [u8],
+    pub part: &'a str,
 }
 pub struct Scan<'a> {
     pub table: usize,
@@ -171,7 +171,7 @@ impl<'a> Plan<'a> {
                         column: id,
                         op: p.op,
                         value: 0,
-                        part,
+                        part: std::str::from_utf8(part).map_err(|_| ())?,
                     });
                     continue;
                 }
@@ -180,7 +180,7 @@ impl<'a> Plan<'a> {
                 }
                 db.dict
                     .iter()
-                    .position(|x| *x == text)
+                    .position(|x| x.as_bytes() == text)
                     .unwrap_or(db.dict.len()) as Cell
             } else {
                 if p.op == Test::Contains {
@@ -205,7 +205,7 @@ impl<'a> Plan<'a> {
                     column: id,
                     op: p.op,
                     value,
-                    part: b"",
+                    part: "",
                 });
             }
         }

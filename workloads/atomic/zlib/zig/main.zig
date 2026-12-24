@@ -6,22 +6,26 @@ const Bits = struct {
     src: []const u8,
     pos: usize = 0,
     word: u64 = 0,
-    have: u6 = 0,
+    have: usize = 0,
+    ok: bool = true,
 
-    fn peek(b: *Bits, n: u6) usize {
+    fn peek(b: *Bits, n: usize) usize {
         while (b.have < n and b.pos < b.src.len) {
-            b.word |= @as(u64, b.src[b.pos]) << b.have;
+            b.word |= @as(u64, b.src[b.pos]) << @intCast(b.have);
             b.pos += 1;
             b.have += 8;
         }
-        return b.word & ((@as(usize, 1) << n) - 1);
+        return b.word & ((@as(usize, 1) << @intCast(n)) - 1);
     }
 
-    fn take(b: *Bits, n: u6) !usize {
+    fn take(b: *Bits, n: usize) usize {
         const v = b.peek(n);
-        if (n > b.have) return Invalid;
+        if (n > b.have) {
+            b.ok = false;
+            return 0;
+        }
         b.have -= n;
-        b.word >>= n;
+        b.word >>= @intCast(n);
         return v;
     }
 };
@@ -87,14 +91,14 @@ const Huff = struct {
         }
     }
 
-    fn decode(h: *const Huff, b: *Bits) !usize {
+    fn decode(h: *const Huff, b: *Bits) usize {
         var v = h.table.items[b.peek(9)];
         if (v & 16 != 0) {
-            _ = try b.take(9);
-            v = h.table.items[(v >> 8) + b.peek(@intCast(v & 15))];
+            _ = b.take(9);
+            v = h.table.items[(v >> 8) + b.peek(v & 15)];
         }
-        if (v == 0) return Invalid;
-        _ = try b.take(@intCast(v & 15));
+        if (v == 0) b.ok = false;
+        _ = b.take(v & 15);
         return v >> 8;
     }
 };
@@ -111,36 +115,38 @@ fn trees(a: Allocator, b: *Bits, kind: usize, lit: *Huff, dist: *Huff) !void {
         @memset(lens[288..], 5);
     } else {
         const order = [_]u8{ 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 };
-        nl = try b.take(5) + 257;
-        nd = try b.take(5) + 1;
-        const nc = try b.take(4) + 4;
-        if (nl > 286 or nd > 30) return Invalid;
+        nl = b.take(5) + 257;
+        nd = b.take(5) + 1;
+        const nc = b.take(4) + 4;
+        if (!b.ok or nl > 286 or nd > 30) return Invalid;
         var cl = [_]u8{0} ** 19;
-        for (0..nc) |i| cl[order[i]] = @intCast(try b.take(3));
+        for (0..nc) |i| cl[order[i]] = @intCast(b.take(3));
+        if (!b.ok) return Invalid;
         var code = Huff.init(a);
         defer code.table.deinit();
         try code.build(&cl, true);
         var i: usize = 0;
         while (i < nl + nd) {
-            var v = try code.decode(b);
+            var v = code.decode(b);
+            if (!b.ok) return Invalid;
             var repeat: usize = 1;
             switch (v) {
                 16 => {
                     if (i == 0) return Invalid;
-                    repeat = try b.take(2) + 3;
+                    repeat = b.take(2) + 3;
                     v = lens[i - 1];
                 },
                 17 => {
-                    repeat = try b.take(3) + 3;
+                    repeat = b.take(3) + 3;
                     v = 0;
                 },
                 18 => {
-                    repeat = try b.take(7) + 11;
+                    repeat = b.take(7) + 11;
                     v = 0;
                 },
                 else => {},
             }
-            if (i + repeat > nl + nd) return Invalid;
+            if (!b.ok or i + repeat > nl + nd) return Invalid;
             @memset(lens[i .. i + repeat], @intCast(v));
             i += repeat;
         }
@@ -150,29 +156,30 @@ fn trees(a: Allocator, b: *Bits, kind: usize, lit: *Huff, dist: *Huff) !void {
     try dist.build(lens[nl .. nl + nd], false);
 }
 
-fn inflateBlock(b: *Bits, lit: *const Huff, dist: *const Huff, out: []u8, pos: *usize) !void {
+fn inflateBlock(b: *Bits, lit: *const Huff, dist: *const Huff, out: []u8, start: usize) !usize {
+    var pos = start;
     const lengths = [_]usize{ 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 };
     const distances = [_]usize{ 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577 };
     while (true) {
-        const s = try lit.decode(b);
+        const s = lit.decode(b);
+        if (!b.ok) return Invalid;
         if (s < 256) {
-            if (pos.* == out.len) return Invalid;
-            out[pos.*] = @intCast(s);
-            pos.* += 1;
+            if (pos == out.len) return Invalid;
+            out[pos] = @intCast(s);
+            pos += 1;
             continue;
         }
-        if (s == 256) return;
+        if (s == 256) return pos;
         if (s > 285) return Invalid;
         const k = s - 257;
-        const n = lengths[k] + try b.take(if (k < 8 or k == 28) 0 else @intCast(k / 4 - 1));
-        const d = try dist.decode(b);
+        const n = lengths[k] + b.take(if (k < 8 or k == 28) 0 else k / 4 - 1);
+        const d = dist.decode(b);
         if (d > 29) return Invalid;
-        const back = distances[d] + try b.take(if (d < 4) 0 else @intCast(d / 2 - 1));
-        if (back > pos.* or n > out.len - pos.*) return Invalid;
-        for (0..n) |_| {
-            out[pos.*] = out[pos.* - back];
-            pos.* += 1;
-        }
+        const back = distances[d] + b.take(if (d < 4) 0 else d / 2 - 1);
+        const stop = pos + n;
+        if (!b.ok or back > pos or stop > out.len) return Invalid;
+        for (pos..stop) |i| out[i] = out[i - back];
+        pos = stop;
     }
 }
 
@@ -203,22 +210,23 @@ pub fn inflateGzip(a: Allocator, input: []const u8) ![]u8 {
     defer dist.table.deinit();
     var pos: usize = 0;
     while (true) {
-        const last = try b.take(1);
-        const kind = try b.take(2);
+        const last = b.take(1);
+        const kind = b.take(2);
+        if (!b.ok) return Invalid;
         switch (kind) {
             0 => {
-                _ = try b.take(b.have % 8);
-                const count = try b.take(16);
-                if ((count ^ try b.take(16)) != 65535 or count > n - pos) return Invalid;
-                for (0..count) |_| {
-                    out[pos] = @intCast(try b.take(8));
-                    pos += 1;
-                }
+                _ = b.take(b.have % 8);
+                const count = b.take(16);
+                if ((count ^ b.take(16)) != 65535 or !b.ok or b.have != 0 or
+                    count > n - pos or count > b.src.len - b.pos) return Invalid;
+                @memcpy(out[pos..][0..count], b.src[b.pos..][0..count]);
+                b.pos += count;
+                pos += count;
             },
             3 => return Invalid,
             else => {
                 try trees(a, &b, kind, &lit, &dist);
-                try inflateBlock(&b, &lit, &dist, out, &pos);
+                pos = try inflateBlock(&b, &lit, &dist, out, pos);
             },
         }
         if (last != 0) break;
@@ -228,7 +236,7 @@ pub fn inflateGzip(a: Allocator, input: []const u8) ![]u8 {
     return out;
 }
 
-pub fn run(a: Allocator, mode: []const u8, input: []const u8) ![]u8 {
+pub fn run(a: Allocator, mode: []const u8, input: []const u8) !std.ArrayList(u8) {
     if (!std.mem.eql(u8, mode, "inflate")) return Invalid;
-    return inflateGzip(a, input);
+    return std.ArrayList(u8).fromOwnedSlice(a, try inflateGzip(a, input));
 }

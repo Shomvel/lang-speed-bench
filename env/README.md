@@ -1,10 +1,19 @@
 # Frozen Linux environment
 
-Build from the **repository root** on a native x86-64-v3 host. The build needs
-network access. The resulting image contains both the public inputs and the
+Pull the prebuilt GHCR image (recommended, avoids upstream mirror churn and
+builds the exact frozen recipe via [`.github/workflows/image.yml`](../.github/workflows/image.yml)):
+
+```sh
+./bench image pull
+```
+
+Or build from the **repository root** on a native x86-64-v3 host (requires
+network access). The resulting image contains both the public inputs and the
 locked Rust HTTP dependencies. Do not benchmark under CPU emulation.
 
 ```sh
+./bench image build
+# Equivalent raw Docker commands:
 docker build --platform linux/amd64 -f env/Dockerfile -t lang-speed-bench:v1 .
 docker build --platform linux/amd64 -f env/extras.Dockerfile -t lang-speed-bench:full .
 docker run --rm --network=none --cpuset-cpus=0-7 --memory=16g \
@@ -37,9 +46,18 @@ SHA-256. It also checks CPU features, affinity and effective cgroup limits.
 Provision CPUs 0–7, 16 GiB of RAM and 64 GiB of writable storage. The
 preflight allows for kernel reservations and filesystem metadata.
 
-A failed hardware-counter probe is recorded in `perf.diagnostic`. It does
-not invalidate the environment; the harness then uses static disassembly.
+A partial or failed hardware-counter probe is recorded in `perf.diagnostic`.
+`perf.available` is true only if **all** requested events worked. The
+harness profiles the events in `perf.supported` even when the full set is
+unavailable. For example, a guest can count instructions, cycles and
+branch misses without supporting last-level cache misses. A `:u` suffix
+in the probe identifies user-mode counting. With no supported events the
+profiles are empty. Static disassembly is collected independently in all
+cases and is not a substitute for dynamic counts.
+
 `--tools-only` skips the dataset and final image checks for development.
+`--dev` keeps full toolchain and dataset verification while relaxing the
+8-CPU / 16 GiB / 64 GiB production host minimums (used by `./bench dev` and CI).
 `--capture` only prints candidate fingerprints for a deliberate toolchain
 update. Inspect those independently; never refresh locks as part of a run.
 

@@ -1,7 +1,9 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <span>
 #include <string_view>
@@ -127,6 +129,7 @@ struct Catalog {
         if (r.integer() != 0x314c5153) return false; // SQL1
         Id nd = r.integer();
         if (nd > 100000) return false;
+        dict.reserve(nd);
         for (Id i = 0; i < nd; ++i) {
             auto name = r.text();
             if (!r.valid || (i && dict.back() >= name)) return false;
@@ -148,11 +151,17 @@ struct Catalog {
                 c.kind = r.integer();
                 if (c.name.empty() || c.kind > 2 || r.data.size() < rows * 4) return false;
                 for (auto &prev : columns) if (same(prev.name, c.name)) return false;
-                c.cells.resize(rows);
-                for (auto &value : c.cells) {
-                    value = r.integer();
+                // The whole column is in bounds. The input need not be aligned.
+                static_assert(std::endian::native == std::endian::little);
+                c.cells.reserve(rows);
+                const auto *data = r.data.data();
+                for (Id row = 0; row < rows; ++row) {
+                    Id value;
+                    std::memcpy(&value, data + row * sizeof(Id), sizeof(Id));
+                    c.cells.push_back(value);
                     c.high = std::max(c.high, value);
                 }
+                r.data = r.data.subspan(rows * sizeof(Id));
                 if (c.kind == 1 && c.high >= nd) return false;
                 if (c.kind == 2 && !c.index.build(c.cells, c.high)) return false;
                 columns.push_back(std::move(c));

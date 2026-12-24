@@ -6,6 +6,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("main.zig"),
         .target = b.standardTargetOptions(.{}),
         .optimize = b.standardOptimizeOption(.{}),
+        .strip = true,
     });
     exe.linkLibC();
     b.installArtifact(exe);

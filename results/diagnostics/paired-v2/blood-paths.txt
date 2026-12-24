@@ -1,0 +1,224 @@
+base  ELF sha256 eb278e1b7fe4c6a2a8e253375208850c2eb2da04ec79ed0b79f5c12a6e8a9c25
+
+fetch_and_table 26
+2a4c0: dec    %r13
+2a4c3: mov    0x18(%r14),%rcx
+2a4c7: lea    0x0(,%r13,2),%r15
+2a4cf: add    %r13,%r15
+2a4d2: mov    (%rcx,%r15,8),%rax
+2a4d6: mov    0x158(%r9),%rdx
+2a4dd: cmp    %rdx,%rax
+2a4e0: jae    2ad22
+2a4e6: lea    (%rcx,%r15,8),%rdx
+2a4ea: mov    0x8(%rcx,%r15,8),%r12
+2a4ef: mov    0x10(%rcx,%r15,8),%rsi
+2a4f4: mov    0x150(%r9),%rcx
+2a4fb: lea    (%rax,%rax,2),%rdi
+2a4ff: mov    0x10(%rcx,%rdi,8),%r8
+2a504: mov    %r8,-0x40(%rbp)
+2a508: vmovups (%rcx,%rdi,8),%xmm0
+2a50d: vmovaps %xmm0,-0x50(%rbp)
+2a512: inc    %rax
+2a515: mov    %rax,(%rdx)
+2a518: mov    -0x50(%rbp),%rdi
+2a51c: cmp    $0x44,%rdi
+2a520: ja     2a758
+2a526: mov    -0x48(%rbp),%rbx
+2a52a: movslq (%r11,%rdi,4),%rax
+2a52e: add    %r11,%rax
+2a531: jmp    *%rax
+
+loop_tail 8
+2ac20: mov    0x20(%r14),%r13
+2ac24: test   %r13,%r13
+2ac27: je     2acf8
+2ac2d: test   %r10,%r10
+2ac30: je     2acff
+2ac36: inc    %r10
+2ac39: cmpq   $0x40000,0x8(%r14)
+2ac41: jbe    2a4c0
+
+local.get 14
+2a907: add    %rbx,%r12
+2a90a: jb     2adc1
+2a910: mov    0x8(%r14),%rbx
+2a914: cmp    %rbx,%r12
+2a917: jae    2ae12
+2a91d: mov    (%r14),%rax
+2a920: mov    (%rax,%r12,8),%r15
+2a924: mov    0x10(%r14),%rdx
+2a928: cmp    %rdx,%rbx
+2a92b: jae    2acc4
+2a931: mov    %r15,(%rax,%rbx,8)
+2a935: inc    %rbx
+2a938: mov    %rbx,0x8(%r14)
+2a93c: jmp    2ac20
+
+local.set 14
+2a5c2: mov    0x8(%r14),%rdx
+2a5c6: test   %rdx,%rdx
+2a5c9: je     2a96d
+2a5cf: mov    (%r14),%rax
+2a5d2: mov    -0x8(%rax,%rdx,8),%rax
+2a5d7: dec    %rdx
+2a5da: mov    %rdx,0x8(%r14)
+2a5de: add    %rbx,%r12
+2a5e1: jae    2a97a
+2a97a: cmp    %rdx,%r12
+2a97d: jae    2ad8b
+2a983: mov    (%r14),%rcx
+2a986: mov    %rax,(%rcx,%r12,8)
+2a98a: jmp    2ac20
+
+local.tee 13
+2a557: mov    0x8(%r14),%rdx
+2a55b: mov    %rdx,%rax
+2a55e: sub    $0x1,%rax
+2a562: jb     2adb5
+2a568: mov    (%r14),%rcx
+2a56b: mov    (%rcx,%rax,8),%rax
+2a56f: add    %rbx,%r12
+2a572: jae    2a97a
+2a97a: cmp    %rdx,%r12
+2a97d: jae    2ad8b
+2a983: mov    (%r14),%rcx
+2a986: mov    %rax,(%rcx,%r12,8)
+2a98a: jmp    2ac20
+
+memory_before_call 16
+2a758: lea    -0x28(%rdi),%rax
+2a75c: cmp    $0x16,%rax
+2a760: ja     2a941
+2a766: mov    0x38(%r9),%rdx
+2a76a: cmp    %rdx,%rsi
+2a76d: jae    2aeb4
+2a773: mov    0x30(%r9),%rax
+2a777: lea    (%rsi,%rsi,4),%rcx
+2a77b: mov    0x18(%rax,%rcx,8),%rdx
+2a780: sub    $0x1,%rdx
+2a784: jb     2aec0
+2a78a: mov    %r10,%rbx
+2a78d: mov    %r9,%rdi
+2a790: mov    %r14,%rsi
+2a793: lea    -0x50(%rbp),%rcx
+2a797: call   29500
+
+candidate  ELF sha256 234351f7fc3b10de9d1b60435c5c7043a37e0da8ab4a3aa626b921cf044dac6e
+
+fetch_and_table 27
+1db80: dec    %r13
+1db83: mov    0x18(%r14),%rax
+1db87: lea    0x0(,%r13,2),%r15
+1db8f: add    %r13,%r15
+1db92: mov    (%rax,%r15,8),%rsi
+1db96: mov    %rsi,%rcx
+1db99: inc    %rcx
+1db9c: je     1e48f
+1dba2: lea    (%rax,%r15,8),%rax
+1dba6: mov    %rcx,(%rax)
+1dba9: mov    0x158(%r10),%rdx
+1dbb0: cmp    %rdx,%rsi
+1dbb3: jae    1e49b
+1dbb9: mov    0x150(%r10),%rax
+1dbc0: lea    (%rsi,%rsi,2),%rcx
+1dbc4: vmovups (%rax,%rcx,8),%xmm0
+1dbc9: vmovaps %xmm0,-0x50(%rbp)
+1dbce: mov    0x10(%rax,%rcx,8),%rax
+1dbd3: mov    %rax,-0x40(%rbp)
+1dbd7: mov    -0x50(%rbp),%rdi
+1dbdb: cmp    $0x44,%rdi
+1dbdf: ja     1dcea
+1dbe5: mov    -0x48(%rbp),%r12
+1dbe9: lea    -0x122d0(%rip),%rcx        # b920
+1dbf0: movslq (%rcx,%rdi,4),%rax
+1dbf4: add    %rcx,%rax
+1dbf7: jmp    *%rax
+
+loop_tail 8
+1e360: mov    0x20(%r14),%r13
+1e364: test   %r13,%r13
+1e367: je     1e45d
+1e36d: test   %rbx,%rbx
+1e370: je     1e464
+1e376: inc    %rbx
+1e379: cmpq   $0x40000,0x8(%r14)
+1e381: jbe    1db80
+
+local.get 19
+1df16: mov    0x20(%r14),%rdx
+1df1a: cmp    %rdx,%r13
+1df1d: jae    1e5a6
+1df23: mov    0x18(%r14),%rax
+1df27: add    0x8(%rax,%r15,8),%r12
+1df2c: jb     1e5d3
+1df32: mov    0x8(%r14),%r13
+1df36: cmp    %r13,%r12
+1df39: jae    1e630
+1df3f: mov    (%r14),%rax
+1df42: mov    (%rax,%r12,8),%r15
+1df46: mov    0x10(%r14),%rdx
+1df4a: cmp    %rdx,%r13
+1df4d: jae    1e3e2
+1df53: mov    %r15,(%rax,%r13,8)
+1df57: jmp    1dc78
+1dc78: inc    %r13
+1dc7b: mov    %r13,0x8(%r14)
+1dc7f: jmp    1e360
+
+local.set 19
+1dcc9: mov    0x8(%r14),%rdx
+1dccd: test   %rdx,%rdx
+1dcd0: je     1e091
+1dcd6: mov    (%r14),%rax
+1dcd9: mov    -0x8(%rax,%rdx,8),%rcx
+1dcde: dec    %rdx
+1dce1: mov    %rdx,0x8(%r14)
+1dce5: jmp    1e095
+1e095: mov    0x20(%r14),%rax
+1e099: cmp    %rax,%r13
+1e09c: jae    1e57f
+1e0a2: mov    0x18(%r14),%rax
+1e0a6: add    0x8(%rax,%r15,8),%r12
+1e0ab: jb     1e618
+1e0b1: cmp    %rdx,%r12
+1e0b4: jae    1e666
+1e0ba: mov    (%r14),%rax
+1e0bd: mov    %rcx,(%rax,%r12,8)
+1e0c1: jmp    1e360
+
+local.tee 16
+1df64: mov    0x8(%r14),%rdx
+1df68: mov    %rdx,%rcx
+1df6b: sub    $0x1,%rcx
+1df6f: jb     1e567
+1df75: mov    0x20(%r14),%rax
+1df79: cmp    %rax,%r13
+1df7c: jae    1e5df
+1df82: mov    0x18(%r14),%rax
+1df86: add    0x8(%rax,%r15,8),%r12
+1df8b: jb     1e65a
+1df91: cmp    %rdx,%r12
+1df94: jae    1e690
+1df9a: mov    (%r14),%rax
+1df9d: mov    (%rax,%rcx,8),%rcx
+1dfa1: mov    %rcx,(%rax,%r12,8)
+1dfa5: jmp    1e360
+
+memory_before_call 17
+1dbf9: mov    0x20(%r14),%rdx
+1dbfd: cmp    %rdx,%r13
+1dc00: jae    1e4a7
+1dc06: mov    0x18(%r14),%rax
+1dc0a: mov    0x10(%rax,%r15,8),%rsi
+1dc0f: mov    0x38(%r10),%rdx
+1dc13: cmp    %rdx,%rsi
+1dc16: jae    1e4b6
+1dc1c: mov    0x30(%r10),%rax
+1dc20: lea    (%rsi,%rsi,4),%rcx
+1dc24: mov    0x18(%rax,%rcx,8),%rdx
+1dc29: sub    $0x1,%rdx
+1dc2d: jb     1e4c2
+1dc33: mov    %r10,%rdi
+1dc36: mov    %r14,%rsi
+1dc39: lea    -0x50(%rbp),%rcx
+1dc3d: call   1cbc0

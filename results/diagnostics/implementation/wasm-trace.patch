@@ -1,0 +1,190 @@
+--- a/blood/machine.blood
++++ b/blood/machine.blood
+@@ -74,6 +74,13 @@
+         let frame: Frame = vm.frames[depth]
+         let ins: Instruction = s.code[frame.pc]
+         vm.frames[depth].pc += 1
++        let pc_after = vm.frames[depth].pc
++        let slots = vm.stack.len()
++        let nframes = vm.frames.len()
++        if ins.opcode >= 256 || pc_after >= 0x1000000 || slots >= 0x100000 || nframes >= 0x1000 { return 4 }
++        let term = ins.opcode + 257u64 * pc_after + (slots << 32) + (nframes << 40)
++        vm.trace_h = std.u64.wrapping_add(std.u64.wrapping_mul(vm.trace_h, 1000003u64), term)
++        vm.trace_events.push(ins.opcode | (pc_after << 8) | (slots << 32) | (nframes << 52))
+         let arg = ins.arg
+         match ins.opcode {
+             0 => return 3,
+--- a/blood/main.blood
++++ b/blood/main.blood
+@@ -27,9 +27,16 @@
+         locals: Vec.new<u64>()
+     }
+     let vm: Machine = Machine {
++        trace_h: 0,
++        trace_events: Vec.new<u64>(),
+         stack: Vec.new<u64>(),
+         frames: Vec.new<Frame>(),
+         result: Value { ty: 0, bits: 0 }
+     }
+-    script_run(input, mut store, mut checker, mut vm, mut output, mode == "run")
++    if !script_run(input, mut store, mut checker, mut vm, mut output, mode == "run") { return false }
++    output.push_u64_le(0x314543415254574du64)
++    output.push_u64_le(vm.trace_h)
++    output.push_u64_le(vm.trace_events.len())
++    for k in 0u64..vm.trace_events.len() { output.push_u64_le(vm.trace_events[k]) }
++    true
+ }
+--- a/blood/model.blood
++++ b/blood/model.blood
+@@ -146,6 +146,8 @@
+ }
+
+ struct Machine {
++    trace_h: u64,
++    trace_events: Vec<u64>,
+     stack: Vec<u64>,
+     frames: Vec<Frame>,
+     result: Value,
+--- a/cpp/machine.cpp
++++ b/cpp/machine.cpp
+@@ -87,6 +87,10 @@
+         fuel -= 1;
+         auto &frame = vm.frames.back();
+         const Instruction ins = s.code[frame.pc++];
++        const uint64_t pc_after = frame.pc, slots = vm.stack.size(), depth = vm.frames.size();
++        if (ins.opcode >= 256 || pc_after >= 0x1000000 || slots >= 0x100000 || depth >= 0x1000) return 4;
++        vm.trace_h = vm.trace_h * 1000003 + ins.opcode + 257 * pc_after + (slots << 32) + (depth << 40);
++        vm.trace_events.push_back(ins.opcode | (pc_after << 8) | (slots << 32) | (depth << 52));
+         const auto opcode = ins.opcode;
+         const auto arg = ins.arg;
+         switch (opcode) {
+--- a/cpp/main.cpp
++++ b/cpp/main.cpp
+@@ -6,5 +6,10 @@
+     mini_wasm::Store store;
+     mini_wasm::Checker checker;
+     mini_wasm::Machine vm{};
+-    return mini_wasm::script_run(input, store, checker, vm, out, mode == "run");
++    if (!mini_wasm::script_run(input, store, checker, vm, out, mode == "run")) return false;
++    mini_wasm::emit_word(out, 0x314543415254574dULL, 8);
++    mini_wasm::emit_word(out, vm.trace_h, 8);
++    mini_wasm::emit_word(out, vm.trace_events.size(), 8);
++    for (uint64_t event : vm.trace_events) mini_wasm::emit_word(out, event, 8);
++    return true;
+ }
+--- a/cpp/model.hpp
++++ b/cpp/model.hpp
+@@ -139,6 +139,8 @@
+ };
+
+ struct Machine {
++    std::vector<uint64_t> trace_events;
++    uint64_t trace_h = 0;
+     std::vector<uint64_t> stack;
+     std::vector<Frame> frames;
+     Value result;
+--- a/rust/machine.rs
++++ b/rust/machine.rs
+@@ -86,13 +86,20 @@
+         return 4;
+     }
+     let mut fuel: usize = 500_000_000;
+-    while let Some(frame) = vm.frames.last_mut() {
++    while !vm.frames.is_empty() {
++        let depth = vm.frames.len();
++        let frame = vm.frames.last_mut().unwrap();
+         if fuel == 0 || vm.stack.len() > 0x40000 {
+             return 4;
+         }
+         fuel -= 1;
+         let ins = s.code[frame.pc];
+         frame.pc += 1;
++        let slots = vm.stack.len();
++        if ins.opcode >= 256 || frame.pc >= 0x1000000 || slots >= 0x100000 || depth >= 0x1000 { return 4; }
++        vm.trace_h = vm.trace_h.wrapping_mul(1000003)
++            .wrapping_add(ins.opcode + 257 * frame.pc + (slots << 32) + (depth << 40));
++        vm.trace_events.push(ins.opcode | (frame.pc << 8) | (slots << 32) | (depth << 52));
+         let arg = ins.arg;
+         let stack = &mut vm.stack;
+         match ins.opcode {
+--- a/rust/main.rs
++++ b/rust/main.rs
+@@ -44,6 +44,8 @@
+         locals: Vec::new(),
+     };
+     let mut vm: Machine = Machine {
++        trace_h: 0,
++        trace_events: Vec::new(),
+         stack: Vec::new(),
+         frames: Vec::new(),
+         result: Value { ty: 0, bits: 0 },
+@@ -58,5 +60,9 @@
+     ) {
+         return Err(());
+     }
++    emit_word(&mut output, 0x314543415254574d, 8);
++    emit_word(&mut output, vm.trace_h, 8);
++    emit_word(&mut output, vm.trace_events.len(), 8);
++    for event in vm.trace_events { emit_word(&mut output, event, 8); }
+     Ok(output)
+ }
+--- a/rust/model.rs
++++ b/rust/model.rs
+@@ -144,6 +144,8 @@
+ }
+
+ pub(super) struct Machine {
++    pub(super) trace_h: usize,
++    pub(super) trace_events: Vec<usize>,
+     pub(super) stack: Vec<usize>,
+     pub(super) frames: Vec<Frame>,
+     pub(super) result: Value,
+--- a/zig/machine.zig
++++ b/zig/machine.zig
+@@ -85,6 +85,11 @@
+         const frame = &vm.frames.items[vm.frames.items.len - 1];
+         const ins = s.code.items[frame.pc];
+         frame.pc += 1;
++        const slots = stack.items.len;
++        const depth = vm.frames.items.len;
++        if (ins.opcode >= 256 or frame.pc >= 0x1000000 or slots >= 0x100000 or depth >= 0x1000) return 4;
++        vm.trace_h = (vm.trace_h *% 1000003) +% (ins.opcode + 257 * frame.pc + (slots << 32) + (depth << 40));
++        vm.trace_events.append(ins.opcode | (frame.pc << 8) | (slots << 32) | (depth << 52)) catch @panic("trace");
+         const arg = ins.arg;
+         switch (ins.opcode) {
+             0 => return 3,
+--- a/zig/main.zig
++++ b/zig/main.zig
+@@ -23,7 +23,7 @@
+     errdefer output.deinit();
+     var store: Store = Store{ .signatures = std.ArrayList(Signature).init(a), .params = std.ArrayList(usize).init(a), .funcs = std.ArrayList(Function).init(a), .fnmap = std.ArrayList(usize).init(a), .globals = std.ArrayList(GlobalSlot).init(a), .glmap = std.ArrayList(usize).init(a), .tables = std.ArrayList(Region).init(a), .elements = std.ArrayList(usize).init(a), .memories = std.ArrayList(Region).init(a), .bytes = std.ArrayList(u8).init(a), .exports = std.ArrayList(Export).init(a), .bindings = std.ArrayList(Binding).init(a), .chunks = std.ArrayList(Chunk).init(a), .init_elems = std.ArrayList(usize).init(a), .code = std.ArrayList(Instruction).init(a), .labels = std.ArrayList(Label).init(a), .jumps = std.ArrayList(usize).init(a) };
+     var checker: Checker = Checker{ .types = std.ArrayList(usize).init(a), .control = std.ArrayList(Control).init(a), .locals = std.ArrayList(usize).init(a) };
+-    var vm: Machine = Machine{ .stack = std.ArrayList(usize).init(a), .frames = std.ArrayList(Frame).init(a), .result = Value{ .ty = 0, .bits = 0 } };
++    var vm: Machine = Machine{ .trace_events = std.ArrayList(usize).init(a), .stack = std.ArrayList(usize).init(a), .frames = std.ArrayList(Frame).init(a), .result = Value{ .ty = 0, .bits = 0 } };
+     defer store.signatures.deinit();
+     defer store.params.deinit();
+     defer store.funcs.deinit();
+@@ -46,6 +46,12 @@
+     defer checker.locals.deinit();
+     defer vm.stack.deinit();
+     defer vm.frames.deinit();
++    defer vm.trace_events.deinit();
+     if (!script_run(input, &store, &checker, &vm, &output, strict)) return error.BadScript;
++    const trace_emit = @import("script.zig").emit_word;
++    trace_emit(&output, 0x314543415254574d, 8);
++    trace_emit(&output, vm.trace_h, 8);
++    trace_emit(&output, vm.trace_events.items.len, 8);
++    for (vm.trace_events.items) |ev| trace_emit(&output, ev, 8);
+     return output;
+ }
+--- a/zig/model.zig
++++ b/zig/model.zig
+@@ -131,6 +131,8 @@
+ };
+
+ pub const Machine = struct {
++    trace_h: usize = 0,
++    trace_events: std.ArrayList(usize),
+     stack: std.ArrayList(usize),
+     frames: std.ArrayList(Frame),
+     result: Value,

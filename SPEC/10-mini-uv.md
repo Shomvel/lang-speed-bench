@@ -38,6 +38,15 @@ package table and dependency list must be strictly sorted by name in byte
 order. Dependencies must link to a known package. Each package has 1–62
 releases, strictly increasing in numeric version order.
 
+Check name characters while scanning each token. To reduce the impact of
+reallocating the large index vectors, set `b = min(input bytes, 24 MiB)`
+and request initial capacities of `floor(b/512)` packages, `floor(b/96)`
+releases and `floor(b/24)` edges. This estimates one dependency per 24
+bytes and four dependencies per release. The cap limits the initial
+request to at most 1,048,576 edges; it is **not** a limit on the index.
+Keep the vectors growable and parse the input once. The 50 projects add
+646 root edges to the 264,185 package edges, all in the same vector.
+
 Versions are unsigned `major.minor.patch` with 1–8 digits per field and no
 leading zeroes. Requirements use Cargo's stable-version semantics: `*`, or
 a comma-separated conjunction of one- to three-field comparators with
@@ -57,7 +66,9 @@ required unresolved package and its highest remaining version. Resolve a
 conflict against the cause of its latest satisfier, unioning the pivot masks
 (retaining any non-universal residual) and intersecting other shared terms.
 Learn the resulting incompatibility, backjump to the highest remaining
-decision level and replay the clauses. An empty incompatibility proves
+decision level and replay the clauses. The replay knows the clause count:
+reserve that many pending slots before filling them, or use a sized range.
+An empty incompatibility proves
 no solution.
 
 Emit `# name@version` for each project, followed by `!` on failure to
@@ -73,6 +84,10 @@ The timed input is 7,143,439 bytes; the expected lockfiles are 89,571 bytes.
 The untimed `boundary` case covers a 62-release package, a nonchronological
 backjump, empty roots and partial-version comparisons. `invalid` must reject
 a leading zero in `^01`. SHA-256 locks for all fixtures are in `bench.py`.
+For additional untimed checks, run
+`python3 workloads/subsystems/mini-uv/check.py BIN [BIN ...]` from the
+repository root. It resolves both ends of a dense index after the edge
+vector grows and checks rejection of invalid names and comparators.
 Offline preparation needs only Python. To independently verify the two
 successful invocations from `workloads/subsystems/mini-uv`:
 

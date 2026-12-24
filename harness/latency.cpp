@@ -1,8 +1,7 @@
-// Closed-loop latency probe, separate from the wrk throughput run.
+// Closed-loop probe. Time throughput and latency in separate invocations.
 // Each file describes one whole batch. A connection has only one in flight.
 #include <array>
 #include <atomic>
-#include <barrier>
 #include <bit>
 #include <cerrno>
 #include <charconv>
@@ -10,12 +9,15 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
+#include <latch>
 #include <span>
 #include <thread>
 #include <vector>
 
 #include <arpa/inet.h>
 #include <netinet/tcp.h>
+#include <sched.h>
 #include <sys/epoll.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -23,8 +25,16 @@
 namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
-constexpr unsigned max_clients = 16;
+constexpr unsigned max_clients = 128;
 constexpr size_t max_payload = 8192;
+constexpr auto window = 2s;
+
+uint64_t process_cpu_ns() {
+    timespec ts{};
+    if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts))
+        return 0;
+    return uint64_t(ts.tv_sec) * 1'000'000'000 + uint64_t(ts.tv_nsec);
+}
 
 struct Payload {
     std::array<char, max_payload + 1> bytes;
@@ -56,10 +66,11 @@ struct File {
 struct Run {
     Payload request, expected;
     sockaddr_in address{};
-    Clock::time_point deadline;
+    const Clock::time_point deadline = Clock::now() + 10s;
+    Clock::time_point cutoff;
     std::atomic<bool> failed{false};
-    std::barrier<> start;
-    explicit Run(unsigned threads) : deadline(Clock::now() + 10s), start(threads) {}
+    std::latch ready, start{1};
+    explicit Run(unsigned threads) : ready(threads) {}
 };
 
 struct Client {
@@ -68,6 +79,7 @@ struct Client {
     bool writing = false;
     Clock::time_point started;
     std::span<uint64_t> samples;
+    unsigned warmups = 0;
     // The extra byte also catches a response longer than the fixture.
     std::array<char, max_payload + 1> input;
 
@@ -96,9 +108,10 @@ struct Client {
         return !getsockopt(socket.fd, SOL_SOCKET, SO_ERROR, &code, &len) && code == 0;
     }
 
+    template<bool throughput>
     bool send_batch(int poll, const Payload &request) {
         // Include time waiting for writable readiness, not connection setup.
-        if (!writing)
+        if (!throughput && !writing)
             started = Clock::now();
         while (sent < request.size) {
             auto n = ::send(socket.fd, request.bytes.data() + sent, request.size - sent,
@@ -121,7 +134,8 @@ struct Client {
         return interest(poll, EPOLL_CTL_MOD, EPOLLIN);
     }
 
-    bool receive_batch(int poll, const Run &run) {
+    template<bool throughput>
+    bool receive_batch(int poll, const Run &run, uint64_t &completed) {
         const auto &expected = run.expected;
         while (received < expected.size) {
             auto n = ::recv(socket.fd, input.data() + received, expected.size + 1 - received, 0);
@@ -133,19 +147,39 @@ struct Client {
                 return false;
             received += size_t(n);
         }
-        const auto finished = Clock::now();
-        if (received != expected.size || finished <= started || finished > run.deadline ||
+        // Preserve the latency timestamp at the final recv. Throughput includes
+        // verification and takes one timestamp per batch, not one per syscall.
+        if constexpr (!throughput) {
+            const auto finished = Clock::now();
+            if (finished <= started || finished > run.deadline)
+                return false;
+            if (warmups) {
+                --warmups;
+            } else {
+                auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(finished - started);
+                samples.front() = uint64_t(ns.count());
+                samples = samples.subspan(1);
+            }
+        }
+        if (received != expected.size ||
             std::memcmp(input.data(), expected.bytes.data(), received) != 0)
             return false;
-        auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(finished - started);
-        samples.front() = uint64_t(ns.count());
-        samples = samples.subspan(1);
-        if (samples.empty()) {
+        if constexpr (throughput) {
+            const auto finished = Clock::now();
+            if (finished > run.deadline)
+                return false;
+            if (finished >= run.cutoff) {
+                // A late batch must still be read in full and match the wire oracle.
+                socket.reset();
+                return true;
+            }
+            ++completed;
+        } else if (samples.empty()) {
             socket.reset();
             return true;
         }
         sent = received = 0;
-        return send_batch(poll, run.request);
+        return send_batch<throughput>(poll, run.request);
     }
 };
 
@@ -199,9 +233,10 @@ struct Worker {
         return true;
     }
 
-    bool exchange(std::span<Client> clients) {
+    template<bool throughput>
+    bool exchange(std::span<Client> clients, uint64_t &completed) {
         for (auto &c : clients)
-            if (!c.send_batch(poll.fd, run.request))
+            if (!c.send_batch<throughput>(poll.fd, run.request))
                 return false;
         size_t active = clients.size();
         while (active) {
@@ -211,11 +246,11 @@ struct Worker {
             for (int i = 0; i < n; ++i) {
                 auto *c = static_cast<Client *>(events[i].data.ptr);
                 if (c->writing) {
-                    if (!c->send_batch(poll.fd, run.request))
+                    if (!c->send_batch<throughput>(poll.fd, run.request))
                         return false;
-                } else if (!c->receive_batch(poll.fd, run)) {
+                } else if (!c->receive_batch<throughput>(poll.fd, run, completed)) {
                     return false;
-                } else if (c->samples.empty()) {
+                } else if (c->socket.fd < 0) {
                     --active;
                 }
             }
@@ -224,17 +259,28 @@ struct Worker {
     }
 };
 
-void probe(Run &run, size_t count, std::span<uint64_t> samples) {
-    std::array<Client, max_clients> slots;
-    auto clients = std::span(slots).first(count);
+void probe(Run &run, unsigned lane, size_t count, unsigned warmups,
+           std::span<uint64_t> samples, uint64_t &total) {
+    cpu_set_t mask;
+    CPU_ZERO(&mask);
+    CPU_SET(4 + lane, &mask);
+    std::vector<Client> clients(count);
+    for (auto &c : clients)
+        c.warmups = warmups;
     Worker worker(run);
-    bool ready = worker.open(clients, samples);
-    if (!ready)
+    if (sched_setaffinity(0, sizeof(mask), &mask) || !worker.open(clients, samples))
         run.failed = true;
-    // Failed workers must also reach the barrier to release their peers.
-    run.start.arrive_and_wait();
-    if (!run.failed && !worker.exchange(clients))
+    // Signal even on setup failure, so the main thread can always open the gate.
+    run.ready.count_down();
+    run.start.wait();
+    if (run.failed)
+        return;
+    uint64_t completed = 0;
+    bool ok = samples.empty() ? worker.exchange<true>(clients, completed)
+                              : worker.exchange<false>(clients, completed);
+    if (!ok)
         run.failed = true;
+    total = completed;
 }
 
 bool number(const char *src, unsigned &value) {
@@ -245,11 +291,16 @@ bool number(const char *src, unsigned &value) {
 } // namespace
 
 int main(int argc, char **argv) {
-    unsigned port, threads, connections, batches;
-    if (argc != 7 || !number(argv[1], port) || port > 65535 ||
+    if (argc != 7 && argc != 8)
+        return 2;
+    const bool throughput = std::strcmp(argv[4], "throughput") == 0;
+    unsigned port, threads, connections, batches = 0, warmups = 0;
+    if (throughput ? argc != 7 : (argc != 8 || !number(argv[7], warmups) || warmups > 16384))
+        return 2;
+    if (!number(argv[1], port) || port > 65535 ||
         !number(argv[2], threads) || threads > 4 || !number(argv[3], connections) ||
-        connections > max_clients || connections % threads || !number(argv[4], batches) ||
-        batches > 16384 / connections)
+        connections > max_clients || connections % threads ||
+        (!throughput && (!number(argv[4], batches) || batches > 16384 / connections)))
         return 2;
     Run run(threads);
     run.address.sin_family = AF_INET;
@@ -259,18 +310,38 @@ int main(int argc, char **argv) {
         return 2;
 
     // Each thread owns a contiguous range, then each connection an equal
-    // subrange. No sorting, interpolation, warmup or omission correction.
+    // subrange. Validate but discard the first warmup batches on each socket.
     std::vector<uint64_t> samples(connections * batches);
+    std::array<uint64_t, 4> completed{};
     std::vector<std::thread> workers;
     const auto per_thread = samples.size() / threads;
     for (unsigned i = 0; i < threads; ++i) {
         auto out = std::span(samples).subspan(i * per_thread, per_thread);
-        workers.emplace_back([&, out] { probe(run, connections / threads, out); });
+        workers.emplace_back([&, out, i] { probe(run, i, connections / threads, warmups, out, completed[i]); });
     }
+    run.ready.wait();
+    const auto cpu_start = throughput ? process_cpu_ns() : 0;
+    run.cutoff = Clock::now() + window;
+    run.start.count_down();
+    if (throughput && !run.failed)
+        std::this_thread::sleep_until(run.cutoff);
+    const auto cpu_end = throughput ? process_cpu_ns() : 0;
     for (auto &thread : workers)
         thread.join();
     if (run.failed)
         return 1;
+    if (throughput) {
+        unsigned long long count = 0;
+        for (auto n : completed)
+            count += n;
+        if (!count || !cpu_start || cpu_end <= cpu_start)
+            return 1;
+        const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(window);
+        if (std::printf("%llu %lld %llu\n", count, static_cast<long long>(ns.count()),
+                        static_cast<unsigned long long>(cpu_end - cpu_start)) < 0 || std::fflush(stdout))
+            return 1;
+        return 0;
+    }
     static_assert(std::endian::native == std::endian::little);
     if (std::fwrite(samples.data(), sizeof(uint64_t), samples.size(), stdout) != samples.size() ||
         std::fflush(stdout))

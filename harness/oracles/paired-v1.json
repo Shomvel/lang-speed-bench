@@ -1,0 +1,98 @@
+{
+  "zlib": {
+    "checks": 42,
+    "sha256": "a9e4f565f951a28853f499f5eda69f88ed56bc0ebfea4316e594b28fd38ba9ca",
+    "timed_checks": {
+      "zlib/silesia": 41,
+      "zlib/synthetic": 42
+    }
+  },
+  "jq": {
+    "checks": 31,
+    "sha256": "63575fe6c28b1b8fc6783f71aec3e6313f972c1d13783d3fad2d74987efd3ed2",
+    "timed_checks": {
+      "jq/access/name/1t": 1,
+      "jq/access/name/4t": 2,
+      "jq/access/select/1t": 3,
+      "jq/access/select/4t": 4,
+      "jq/access/compact/1t": 5,
+      "jq/access/compact/4t": 6,
+      "jq/mixed/name/1t": 7,
+      "jq/mixed/name/4t": 8,
+      "jq/mixed/select/1t": 9,
+      "jq/mixed/select/4t": 10,
+      "jq/mixed/compact/1t": 11,
+      "jq/mixed/compact/4t": 12,
+      "jq/entries/compact/1t": 13,
+      "jq/entries/entries/1t": 14,
+      "jq/twitter/compact/1t": 15,
+      "jq/citm_catalog/compact/1t": 16,
+      "jq/canada/compact/1t": 17
+    }
+  },
+  "http": {
+    "checks": 2,
+    "sha256": "ab5905455a4dc7fb7ea06574c95d5bb1c9d5799899939678edf1307d751fbdcb",
+    "timed_checks": {
+      "http/plaintext/1w": 1,
+      "http/json/1w": 1,
+      "http/health/1w": 1,
+      "http/plaintext/4w": 2,
+      "http/json/4w": 2,
+      "http/health/4w": 2
+    }
+  },
+  "btree": {
+    "checks": 4,
+    "sha256": "7c3a8a5e96be59ab994df337da81bb731fb16a80befdcf31b3f7a0e996740a6e",
+    "timed_checks": {
+      "btree/ycsb10m-u64": 1,
+      "btree/ycsb10m-key16": 2
+    }
+  },
+  "bfs": {
+    "checks": 7,
+    "sha256": "efcb1ac93ffce6a5dc02751df7f3c28cd3ccde3aa619a5a063902915a4f41414",
+    "timed_checks": {
+      "bfs/rmat20-1t": 1,
+      "bfs/rmat20-4t": 2
+    }
+  },
+  "raster2d": {
+    "checks": 2,
+    "sha256": "b85bde473e126c324d54085d1c564e585f881e40a7e172acdba1dc4d305f2f79",
+    "timed_checks": {
+      "raster2d/tiger": 1
+    }
+  },
+  "cdcl-sat": {
+    "checks": 3,
+    "sha256": "b2edd7f0a2128dc3fd945125546a484c2383c0b59432d8368066623b756b1a01",
+    "timed_checks": {
+      "cdcl-sat/3col120_5_2": 1,
+      "cdcl-sat/3col160_5_6": 2,
+      "cdcl-sat/3col60_5_9": 3
+    }
+  },
+  "mini-wasm": {
+    "checks": 2,
+    "sha256": "a95fb84ee319377e2a07de36c9441d38a396fe267254361678d8c1adaf6c651d",
+    "timed_checks": {
+      "mini-wasm/coremark": 2
+    }
+  },
+  "mini-sql": {
+    "checks": 2,
+    "sha256": "b73a2e7a18cef27a01880aed0e0e2a11f4cdee02a950717707c8abdffaf6cd92",
+    "timed_checks": {
+      "mini-sql/tpch": 1
+    }
+  },
+  "mini-uv": {
+    "checks": 3,
+    "sha256": "f7ff620117ef48e1d7da8ef11fde438a48d689fdccf0e1d5bc9f1cab988a41d8",
+    "timed_checks": {
+      "mini-uv/crates-10k": 1
+    }
+  }
+}

@@ -8,7 +8,8 @@ def prepare(work: Path, workloads, variant):
     dispatch = []
     for slug, path in workloads.items():
         for file in sorted((path / "blood").glob("*.blood")):
-            shutil.copyfile(file, work / (slug.replace("-", "_") + "_" + file.name))
+            if file.is_file():
+                shutil.copyfile(file, work / (slug.replace("-", "_") + "_" + file.name))
         if slug != "http":
             name = slug.replace("-", "_")
             dispatch.append(f'if op == "{slug}" {{ return bench.{name}.run(mode, data, mut output) }}')
@@ -27,6 +28,6 @@ def prepare(work: Path, workloads, variant):
                                       .replace("@needs@", needs).replace("@call@", call)
                                       .replace("@http@", net if "http" in workloads else ""))
     (work / "package.blood").write_text('Package {\n    name: "bench"\n    src: "."\n    entry: "bench.main"\n}\n')
-    commands = [["blood", "build", "--release", "--symbols", "-o", "./bench"]]
+    commands = [["blood", "build", "--release", "-o", "./bench"]]
     return dict(clean=commands, incremental=commands, binary="bench", edit="main.blood",
                 env={"BLOOD_CPU": "x86-64-v3"})

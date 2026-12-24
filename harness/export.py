@@ -21,6 +21,16 @@ def cases(env, summary):
                        rounds=summary["rounds"], metric=metric,
                        **{k: dist[k] for k in ("median", "mad", "iqr", "min", "max")},
                        speedup_vs_cpp=scores["speedup"])
+            if "paired" in scores:
+                row.update(paired_median=scores["paired"]["median"],
+                           paired_iqr=scores["paired"]["iqr"],
+                           ratio_of_medians=scores["ratio_of_medians"],
+                           flags=",".join(scores["flags"]),
+                           client_cores=scores.get("client_cores", {}).get("median"),
+                           server_cores=scores.get("server_cores", {}).get("median"),
+                           requests_per_throughput_burst=env.get("latency_client", {}).get(
+                               "cases", {}).get(case, {}).get("pipeline"),
+                           probe_ns=scores.get("probe_ns", {}).get("median"))
             # The pipeline depth describes the *separate* tail latency capture.
             batch = None
             if "p99_us" in scores:
@@ -44,6 +54,7 @@ def builds(env, summary):
     for variant, build in env["builds"].items():
         recount = env.get("recounts", {}).get(variant, {})
         yield dict(variant=variant, safety=build["safety"], clean_s=build["clean_s"],
+                   debug_bytes=build.get("debug_bytes"), compile_jobs=build.get("plan", {}).get("compile_jobs"),
                    incremental_s=build["incremental_s"], stripped_bytes=build["stripped_bytes"],
                    text_bytes=build["text_bytes"], binary_sha256=build["sha256"],
                    recounted_instructions=recount.get("instructions"),
@@ -79,10 +90,17 @@ def rotations(summary, samples):
             ref = median(groups[case, i, "cpp"])
             for variant in variants:
                 value = median(groups[case, i, variant])
-                yield dict(case=case, variant=variant, rotation=i + 1,
+                ratio = value / ref if metric == "rps" else ref / value
+                row = dict(case=case, variant=variant, rotation=i + 1,
                            first_round=i * width + 1, last_round=(i + 1) * width,
-                           metric=metric, median=value, cpp_median=ref,
-                           speedup_vs_cpp=value / ref if metric == "rps" else ref / value)
+                           metric=metric, median=value, cpp_median=ref, speedup_vs_cpp=ratio)
+                if "paired" in variants[variant]:
+                    pairs = zip(groups[case, i, variant], groups[case, i, "cpp"], strict=True)
+                    paired = median(x / y if metric == "rps" else y / x for x, y in pairs)
+                    flags = variants[variant]["flags"]
+                    row.update(paired_median=paired, ratio_of_medians=ratio,
+                               flags=",".join(flags), speedup_vs_cpp=None if flags else paired)
+                yield row
 
 
 TABLES = {"cases": cases, "builds": builds, "symbols": symbols}

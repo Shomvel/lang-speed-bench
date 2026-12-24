@@ -13,10 +13,7 @@ struct Point {
 };
 
 struct Color {
-    int r;
-    int g;
-    int b;
-    int opacity;
+    uint8_t r, g, b, opacity;
 };
 
 struct Reader {
@@ -38,10 +35,10 @@ struct Reader {
         return lo | (uint32_t(u16()) << 16);
     }
 
-    bool point(Point& p, int width, int height) {
+    bool point(Point& p, uint32_t width, uint32_t height) {
         if (!has(4)) return false;
         p = {u16(), u16()};
-        return p.x <= 16 * width && p.y <= 16 * height;
+        return uint32_t(p.x) <= 16 * width && uint32_t(p.y) <= 16 * height;
     }
 };
 
@@ -60,34 +57,35 @@ int cubic(float a, float b, float c, float d, float t) {
 struct Edge {
     int x0, y0;
     int dx, dy;
-    int end;
+    uint32_t end;
     int winding;
     uint32_t next;
 };
 
 struct Crossing {
-    int x, winding;
+    uint32_t x;
+    int winding;
 };
 
 struct Canvas {
-    int width, height;
+    uint32_t width, height;
     std::vector<uint32_t> heads;
     std::vector<Edge> edges;
     std::vector<uint32_t> active;
     std::vector<Crossing> events;
     std::vector<uint8_t> coverage;
-    int first, last; // subrows touched by this path
-    int left, right; // tile range of the current band
+    uint32_t first, last; // subrows touched by this path
+    uint32_t left, right; // tile range of the current band
 
-    Canvas(int w, int h)
+    Canvas(uint32_t w, uint32_t h)
         : width(w), height(h), heads(h * 4), coverage(w * 16) {}
 
     void add(Point a, Point b) {
         int winding = a.y < b.y ? 1 : -1;
         if (winding < 0) std::swap(a, b);
         // Keep sample centers y = 4k + 2 in the half-open vertical extent.
-        int begin = (a.y + 1) / 4;
-        int end = (b.y + 1) / 4;
+        uint32_t begin = (a.y + 1) / 4;
+        uint32_t end = (b.y + 1) / 4;
         if (begin == end) return;
         first = std::min(first, begin);
         last = std::max(last, end);
@@ -133,7 +131,7 @@ struct Canvas {
     }
 
     // Buckets are consumed exactly once, so heads need no per-path clear.
-    void crossings(int y) {
+    void crossings(uint32_t y) {
         uint32_t link = heads[y];
         heads[y] = 0;
         while (link) {
@@ -142,14 +140,15 @@ struct Canvas {
         }
         events.clear();
         // Retire expired edges in place, keeping live IDs in insertion order.
+        const int sy = int(y * 4 + 2);
         size_t keep = 0;
         for (uint32_t id : active) {
             const Edge& e = edges[id];
             if (y >= e.end) continue;
             active[keep++] = id;
             // Quantize X only after the exact, signed intersection calculation.
-            int num = (e.x0 + 2) * e.dy + (y * 4 + 2 - e.y0) * e.dx;
-            Crossing hit{num / (4 * e.dy), e.winding};
+            int num = (e.x0 + 2) * e.dy + (sy - e.y0) * e.dx;
+            Crossing hit{uint32_t(num / (4 * e.dy)), e.winding};
             size_t j = events.size();
             events.push_back(hit);
             while (j > 0 && events[j - 1].x > hit.x) {
@@ -158,54 +157,58 @@ struct Canvas {
             }
             events[j] = hit;
         }
-        active.resize(keep);
+        active.erase(active.begin() + keep, active.end());
     }
 
     // Each interval contributes 1..4 samples to each intersected pixel.
-    void span(int y, int begin, int end) {
+    void span(uint32_t y, uint32_t begin, uint32_t end) {
         left = std::min(left, begin / 64);
         right = std::max(right, (end + 63) / 64);
+        auto *hits = coverage.data();
         while (begin < end) {
-            int x = begin / 4;
-            int stop = std::min(end, x * 4 + 4);
-            int index = (x / 16) * 256 + (y % 16) * 16 + x % 16;
-            coverage[index] += uint8_t(stop - begin);
+            uint32_t x = begin / 4;
+            uint32_t stop = std::min(end, x * 4 + 4);
+            uint32_t index = (x / 16) * 256 + (y % 16) * 16 + x % 16;
+            hits[index] += uint8_t(stop - begin);
             begin = stop;
         }
     }
 
-    static uint8_t over(int src, int dst, int a) {
+    static uint8_t over(uint32_t src, uint32_t dst, uint32_t a) {
         return uint8_t((src * a + dst * (255 - a) + 127) / 255);
     }
 
-    void blend_tiles(int band, Color color, std::vector<uint8_t>& frame) {
+    void blend_tiles(size_t band, Color color, std::span<uint8_t> frame) {
         // One band at a time: tile-major coverage, row-major destination.
-        for (int tile = left; tile < right; ++tile) {
-            for (int y = 0; y < 16; ++y) {
-                int base = tile * 256 + y * 16;
-                int row = ((band * 16 + y) * width + tile * 16) * 4;
-                for (int x = 0; x < 16; ++x) {
-                    int hits = coverage[base + x];
+        auto *samples = coverage.data();
+        auto *pixels = frame.data();
+        const size_t stride = width, end = right;
+        for (size_t tile = left; tile < end; ++tile) {
+            for (size_t y = 0; y < 16; ++y) {
+                const size_t base = tile * 256 + y * 16;
+                const size_t row = ((band * 16 + y) * stride + tile * 16) * 4;
+                for (size_t x = 0; x < 16; ++x) {
+                    uint32_t hits = samples[base + x];
                     if (!hits) continue;
-                    coverage[base + x] = 0;
-                    int a = (color.opacity * hits + 8) / 16;
-                    int i = row + 4 * x;
-                    frame[i] = over(color.r, frame[i], a);
-                    frame[i + 1] = over(color.g, frame[i + 1], a);
-                    frame[i + 2] = over(color.b, frame[i + 2], a);
-                    frame[i + 3] = over(255, frame[i + 3], a);
+                    samples[base + x] = 0;
+                    uint32_t a = (color.opacity * hits + 8) / 16;
+                    const size_t i = row + 4 * x;
+                    pixels[i] = over(color.r, pixels[i], a);
+                    pixels[i + 1] = over(color.g, pixels[i + 1], a);
+                    pixels[i + 2] = over(color.b, pixels[i + 2], a);
+                    pixels[i + 3] = over(255, pixels[i + 3], a);
                 }
             }
         }
     }
 
-    void rasterize(Color color, std::vector<uint8_t>& frame) {
+    void rasterize(Color color, std::span<uint8_t> frame) {
         active.clear();
         left = width / 16;
         right = 0;
-        for (int y = first; y < last; ++y) {
+        for (uint32_t y = first; y < last; ++y) {
             crossings(y);
-            int prev = 0;
+            uint32_t prev = 0;
             int winding = 0;
             for (const auto& hit : events) {
                 if (winding != 0 && prev < hit.x) span(y / 4, prev, hit.x);
@@ -230,8 +233,8 @@ bool bench_raster2d(std::string_view mode, std::span<const uint8_t> input,
     if (input[0] != 'R' || input[1] != '2' || input[2] != 'D' || input[3] != '1')
         return false;
     raster2d::Reader r{input, 4};
-    int w = r.u16();
-    int h = r.u16();
+    uint32_t w = r.u16();
+    uint32_t h = r.u16();
     uint32_t n = r.u32();
     if (!w || !h || w > 1024 || h > 1024 || w % 16 || h % 16 || n > 65535)
         return false;

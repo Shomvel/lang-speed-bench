@@ -16,11 +16,11 @@ const Store = @import("model.zig").Store;
 const Checker = @import("model.zig").Checker;
 const Machine = @import("model.zig").Machine;
 
-pub fn run(a: std.mem.Allocator, mode: []const u8, input: []const u8) ![]u8 {
+pub fn run(a: std.mem.Allocator, mode: []const u8, input: []const u8) !std.ArrayList(u8) {
     const strict = std.mem.eql(u8, mode, "run");
     if (!strict and !std.mem.eql(u8, mode, "spec")) return error.BadMode;
     var output = std.ArrayList(u8).init(a);
-    defer output.deinit();
+    errdefer output.deinit();
     var store: Store = Store{ .signatures = std.ArrayList(Signature).init(a), .params = std.ArrayList(usize).init(a), .funcs = std.ArrayList(Function).init(a), .fnmap = std.ArrayList(usize).init(a), .globals = std.ArrayList(GlobalSlot).init(a), .glmap = std.ArrayList(usize).init(a), .tables = std.ArrayList(Region).init(a), .elements = std.ArrayList(usize).init(a), .memories = std.ArrayList(Region).init(a), .bytes = std.ArrayList(u8).init(a), .exports = std.ArrayList(Export).init(a), .bindings = std.ArrayList(Binding).init(a), .chunks = std.ArrayList(Chunk).init(a), .init_elems = std.ArrayList(usize).init(a), .code = std.ArrayList(Instruction).init(a), .labels = std.ArrayList(Label).init(a), .jumps = std.ArrayList(usize).init(a) };
     var checker: Checker = Checker{ .types = std.ArrayList(usize).init(a), .control = std.ArrayList(Control).init(a), .locals = std.ArrayList(usize).init(a) };
     var vm: Machine = Machine{ .stack = std.ArrayList(usize).init(a), .frames = std.ArrayList(Frame).init(a), .result = Value{ .ty = 0, .bits = 0 } };
@@ -47,5 +47,5 @@ pub fn run(a: std.mem.Allocator, mode: []const u8, input: []const u8) ![]u8 {
     defer vm.stack.deinit();
     defer vm.frames.deinit();
     if (!script_run(input, &store, &checker, &vm, &output, strict)) return error.BadScript;
-    return output.toOwnedSlice();
+    return output;
 }

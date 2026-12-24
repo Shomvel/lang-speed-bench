@@ -10,9 +10,26 @@ enum Route { Bad, Plain, Json, Health, Missing, Stop }
 @derive(Copy)
 struct Request { route: Route, close: bool }
 
+struct Output {
+    data: [u8; 4096] = [0u8; 4096],
+    queued: u64 = 0,
+}
+
+fn Output.append(mut out: Output, src: [u8]) {
+    let start = out.queued
+    let end = start + src.len()
+    let _ = std.slice.copy_from(mut out.data[start..end], src)
+    out.queued = end
+}
+
+fn Output.byte(mut out: Output, c: u8) {
+    out.data[out.queued] = c
+    out.queued += 1
+}
+
 struct Peer {
     input: std.bytes.Bytes,
-    output: std.bytes.Bytes,
+    output: Output,
     scan: u64 = 0,
     sent: u64 = 0,
     closing: bool = false,
@@ -86,12 +103,12 @@ fn request(src: [u8]) -> Request {
         if std.bytes.eq_ignore_ascii_case(key, 0, key.len(), "host") {
             if host || value.len() == 0 { return bad }
             host = true
+        } else if std.bytes.eq_ignore_ascii_case(key, 0, key.len(), "transfer-encoding") {
+            return bad
         } else if std.bytes.eq_ignore_ascii_case(key, 0, key.len(), "content-length") {
             if length || value.len() == 0 { return bad }
             for ch in value { if ch != '0' { return bad } }
             length = true
-        } else if std.bytes.eq_ignore_ascii_case(key, 0, key.len(), "transfer-encoding") {
-            return bad
         } else if std.bytes.eq_ignore_ascii_case(key, 0, key.len(), "connection") {
             close = close || wants_close(value)
         }
@@ -106,62 +123,53 @@ fn request(src: [u8]) -> Request {
     Request { route, close: close || route == .Stop }
 }
 
-fn quoted(mut out: std.bytes.Bytes, src: [u8]) {
-    let hex: [u8] = "0123456789abcdef"
-    out.push_byte(34)
+fn quoted(mut out: Output, src: [u8]) {
+    out.byte(34)
     for c in src {
-        if c < 32 {
-            out.push_str("\\u00")
-            out.push_byte(hex[(c >> 4).to_u64()])
-            out.push_byte(hex[(c & 15).to_u64()])
-        } else {
-            if c == 34 || c == 92 { out.push_byte(92) }
-            out.push_byte(c)
-        }
+        if c == 34 || c == 92 { out.byte(92) }
+        out.byte(c)
     }
-    out.push_byte(34)
+    out.byte(34)
 }
 
-fn response(mut out: std.bytes.Bytes, req: Request) {
-    out.push_str("HTTP/1.1 ")
+fn response(mut out: Output, req: Request) {
     match req.route {
-        .Bad => out.push_str("400 Bad Request"),
-        .Missing => out.push_str("404 Not Found"),
-        _ => out.push_str("200 OK"),
+        .Bad => out.append("HTTP/1.1 400 Bad Request\r\n"),
+        .Missing => out.append("HTTP/1.1 404 Not Found\r\n"),
+        _ => out.append("HTTP/1.1 200 OK\r\n"),
     }
-    if req.route == .Json {
-        out.push_str("\r\nContent-Type: application/json\r\nContent-Length: 27")
-    } else {
-        out.push_str("\r\nContent-Type: text/plain\r\nContent-Length: ")
-        match req.route {
-            .Plain => out.push_str("13"),
-            .Missing => out.push_str("9"),
-            .Bad => out.push_str("11"),
-            _ => out.push_str("2"),
-        }
+    if req.route == .Json { out.append("Content-Type: application/json\r\n") }
+    else { out.append("Content-Type: text/plain\r\n") }
+    out.append("Content-Length: ")
+    match req.route {
+        .Json => out.append("27"),
+        .Plain => out.append("13"),
+        .Bad => out.append("11"),
+        .Missing => out.append("9"),
+        _ => out.append("2"),
     }
-    if req.close { out.push_str("\r\nConnection: close\r\n\r\n") }
-    else { out.push_str("\r\nConnection: keep-alive\r\n\r\n") }
+    if req.close { out.append("\r\nConnection: close\r\n\r\n") }
+    else { out.append("\r\nConnection: keep-alive\r\n\r\n") }
     match req.route {
         .Json => {
-            out.push_byte('{')
+            out.byte('{')
             quoted(mut out, "message")
-            out.push_byte(':')
+            out.byte(':')
             quoted(mut out, "Hello, World!")
-            out.push_byte('}')
+            out.byte('}')
         },
-        .Plain => out.push_str("Hello, World!"),
-        .Missing => out.push_str("Not Found"),
-        .Bad => out.push_str("Bad Request"),
-        _ => out.push_str("OK"),
+        .Plain => out.append("Hello, World!"),
+        .Missing => out.append("Not Found"),
+        .Bad => out.append("Bad Request"),
+        _ => out.append("OK"),
     }
 }
 
-// Keep the two backing allocations for the lifetime of the slot. Consume
+// Keep both buffers for the lifetime of the slot. Consume
 // the input prefix once per batch, leaving any partial request in place.
 fn batch(mut peer: Peer) {
     peer.sent = 0
-    peer.output.clear()
+    peer.output.queued = 0
     let offset: u64 = 0
     for _ in 0u64 .. BATCH {
         if offset == peer.input.len() { break }
@@ -188,10 +196,10 @@ fn batch(mut peer: Peer) {
 
 enum Next { Read, Write, Close, Stop }
 
-// Read once per readable notification. A partial write switches the peer
-// to writable-only interest until the entire queue has been sent.
+// Drain positive short writes immediately. Only WouldBlock switches
+// interest to writable; resume at the exact unsent offset.
 fn advance(fd: std.os.Fd, mut peer: Peer) -> Next needs { std.sys.Net } {
-    if peer.sent == peer.output.len() {
+    if peer.sent == peer.output.queued {
         let room = LIMIT - peer.input.len()
         let n = try {
             std.sys.Net.recv_upto(fd, mut peer.input, room)?
@@ -204,16 +212,17 @@ fn advance(fd: std.os.Fd, mut peer: Peer) -> Next needs { std.sys.Net } {
         if n == 0 { return .Close }
     }
     loop {
-        if peer.sent == peer.output.len() {
+        if peer.sent == peer.output.queued {
             if peer.closing {
                 if peer.stop { return .Stop }
                 return .Close
             }
             batch(mut peer)
-            if peer.output.is_empty() { return .Read }
+            if peer.output.queued == 0 { return .Read }
         }
         let wrote = try {
-            std.sys.Net.send_from(fd, peer.output, peer.sent)?
+            // A single non-empty slice uses one send and reports its byte count.
+            std.sys.Net.send_vectored2(fd, peer.output.data[peer.sent..peer.output.queued], b"")?
         } catch {
             e => {
                 if e.kind is .WouldBlock { return .Write }
@@ -222,7 +231,6 @@ fn advance(fd: std.os.Fd, mut peer: Peer) -> Next needs { std.sys.Net } {
         }
         if wrote == 0 { return .Close }
         peer.sent += wrote
-        if peer.sent < peer.output.len() { return .Write }
     }
 }
 
@@ -259,7 +267,7 @@ fn accept_one(listener: std.os.Fd, mut poller: std.sys.Poller,
                 },
             }
             peers[i].input.clear()
-            peers[i].output.clear()
+            peers[i].output.queued = 0
             peers[i].scan = 0
             peers[i].sent = 0
             peers[i].closing = false
@@ -275,7 +283,7 @@ fn accept_one(listener: std.os.Fd, mut poller: std.sys.Poller,
 fn handle(event: std.sys.PollEvent, fd: std.os.Fd, mut peer: Peer, mut poller: std.sys.Poller) -> Next
         needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
     if event.error || (event.hangup && !event.readable && !event.writable) { return .Close }
-    let writing = peer.sent < peer.output.len()
+    let writing = peer.sent < peer.output.queued
     let next = advance(fd, mut peer)
     if next is .Read | .Write {
         let pending = next is .Write
@@ -304,7 +312,7 @@ pub fn serve(port: u16) -> u8 needs { std.sys.Net, std.sys.Poll } fails { std.sy
         sockets.push(.None)
         peers.push(Peer {
             input: std.bytes.Bytes.with_capacity(LIMIT),
-            output: std.bytes.Bytes.with_capacity(4096),
+            output: Output {},
         })
     }
 

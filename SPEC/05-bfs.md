@@ -48,10 +48,53 @@ invariant. The timed path decodes offsets and neighbors into owned u32 arrays.
   claim by relaxed compare-and-swap in `4t`, by a relaxed store in `1t`.
   Merge the local queues in lane order after joining. No lock is taken
   during discovery. Queue order can differ; distances cannot.
-* C++, Rust and Zig use the caller plus three scoped/joined threads per
-  parallel level. Blood uses `std.tasks.run_workers` on the native task pool
-  (set `BLOOD_THREADS=4`; fail if width is below four). Worker startup and
-  joins are included. Do not compare across different masks.
+* In `4t` reuse one four-lane team across **all levels and all roots** of
+  a graph. The caller executes lane zero. C++ uses one condition variable per
+  worker and 64-byte-aligned mailboxes and batches. Zig uses semaphores.
+  Rust sends an `Arc` to each of three scoped workers
+  over bounded channels. The graph, marks, queue and bitmap are shared, never
+  copied per dispatch. Blood's `std.tasks.run_workers` uses the process pool
+  (set `BLOOD_THREADS=4`; fail if width is below four). All four lanes finish
+  before any frontier mutation. Include pool startup and teardown in the
+  command. In `1t` run inline without helper threads, with `BLOOD_THREADS=1`.
+
+The budget is four **logical lanes** on CPUs 0–3. It does not require
+identical kernel task counts. In the [thread lifetime check](../results/diagnostics/bfs/),
+C++, Rust and both Zig builds added three threads to the caller. Blood
+0.0.21 also started a runtime rescue thread. This thread manages the pool;
+it is not a fifth traversal lane. The runtime shares the same four CPUs
+and its costs remain in the end-to-end measurement.
+
+## Separate diagnostics
+
+The main `1t` and `4t` measurements remain end to end. Three extra modes
+are for diagnostics only, outside the score table. `decode` runs on one core,
+performs the same read, owned CSR decode and full validation, then emits
+the first 16 input bytes (magic, n, m, k) without traversing. This includes
+startup and teardown; it does not measure filesystem latency alone.
+
+`1tx8` and `4tx8` read and decode once, then traverse the entire root list
+eight times under the same thread budget as `1t` and `4t`, respectively.
+Use fresh per-root state and emit all eight copies of the histogram stream.
+On the same guest and CPU mask, the difference in elapsed times between
+eight passes and one, divided by seven, estimates the incremental cost of
+another complete root list. This includes allocations, merging and output,
+and may reflect cache reuse. Do not treat it as a direct kernel timer or
+subtract a one-core decode sample from a four-core run.
+
+In paired-v2, warm up each mode and build twice. Rotate modes and builds
+for 15 rounds immediately before scored BFS. Keep all 375 measurements
+and probe every worker CPU after each invocation. Withhold estimates if
+a contributing series fails the [probe rules](rules.md#paired-comparisons-paired-v2),
+or the times or differences have a central 8% split, P80/P20 − 1 ≥ 20%,
+IQR/median ≥ 10%, or a nonpositive difference. Flag drift when the median
+one-pass time differs by ≥ 8% from its scored median, or when the median
+decode time reaches the full scored 1t median. These checks protect the
+diagnostic table only; they do not discard scored samples.
+
+The [separate allocation diagnostic](../results/diagnostics/paired-v2/bfs/)
+records where minor faults recur on 1tx8. It uses one instrumented C++
+copy and unmodified controls; none of its observations enter the main run.
 
 ## Oracle
 
@@ -62,5 +105,6 @@ it has no bitmap, direction heuristic, or CAS. Full output: 148 bytes, SHA-256
 `5b4cd30ef82bb59d9dff9da53bf921be03e3808f4234318d7310736fe236306f`.
 Each root has 403,211 unreachable vertices. Use
 `python3 workloads/atomic/bfs/verify.py BIN ...` to additionally exercise
-shared destinations, isolated vertices, word-boundary sizes, malformed CSR
-and random graphs against all built drivers.
+shared destinations, isolated vertices, long paths, 64 alternating roots,
+queue growth, word-boundary sizes, malformed CSR and random graphs against
+all built drivers, including diagnostic modes.

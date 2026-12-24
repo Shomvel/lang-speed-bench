@@ -1,183 +1,163 @@
 namespace bench.mini_wasm
 
 fn grow_memory(mut s: Store, address: u64, delta: u64) -> u64 {
-    let reg: Region = s.memories[address]
-    if delta == 0 {
-        return reg.size
-    }
-    if ((reg.size + delta) > reg.maximum || (reg.size + delta) > 0x10000) {
-        return 0xffffffffu64
-    }
-    let size: u64 = (reg.size * 0x10000)
-    let base: u64 = (if (reg.offset + size) == s.bytes.len() { reg.offset } else { s.bytes.len() })
-    let end_pos: u64 = ((base + size) + (delta * 0x10000))
-    if end_pos > 0x10000000 {
-        return 0xffffffffu64
-    }
+    let reg = s.memories[address]
+    if delta == 0 { return reg.size }
+    let pages = reg.size + delta
+    if pages > reg.maximum || pages > 65536 { return 0xffffffffu64 }
+    let size = reg.size * 65536
+    let base = if reg.offset + size == s.bytes.len() { reg.offset } else { s.bytes.len() }
+    let end_pos = base + pages * 65536
+    if end_pos > 0x10000000 { return 0xffffffffu64 }
     s.bytes.resize_u8(end_pos, 0)
-    if base != reg.offset {
-        for i in 0u64 .. size {
-            s.bytes[(base + i)] = s.bytes[(reg.offset + i)]
-        }
-    }
-    s.memories[address] = Region { offset: base, size: (reg.size + delta), maximum: reg.maximum }
-    return reg.size
+    if base != reg.offset { s.bytes.copy_within(base, reg.offset, size) }
+    s.memories[address] = Region { offset: base, size: pages, maximum: reg.maximum }
+    reg.size
 }
 
 fn access_memory(mut s: Store, mut vm: Machine, address: u64, ins: Instruction) -> bool {
-    let mem: Region = s.memories[address]
-    let writing: bool = ins.opcode >= 54
-    let width: u64 = (1u64 << (ins.aux & 3))
-    let value: u64 = (if writing { (vm.stack.pop() ?? 0u64) } else { 0 })
-    let offset: u64 = (((vm.stack.pop() ?? 0u64) & 0xffffffffu64) + ins.arg)
-    if (offset + width) > (mem.size * 0x10000) {
-        return false
-    }
-    let p: u64 = (mem.offset + offset)
+    let mem = s.memories[address]
+    let writing = ins.opcode >= 54
+    let width = 1u64 << (ins.aux & 3)
+    let value = if writing { vm.stack.pop() ?? 0u64 } else { 0u64 }
+    let offset = ((vm.stack.pop() ?? 0u64) & 0xffffffffu64) + ins.arg
+    // The logical memory limit may be smaller than the backing byte arena.
+    if offset + width > mem.size * 65536 { return false }
+    let p = mem.offset + offset
     if writing {
-        for i in 0u64 .. width {
-            s.bytes[(p + i)] = ((value >> (i * 8))).to_u8()
+        match width {
+            1 => { s.bytes[p] = value.to_u8() },
+            2 => s.bytes.put_u16_le(p, value.to_u16()),
+            4 => s.bytes.put_u32_le(p, value.to_u32()),
+            _ => s.bytes.put_u64_le(p, value),
         }
     } else {
-        for i in 0u64 .. width {
-            value = value | ((s.bytes[(p + i)]).to_u64() << (i * 8))
+        value = match width {
+            1 => s.bytes[p].to_u64(),
+            2 => std.bytes.load_u16_le(s.bytes, p).to_u64(),
+            4 => std.bytes.load_u32_le(s.bytes, p).to_u64(),
+            _ => std.bytes.load_u64_le(s.bytes, p),
         }
-        if ((ins.aux & 4) != 0 && (value & (1u64 << ((width * 8) - 1))) != 0) {
+        // Only narrow integer loads have the sign extension flag.
+        if (ins.aux & 4) != 0 && width < 8 && (value & (1u64 << (width * 8 - 1))) != 0 {
             value = value | (0xffffffffffffffffu64 << (width * 8))
-            if (ins.aux >> 8) == 127 {
-                value = value & 0xffffffffu64
-            }
+            if (ins.aux >> 8) == 127 { value = value & 0xffffffffu64 }
         }
         vm.stack.push(value)
     }
-    return true
+    true
 }
 
 fn enter_function(s: Store, mut vm: Machine, fid: u64) -> bool {
-    let f: Function = s.funcs[fid]
-    let argc: u64 = s.signatures[f.signature].argc
-    let base: u64 = (vm.stack.len() - argc)
-    if (vm.frames.len() >= 0x400 || (base + f.nlocals) > 0x40000) {
-        return false
-    }
+    let f = s.funcs[fid]
+    let argc = s.signatures[f.signature].argc
+    let base = vm.stack.len() - argc
+    if vm.frames.len() >= 1024 || base + f.nlocals > 0x40000 { return false }
     vm.frames.push(Frame { pc: f.entry, base, fid })
-    for _ in argc .. f.nlocals {
-        vm.stack.push(0)
+    if f.nlocals > argc {
+        vm.stack.reserve(f.nlocals - argc)
+        for _ in argc..f.nlocals { vm.stack.push(0) }
     }
-    return true
+    true
 }
 
 fn wasm_execute(mut s: Store, mut vm: Machine, entry: u64) -> u64 {
     // Each call frame names its locals in the same flat array as its operand stack.
     vm.frames.clear()
     vm.result = Value { ty: 0, bits: 0 }
-    if !enter_function(s, mut vm, entry) {
-        return 4
-    }
-    let fuel: u64 = 0x1dcd6500
-    while vm.frames.len() > 0 {
-        if (fuel == 0 || vm.stack.len() > 0x40000) {
-            return 4
-        }
+    if !enter_function(s, mut vm, entry) { return 4 }
+    let fuel = 500000000u64
+    while vm.frames.len() != 0 {
+        if fuel == 0 || vm.stack.len() > 0x40000 { return 4 }
         fuel -= 1
-        let depth: u64 = (vm.frames.len() - 1)
+        let depth = vm.frames.len() - 1
         let frame: Frame = vm.frames[depth]
         let ins: Instruction = s.code[frame.pc]
         vm.frames[depth].pc += 1
-        let opcode: u64 = ins.opcode
-        let arg: u64 = ins.arg
-        if opcode == 0 {
-            return 3
-        } else if (opcode == 4 || opcode == 5) {
-            if (opcode == 5 || (vm.stack.pop() ?? 0u64) == 0) {
-                vm.frames[depth].pc = arg
-            }
-        } else if (opcode >= 12 && opcode <= 14) {
-            if (opcode == 13 && (vm.stack.pop() ?? 0u64) == 0) {
-                continue
-            }
-            if opcode == 14 {
-                let selector: u64 = (vm.stack.pop() ?? 0u64)
-                arg = s.jumps[(arg + (if selector < ins.aux { selector } else { ins.aux }))]
-            }
-            let label_id: Label = s.labels[arg]
-            let keep: u64 = (if label_id.result != 0 { (vm.stack.pop() ?? 0u64) } else { 0 })
-            vm.stack.truncate(((frame.base + s.funcs[frame.fid].nlocals) + label_id.height))
-            if label_id.result != 0 {
-                vm.stack.push(keep)
-            }
-            vm.frames[depth].pc = label_id.dest
-        } else if opcode == 15 {
-            let ty: u64 = s.signatures[s.funcs[frame.fid].signature].result
-            let result: u64 = (if ty != 0 { (vm.stack.pop() ?? 0u64) } else { 0 })
-            vm.stack.truncate(frame.base)
-            vm.frames.truncate(depth)
-            if depth == 0 {
-                vm.result = Value { ty, bits: result }
-                return 0
-            }
-            if ty != 0 {
-                vm.stack.push(result)
-            }
-        } else if (opcode == 16 || opcode == 17) {
-            let fid: u64 = arg
-            if opcode == 17 {
-                let tab: Region = s.tables[(s.funcs[frame.fid].table - 1)]
-                let idx: u64 = (vm.stack.pop() ?? 0u64)
-                if (idx >= tab.size || s.elements[(tab.offset + idx)] == 0) {
-                    return 3
+        let arg = ins.arg
+        match ins.opcode {
+            0 => return 3,
+            4 => {
+                if (vm.stack.pop() ?? 0u64) == 0 { vm.frames[depth].pc = arg }
+            },
+            5 => { vm.frames[depth].pc = arg },
+            12 | 13 | 14 => {
+                if ins.opcode == 13 && (vm.stack.pop() ?? 0u64) == 0 { continue }
+                if ins.opcode == 14 {
+                    let selector = vm.stack.pop() ?? 0u64
+                    arg = s.jumps[arg + std.num.min(selector, ins.aux)]
                 }
-                fid = (s.elements[(tab.offset + idx)] - 1)
-                if !same_type(s, s.funcs[fid].signature, arg) {
-                    return 3
+                let label = s.labels[arg]
+                let keep = if label.result != 0 { vm.stack.pop() ?? 0u64 } else { 0u64 }
+                vm.stack.truncate(frame.base + s.funcs[frame.fid].nlocals + label.height)
+                if label.result != 0 { vm.stack.push(keep) }
+                vm.frames[depth].pc = label.dest
+            },
+            15 => {
+                let ty = s.signatures[s.funcs[frame.fid].signature].result
+                let result = if ty != 0 { vm.stack.pop() ?? 0u64 } else { 0u64 }
+                vm.stack.truncate(frame.base)
+                vm.frames.truncate(depth)
+                if depth == 0 {
+                    vm.result = Value { ty, bits: result }
+                    return 0
                 }
-            }
-            if !enter_function(s, mut vm, fid) {
-                return 4
-            }
-        } else if opcode == 26 {
-            let _ = (vm.stack.pop() ?? 0u64)
-        } else if opcode == 27 {
-            let test_v: u64 = (vm.stack.pop() ?? 0u64)
-            let rhs: u64 = (vm.stack.pop() ?? 0u64)
-            let lhs: u64 = (vm.stack.pop() ?? 0u64)
-            vm.stack.push((if test_v != 0 { lhs } else { rhs }))
-        } else if opcode == 32 {
-            let local_v: u64 = vm.stack[(frame.base + arg)]
-            vm.stack.push(local_v)
-        } else if opcode == 33 {
-            let value: u64 = (vm.stack.pop() ?? 0u64)
-            vm.stack[(frame.base + arg)] = value
-        } else if opcode == 34 {
-            let value: u64 = vm.stack[(vm.stack.len() - 1)]
-            vm.stack[(frame.base + arg)] = value
-        } else if opcode == 35 {
-            vm.stack.push(s.globals[arg].bits)
-        } else if opcode == 36 {
-            s.globals[arg].bits = (vm.stack.pop() ?? 0u64)
-        } else if (opcode >= 40 && opcode <= 62) {
-            let address: u64 = (s.funcs[frame.fid].mem - 1)
-            if !access_memory(mut s, mut vm, address, ins) {
-                return 3
-            }
-        } else if opcode == 63 {
-            vm.stack.push(s.memories[(s.funcs[frame.fid].mem - 1)].size)
-        } else if opcode == 64 {
-            let address: u64 = (s.funcs[frame.fid].mem - 1)
-            let delta: u64 = (vm.stack.pop() ?? 0u64)
-            let pages: u64 = grow_memory(mut s, address, delta)
-            vm.stack.push(pages)
-        } else if (opcode >= 65 && opcode <= 68) {
-            vm.stack.push(arg)
-        } else {
-            let rhs: u64 = (if ins.aux == 2 { (vm.stack.pop() ?? 0u64) } else { 0 })
-            let lhs: u64 = (vm.stack.pop() ?? 0u64)
-            let num: Value = wasm_numeric(opcode, lhs, rhs)
-            if num.ty == 0 {
-                return 3
-            }
-            vm.stack.push(num.bits)
+                if ty != 0 { vm.stack.push(result) }
+            },
+            16 | 17 => {
+                let fid = arg
+                if ins.opcode == 17 {
+                    let tab = s.tables[s.funcs[frame.fid].table - 1]
+                    let idx = vm.stack.pop() ?? 0u64
+                    if idx >= tab.size { return 3 }
+                    let target = s.elements[tab.offset + idx]
+                    if target == 0 { return 3 }
+                    fid = target - 1
+                    if !same_type(s, s.funcs[fid].signature, arg) { return 3 }
+                }
+                if !enter_function(s, mut vm, fid) { return 4 }
+            },
+            26 => { let _ = vm.stack.pop() ?? 0u64 },
+            27 => {
+                let condition = vm.stack.pop() ?? 0u64
+                let rhs = vm.stack.pop() ?? 0u64
+                if condition == 0 { vm.stack[vm.stack.len() - 1] = rhs }
+            },
+            32 => {
+                let local = vm.stack[frame.base + arg]
+                vm.stack.push(local)
+            },
+            33 => {
+                let value = vm.stack.pop() ?? 0u64
+                vm.stack[frame.base + arg] = value
+            },
+            34 => {
+                let value = vm.stack[vm.stack.len() - 1]
+                vm.stack[frame.base + arg] = value
+            },
+            35 => vm.stack.push(s.globals[arg].bits),
+            36 => { s.globals[arg].bits = vm.stack.pop() ?? 0u64 },
+            63 => vm.stack.push(s.memories[s.funcs[frame.fid].mem - 1].size),
+            64 => {
+                let address = s.funcs[frame.fid].mem - 1
+                let top = vm.stack.len() - 1
+                vm.stack[top] = grow_memory(mut s, address, vm.stack[top])
+            },
+            65 | 66 | 67 | 68 => vm.stack.push(arg),
+            40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 => {
+                let address = s.funcs[frame.fid].mem - 1
+                if !access_memory(mut s, mut vm, address, ins) { return 3 }
+            },
+            _ => {
+                // Validation guarantees a left operand. A successful result
+                // replaces that slot without changing the vector's capacity.
+                let rhs = if ins.aux == 2 { vm.stack.pop() ?? 0u64 } else { 0u64 }
+                let top = vm.stack.len() - 1
+                let num = wasm_numeric(ins.opcode, vm.stack[top], rhs)
+                if num.ty == 0 { return 3 }
+                vm.stack[top] = num.bits
+            },
         }
     }
-    return 3
+    3
 }

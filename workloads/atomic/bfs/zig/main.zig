@@ -22,16 +22,10 @@ const Graph = struct {
 const Batch = struct {
     found: Queue,
     work: usize = 0,
-    failed: bool = false,
-
-    fn append(batch: *Batch, vertex: u32) void {
-        batch.found.append(vertex) catch {
-            batch.failed = true;
-        };
-    }
 };
 
 const Level = struct {
+    allocator: Allocator,
     graph: Graph,
     marks: []Mark,
     frontier: []const u32,
@@ -50,17 +44,19 @@ const Level = struct {
         return cell.cmpxchgStrong(0, level.depth, .monotonic, .monotonic) == null;
     }
 
-    fn bfs_step(level: Level, lane: usize, batch: *Batch) void {
+    fn bfs_step(level: Level, lane: usize) !Batch {
         const g = level.graph;
         const count = if (level.bottom) g.size() else level.frontier.len;
         const begin = count * lane / level.threads;
         const end = count * (lane + 1) / level.threads;
+        var batch = Batch{ .found = try Queue.initCapacity(level.allocator, 256) };
+        errdefer batch.found.deinit();
         if (level.bottom) {
             for (begin..end) |v| {
                 if (level.marks[v].load(.monotonic) != 0) continue;
                 for (g.adjacent(v)) |u| {
                     if ((level.bits[u / 64] >> @truncate(u)) & 1 == 1) {
-                        if (level.claim(v)) batch.append(@intCast(v));
+                        if (level.claim(v)) try batch.found.append(@intCast(v));
                         break;
                     }
                 }
@@ -69,27 +65,49 @@ const Level = struct {
             for (level.frontier[begin..end]) |u| {
                 for (g.adjacent(u)) |v| {
                     if (level.claim(v)) {
-                        batch.append(v);
+                        try batch.found.append(v);
                         batch.work += g.adjacent(v).len;
                     }
                 }
             }
         }
+        return batch;
     }
 
-    fn execute(level: Level, batches: []Batch) !void {
-        var workers: [3]std.Thread = undefined;
-        var started: usize = 0;
-        defer for (workers[0..started]) |worker| worker.join();
-        for (1..level.threads) |lane| {
-            workers[started] = try std.Thread.spawn(.{}, bfs_step, .{ level, lane, &batches[lane] });
-            started += 1;
+    // Wait for every reader, even if one lane ran out of memory.
+    fn execute(level: *const Level, workers: []Worker, batches: []?Batch) void {
+        for (workers) |*worker| {
+            worker.level = level;
+            worker.start.post();
         }
-        level.bfs_step(0, &batches[0]);
+        batches[0] = level.bfs_step(0) catch null;
+        for (workers, 1..) |*worker, lane| {
+            worker.done.wait();
+            batches[lane] = worker.result;
+            worker.result = null;
+        }
     }
 };
 
-fn bfs_walk(a: Allocator, g: Graph, root: u32, threads: usize, out: *std.ArrayList(u8)) !void {
+const Worker = struct {
+    thread: std.Thread = undefined,
+    start: std.Thread.Semaphore = .{},
+    done: std.Thread.Semaphore = .{},
+    level: ?*const Level = null,
+    result: ?Batch = null,
+
+    fn serve(worker: *Worker, lane: usize) void {
+        while (true) {
+            worker.start.wait();
+            const level = worker.level orelse return;
+            worker.result = level.bfs_step(lane) catch null;
+            worker.done.post();
+        }
+    }
+};
+
+fn bfs_walk(a: Allocator, g: Graph, root: u32, workers: []Worker, out: *std.ArrayList(u8)) !void {
+    const threads = workers.len + 1;
     const marks = try a.alloc(Mark, g.size());
     defer a.free(marks);
     for (marks) |*cell| cell.* = Mark.init(0);
@@ -117,6 +135,7 @@ fn bfs_walk(a: Allocator, g: Graph, root: u32, threads: usize, out: *std.ArrayLi
             remaining -= scout;
         }
         const level = Level{
+            .allocator = a,
             .graph = g,
             .marks = marks,
             .frontier = frontier.items,
@@ -125,18 +144,15 @@ fn bfs_walk(a: Allocator, g: Graph, root: u32, threads: usize, out: *std.ArrayLi
             .bottom = bottom,
             .threads = threads,
         };
-        var batches: [4]Batch = undefined;
-        var initialized: usize = 0;
-        defer for (batches[0..initialized]) |*b| b.found.deinit();
-        for (batches[0..threads]) |*batch| {
-            batch.* = .{ .found = try Queue.initCapacity(a, 256) };
-            initialized += 1;
-        }
-        try level.execute(&batches);
+        var batches: [4]?Batch = undefined;
+        level.execute(workers, batches[0..threads]);
+        defer for (batches[0..threads]) |slot| {
+            if (slot) |batch| batch.found.deinit();
+        };
         frontier.clearRetainingCapacity();
         scout = 0;
-        for (batches[0..threads]) |batch| {
-            if (batch.failed) return error.OutOfMemory;
+        for (batches[0..threads]) |slot| {
+            const batch = slot orelse return error.OutOfMemory;
             try frontier.appendSlice(batch.found.items);
             scout += batch.work;
         }
@@ -152,8 +168,10 @@ fn bfs_walk(a: Allocator, g: Graph, root: u32, threads: usize, out: *std.ArrayLi
     for (histogram.items) |count| try writer.writeInt(u32, count, .little);
 }
 
-pub fn run(a: Allocator, mode: []const u8, input: []const u8) ![]u8 {
-    const threads: usize = if (std.mem.eql(u8, mode, "1t")) 1 else if (std.mem.eql(u8, mode, "4t")) 4 else return invalid;
+pub fn run(a: Allocator, mode: []const u8, input: []const u8) !std.ArrayList(u8) {
+    const parallel = std.mem.eql(u8, mode, "4t") or std.mem.eql(u8, mode, "4tx8");
+    const decode = std.mem.eql(u8, mode, "decode");
+    if (!parallel and !decode and !std.mem.eql(u8, mode, "1t") and !std.mem.eql(u8, mode, "1tx8")) return invalid;
     if (input.len < 16 or !std.mem.eql(u8, input[0..4], "BFS1")) return invalid;
     const n: usize = word(input, 1);
     const m: usize = word(input, 2);
@@ -181,6 +199,26 @@ pub fn run(a: Allocator, mode: []const u8, input: []const u8) ![]u8 {
     const g = Graph{ .offsets = offsets, .neighbors = neighbors };
     var out = std.ArrayList(u8).init(a);
     errdefer out.deinit();
-    for (0..k) |i| try bfs_walk(a, g, word(input, 4 + i), threads, &out);
-    return out.toOwnedSlice();
+    if (decode) {
+        try out.appendSlice(input[0..16]);
+        return out;
+    }
+    var pool: [3]Worker = .{ .{}, .{}, .{} };
+    var started: usize = 0;
+    defer for (pool[0..started]) |*worker| {
+        worker.level = null;
+        worker.start.post();
+        worker.thread.join();
+    };
+    if (parallel) {
+        for (&pool, 1..) |*worker, lane| {
+            worker.thread = try std.Thread.spawn(.{}, Worker.serve, .{ worker, lane });
+            started += 1;
+        }
+    }
+    const repeats: usize = if (std.mem.eql(u8, mode, "1tx8") or std.mem.eql(u8, mode, "4tx8")) 8 else 1;
+    for (0..repeats) |_| {
+        for (0..k) |i| try bfs_walk(a, g, word(input, 4 + i), pool[0..started], &out);
+    }
+    return out;
 }

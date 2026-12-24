@@ -5,9 +5,20 @@ fn eq(x: []const u8, y: []const u8) bool {
     return std.mem.eql(u8, x, y);
 }
 
-fn dispatch(op: []const u8, mode: []const u8, input: []const u8) ![]u8 {
+fn dispatch(op: []const u8, mode: []const u8, input: []const u8) !std.ArrayList(u8) {
     @dispatch@
     return error.BadCommand;
+}
+
+// Inputs are immutable regular files. A short read is never a valid prefix.
+fn readInput(path: []const u8) ![]u8 {
+    const file = try std.fs.cwd().openFile(path, .{});
+    defer file.close();
+    const size = (try file.stat()).size;
+    const input = try a.alloc(u8, @intCast(size));
+    errdefer a.free(input);
+    if (try file.readAll(input) != input.len) return error.EndOfStream;
+    return input;
 }
 
 fn run() !void {
@@ -18,11 +29,11 @@ fn run() !void {
     if (args.len < 4) return error.BadCommand;
     @http@
     for (args[3..]) |path| {
-        const input = try std.fs.cwd().readFileAlloc(a, path, 2 << 30);
+        const input = try readInput(path);
         defer a.free(input);
         const output = try dispatch(args[1], args[2], input);
-        defer a.free(output);
-        try stdout.writeAll(output);
+        defer output.deinit();
+        try stdout.writeAll(output.items);
     }
 }
 

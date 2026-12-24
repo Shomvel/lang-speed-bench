@@ -58,8 +58,10 @@ struct Interval {
         for (;;) {
             auto i = req.find(',');
             auto part = req.substr(0, i);
-            auto split = part.find_first_of("0123456789");
-            if (split == string_view::npos)
+            size_t split = 0;
+            while (split < part.size() && (part[split] < '0' || part[split] > '9'))
+                ++split;
+            if (split == part.size())
                 return false;
             auto op = part.substr(0, split);
             Version v;

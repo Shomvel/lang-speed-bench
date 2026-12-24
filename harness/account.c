@@ -29,14 +29,25 @@ static long micros(struct timeval tv) {
 
 static void launch(char **args, int lane, int lanes, int parallel, int output, pid_t parent) {
     if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(125);
+    const char *dev = getenv("LANGBENCH_DEV");
+    int is_dev = dev && !strcmp(dev, "1");
     cpu_set_t mask;
     CPU_ZERO(&mask);
     if (lanes == 4) CPU_SET(lane, &mask);
     else if (parallel) {
         for (int i = 0; i < 4; ++i) CPU_SET(i, &mask);
     } else CPU_SET(2, &mask);
-    if (sched_setaffinity(0, sizeof(mask), &mask) || dup2(output, STDOUT_FILENO) < 0)
+    if (is_dev) {
+        cpu_set_t avail, clipped;
+        CPU_ZERO(&avail);
+        if (!sched_getaffinity(0, sizeof(avail), &avail)) {
+            CPU_AND(&clipped, &mask, &avail);
+            if (CPU_COUNT(&clipped) > 0) (void)sched_setaffinity(0, sizeof(clipped), &clipped);
+        }
+    } else if (sched_setaffinity(0, sizeof(mask), &mask)) {
         _exit(125);
+    }
+    if (dup2(output, STDOUT_FILENO) < 0) _exit(125);
     if (lanes == 4) {
         args[3] = args[3 + lane];
         args[4] = NULL;
@@ -45,8 +56,26 @@ static void launch(char **args, int lane, int lanes, int parallel, int output, p
     _exit(126);
 }
 
+// Speed sentinel. Run as a separate command pinned to each worker core,
+// never inside a measured interval. The dependent integer chain has fixed
+// work; CPU time excludes ordinary descheduling. This is not a MHz reading.
+static int probe(void) {
+    struct timespec before, after;
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &before)) return 1;
+    uint64_t x = 1;
+    for (int i = 0; i < 1000000; ++i) {
+        x ^= x >> 31;
+        x *= UINT64_C(0x9e3779b97f4a7c15);
+    }
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &after)) return 1;
+    long long ns = (after.tv_sec - before.tv_sec) * 1000000000LL + after.tv_nsec - before.tv_nsec;
+    printf("%lld %llu\n", ns, (unsigned long long)x);
+    return fflush(stdout) != 0 || ns <= 0;
+}
+
 // Usage: account serial|threads|shards /abs/path/to/binary slug mode file ...
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "probe")) return probe();
     if (argc < 6) return 2;
     int lanes = !strcmp(argv[1], "shards") ? 4 : 1;
     int parallel = !strcmp(argv[1], "threads");

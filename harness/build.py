@@ -1,5 +1,6 @@
 """Compiler adapters, cold/rebuild receipts and disassembly evidence."""
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import importlib.util
 import os
@@ -8,6 +9,8 @@ import re
 import shutil
 import subprocess
 import time
+
+from harness.build_contract import ALLOCATOR
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -36,10 +39,20 @@ def plugins():
     return result
 
 
-def run(commands, cwd, env):
-    start = time.monotonic_ns()
-    for cmd in commands:
+def run(commands, cwd, env, compile_jobs=1):
+    def execute(cmd):
         subprocess.run(cmd, cwd=cwd, env=env, check=True, timeout=1200)
+
+    start = time.monotonic_ns()
+    if compile_jobs > 1:
+        # Only the independent translation units may overlap. Propagate a
+        # compile failure before attempting to link a partial application.
+        with ThreadPoolExecutor(max_workers=compile_jobs) as pool:
+            list(pool.map(execute, commands[:-1]))
+        execute(commands[-1])
+    else:
+        for cmd in commands:
+            execute(cmd)
     return (time.monotonic_ns() - start) / 1e9
 
 
@@ -50,14 +63,17 @@ def inspect(binary):
     ):
         raise ValueError(f"unexpected dependency in {binary.name}: {deps}")
     size = subprocess.check_output(["size", "-A", binary], text=True)
-    text = int(next(line.split()[1] for line in size.splitlines() if line.startswith(".text ")))
+    sections = {fields[0]: int(fields[1]) for line in size.splitlines()
+                if (fields := line.split()) and fields[0].startswith(".") and len(fields) == 3}
+    text = sections[".text"]
+    debug = sum(n for k, n in sections.items() if k.startswith((".debug_", ".zdebug_")))
     stripped = binary.with_suffix(".stripped")
     subprocess.run(["strip", "-o", stripped, binary], check=True)
     imports = subprocess.check_output(["nm", "-D", "--undefined-only", binary], text=True)
-    allocator = sorted({line.split()[-1] for line in imports.splitlines() if line.strip()
-                        and re.search(r"\b(malloc|calloc|free|realloc|posix_memalign|aligned_alloc|"
-                                      r"mmap(?:64)?|munmap|malloc_usable_size|_Znwm|_ZdlPv)(?:@|$)", line)})
+    allocator = sorted({fields[-1] for line in imports.splitlines()
+                        if (fields := line.split()) and ALLOCATOR.fullmatch(fields[-1])})
     return dict(bytes=binary.stat().st_size, stripped_bytes=stripped.stat().st_size, text_bytes=text,
+                debug_bytes=debug,
                 sha256=digest(binary), ldd=deps.splitlines(), allocator_imports=allocator)
 
 
@@ -104,33 +120,45 @@ def disassembly(binary, workloads):
                 largest_symbols={s: names[s] for s in ranked[:12]})
 
 
-def build_all(out, workloads, hot):
+def build_all(out, workloads, hot, *, selected=None, dev=False):
     bins, receipts = {}, {}
     out.mkdir()
-    for name, (plugin, safety) in plugins().items():
+    available = plugins()
+    if selected is not None:
+        unknown = [n for n in selected if n not in available]
+        if unknown:
+            raise ValueError(f"unknown build variants: {', '.join(unknown)}")
+        items = [(name, available[name]) for name in available if name in selected]
+    else:
+        items = list(available.items())
+    for name, (plugin, safety) in items:
         print(f"Building {name} [{safety}]", flush=True)
         work = out / name
         work.mkdir()
         plan = plugin.prepare(work, workloads, name)
         env = {**os.environ, **plan.get("env", {}), "LC_ALL": "C"}
-        clean = run(plan["clean"], work, env)
+        clean = run(plan["clean"], work, env, plan.get("compile_jobs", 1))
         product = work / plan["binary"]
         binary = work / (name + ".elf")
         shutil.copy2(product, binary)
         if subprocess.check_output([binary, "--build-id"]) != b"driver-v1\n":
             raise ValueError(f"{name} did not compile the clean driver")
-        edit = work / plan["edit"]
-        original = edit.read_bytes()
-        if original.count(b"driver-v1") != 1:
-            raise ValueError(f"missing incremental change marker in {edit}")
-        edit.write_bytes(original.replace(b"driver-v1", b"driver-v2"))
-        try:
-            incremental = run(plan["incremental"], work, env)
-            if subprocess.check_output([product, "--build-id"]) != b"driver-v2\n":
-                raise ValueError(f"{name} did not rebuild the edited driver")
-        finally:
-            edit.write_bytes(original)
-        receipts[name] = dict(safety=safety, clean_s=clean, incremental_s=incremental, plan=plan,
-                              static=disassembly(binary, hot), **inspect(binary))
+        if dev:
+            receipts[name] = dict(safety=safety, clean_s=clean, incremental_s=0.0, plan=plan,
+                                  **inspect(binary))
+        else:
+            edit = work / plan["edit"]
+            original = edit.read_bytes()
+            if original.count(b"driver-v1") != 1:
+                raise ValueError(f"missing incremental change marker in {edit}")
+            edit.write_bytes(original.replace(b"driver-v1", b"driver-v2"))
+            try:
+                incremental = run(plan["incremental"], work, env)
+                if subprocess.check_output([product, "--build-id"]) != b"driver-v2\n":
+                    raise ValueError(f"{name} did not rebuild the edited driver")
+            finally:
+                edit.write_bytes(original)
+            receipts[name] = dict(safety=safety, clean_s=clean, incremental_s=incremental, plan=plan,
+                                  static=disassembly(binary, hot), **inspect(binary))
         bins[name] = binary
     return bins, receipts

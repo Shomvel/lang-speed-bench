@@ -28,10 +28,10 @@ impl Reader<'_> {
         Ok(n)
     }
 
-    fn point(&mut self, width: i32, height: i32) -> Result<Point, ()> {
+    fn point(&mut self, width: u32, height: u32) -> Result<Point, ()> {
         let x = self.u16()?;
         let y = self.u16()?;
-        if x > width * 16 || y > height * 16 {
+        if x as u32 > width * 16 || y as u32 > height * 16 {
             return Err(());
         }
         Ok(Point { x, y })
@@ -55,33 +55,33 @@ struct Edge {
     y0: i32,
     dx: i32,
     dy: i32,
-    end: i32,
+    end: u32,
     winding: i32,
     next: u32,
 }
 
 #[derive(Clone, Copy)]
 struct Crossing {
-    x: i32,
+    x: u32,
     winding: i32,
 }
 
 struct Canvas {
-    width: i32,
-    height: i32,
+    width: u32,
+    height: u32,
     heads: Vec<u32>,
     edges: Vec<Edge>,
     active: Vec<u32>,
     events: Vec<Crossing>,
     coverage: Vec<u8>,
-    first: i32,
-    last: i32,
-    left: i32,
-    right: i32,
+    first: u32,
+    last: u32,
+    left: u32,
+    right: u32,
 }
 
 impl Canvas {
-    fn new(width: i32, height: i32) -> Self {
+    fn new(width: u32, height: u32) -> Self {
         Self {
             width,
             height,
@@ -99,8 +99,8 @@ impl Canvas {
 
     fn add(&mut self, a: Point, b: Point) {
         let (a, b, winding) = if a.y < b.y { (a, b, 1) } else { (b, a, -1) };
-        let begin = (a.y + 1) / 4;
-        let end = (b.y + 1) / 4;
+        let begin = ((a.y + 1) / 4) as u32;
+        let end = ((b.y + 1) / 4) as u32;
         if begin == end {
             return;
         }
@@ -155,7 +155,7 @@ impl Canvas {
         Ok(())
     }
 
-    fn crossings(&mut self, y: i32) {
+    fn crossings(&mut self, y: u32) {
         let mut link = self.heads[y as usize];
         self.heads[y as usize] = 0;
         while link != 0 {
@@ -163,6 +163,7 @@ impl Canvas {
             link = self.edges[link as usize - 1].next;
         }
         self.events.clear();
+        let sy = (y * 4 + 2) as i32;
         let mut keep = 0;
         for i in 0..self.active.len() {
             let id = self.active[i];
@@ -172,8 +173,8 @@ impl Canvas {
             }
             self.active[keep] = id;
             keep += 1;
-            let num = (e.x0 + 2) * e.dy + (y * 4 + 2 - e.y0) * e.dx;
-            let hit = Crossing { x: num / (4 * e.dy), winding: e.winding };
+            let num = (e.x0 + 2) * e.dy + (sy - e.y0) * e.dx;
+            let hit = Crossing { x: (num / (4 * e.dy)) as u32, winding: e.winding };
             let mut j = self.events.len();
             self.events.push(hit);
             while j > 0 && self.events[j - 1].x > hit.x {
@@ -185,7 +186,7 @@ impl Canvas {
         self.active.truncate(keep);
     }
 
-    fn span(&mut self, y: i32, mut begin: i32, end: i32) {
+    fn span(&mut self, y: u32, mut begin: u32, end: u32) {
         self.left = self.left.min(begin / 64);
         self.right = self.right.max((end + 63) / 64);
         while begin < end {
@@ -197,7 +198,7 @@ impl Canvas {
         }
     }
 
-    fn blend_tiles(&mut self, band: i32, color: [u8; 4], frame: &mut [u8]) {
+    fn blend_tiles(&mut self, band: u32, color: [u8; 4], frame: &mut [u8]) {
         fn over(src: u8, dst: u8, a: u32) -> u8 {
             ((src as u32 * a + dst as u32 * (255 - a) + 127) / 255) as u8
         }
@@ -206,18 +207,19 @@ impl Canvas {
             for y in 0..16 {
                 let base = (tile * 256 + y * 16) as usize;
                 let row = ((band * 16 + y) * self.width + tile * 16) as usize * 4;
-                for x in 0..16 {
-                    let hits = self.coverage[base + x];
+                let samples = &mut self.coverage[base..base + 16];
+                let pixels = &mut frame[row..row + 64];
+                for (sample, pixel) in samples.iter_mut().zip(pixels.chunks_exact_mut(4)) {
+                    let hits = *sample;
                     if hits == 0 {
                         continue;
                     }
-                    self.coverage[base + x] = 0;
+                    *sample = 0;
                     let alpha = (color[3] as u32 * hits as u32 + 8) / 16;
-                    let i = row + x * 4;
-                    frame[i] = over(color[0], frame[i], alpha);
-                    frame[i + 1] = over(color[1], frame[i + 1], alpha);
-                    frame[i + 2] = over(color[2], frame[i + 2], alpha);
-                    frame[i + 3] = over(255, frame[i + 3], alpha);
+                    pixel[0] = over(color[0], pixel[0], alpha);
+                    pixel[1] = over(color[1], pixel[1], alpha);
+                    pixel[2] = over(color[2], pixel[2], alpha);
+                    pixel[3] = over(255, pixel[3], alpha);
                 }
             }
         }
@@ -252,14 +254,16 @@ pub fn run(mode: &str, input: &[u8]) -> Result<Vec<u8>, ()> {
         return Err(());
     }
     let mut r = Reader { src: input, pos: 4 };
-    let w = r.u16()?;
-    let h = r.u16()?;
+    let w = r.u16()? as u32;
+    let h = r.u16()? as u32;
     let n = r.count()?;
     if w == 0 || h == 0 || w > 1024 || h > 1024 || w % 16 != 0 || h % 16 != 0 {
         return Err(());
     }
     let mut canvas = Canvas::new(w, h);
-    let mut out = vec![0; (w * h * 4) as usize];
+    let bytes = (w * h * 4) as usize;
+    let mut out = Vec::with_capacity(bytes);
+    out.resize(bytes, 0);
     for _ in 0..n {
         let color = r.bytes()?;
         let count = r.count()?;

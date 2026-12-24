@@ -204,16 +204,18 @@ const Canvas = struct {
             for (0..16) |y| {
                 const base = tile * 256 + y * 16;
                 const row = ((band * 16 + y) * s.width + tile * 16) * 4;
-                for (0..16) |x| {
-                    const hits = s.coverage[base + x];
+                const samples = s.coverage[base..][0..16];
+                const pixels = frame[row..][0..64];
+                for (samples, 0..) |*sample, x| {
+                    const hits = sample.*;
                     if (hits == 0) continue;
-                    s.coverage[base + x] = 0;
+                    sample.* = 0;
                     const alpha = (@as(u32, color[3]) * hits + 8) / 16;
-                    const i = row + x * 4;
-                    frame[i] = over(color[0], frame[i], alpha);
-                    frame[i + 1] = over(color[1], frame[i + 1], alpha);
-                    frame[i + 2] = over(color[2], frame[i + 2], alpha);
-                    frame[i + 3] = over(255, frame[i + 3], alpha);
+                    const pixel = pixels[x * 4 ..][0..4];
+                    pixel[0] = over(color[0], pixel[0], alpha);
+                    pixel[1] = over(color[1], pixel[1], alpha);
+                    pixel[2] = over(color[2], pixel[2], alpha);
+                    pixel[3] = over(255, pixel[3], alpha);
                 }
             }
         }
@@ -243,7 +245,7 @@ const Canvas = struct {
     }
 };
 
-pub fn run(a: Allocator, mode: []const u8, input: []const u8) ![]u8 {
+pub fn run(a: Allocator, mode: []const u8, input: []const u8) !std.ArrayList(u8) {
     if (!std.mem.eql(u8, mode, "fill") or !std.mem.startsWith(u8, input, "R2D1"))
         return error.InvalidHeader;
     var r = Reader{ .input = input };
@@ -266,5 +268,5 @@ pub fn run(a: Allocator, mode: []const u8, input: []const u8) ![]u8 {
         try canvas.rasterize(color, frame);
     }
     if (r.pos != input.len) return error.TrailingData;
-    return frame;
+    return std.ArrayList(u8).fromOwnedSlice(a, frame);
 }

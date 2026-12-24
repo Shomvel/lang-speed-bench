@@ -5,7 +5,8 @@ VARIANTS = {"cpp": "unchecked"}
 
 def prepare(work: Path, workloads, variant):
     flags = ["clang++", "-std=c++20", "-O3", "-march=x86-64-v3", "-flto=thin",
-             "-fno-exceptions", "-fno-rtti", "-ffp-contract=off", "-DNDEBUG", "-pthread"]
+             "-fno-exceptions", "-fno-rtti", "-ffp-contract=off", "-fno-math-errno",
+             "-DNDEBUG", "-pthread"]
     decls, dispatch, commands, objects = [], [], [], []
     for slug, source in workloads.items():
         fn = "bench_" + slug.replace("-", "_")
@@ -24,4 +25,5 @@ def prepare(work: Path, workloads, variant):
                                      .replace("@dispatch@", "\n    ".join(dispatch)))
     changed = [flags + ["-c", "driver.cpp", "-o", "driver.o"],
                flags + ["-fuse-ld=lld", "driver.o", *objects, "-o", "bench"]]
-    return dict(clean=commands + changed, incremental=changed, binary="bench", edit="driver.cpp")
+    return dict(clean=commands + changed, incremental=changed, binary="bench", edit="driver.cpp",
+                compile_jobs=8)

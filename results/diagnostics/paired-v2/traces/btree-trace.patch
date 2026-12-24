@@ -1,0 +1,501 @@
+--- a/blood/main.blood
++++ b/blood/main.blood
+@@ -1,2 +1,7 @@
+ namespace bench.btree
++
++fn emit(mut records: Vec<u64>, code: u64, value: u64) {
++    records.push(code)
++    records.push(value)
++}
+
+@@ -68,3 +73,3 @@
+ // or for the first key >= k at a leaf.
+-fn Page.btree_find<K: std.Ord>(page: Page<K>, k: K, branch: bool) -> u64 {
++fn Page.btree_find<K: std.Ord>(page: Page<K>, mut records: Vec<u64>, k: K, branch: bool) -> u64 {
+     let lo = 0u64
+@@ -76,3 +81,5 @@
+     }
+-    if branch && lo != 0 { lo - 1 } else { lo }
++    let result = if branch && lo != 0 { lo - 1 } else { lo }
++    emit(mut records, if branch { 18u64 } else { 17u64 }, page.count * 64 + result)
++    result
+ }
+@@ -87,4 +94,5 @@
+
+-fn Tree.allocate<K: Key + std.Copy>(mut t: Tree<K>) -> u64 {
++fn Tree.allocate<K: Key + std.Copy>(mut t: Tree<K>, mut records: Vec<u64>) -> u64 {
+     let p = t.free_head
++    emit(mut records, if p != 0 { 3u64 } else { 2u64 }, if p != 0 { p } else { t.cursor })
+     if p != 0 {
+@@ -101,3 +109,4 @@
+
+-fn Tree.reset<K: Key + std.Copy>(mut t: Tree<K>) {
++fn Tree.reset<K: Key + std.Copy>(mut t: Tree<K>, mut records: Vec<u64>) {
++    emit(mut records, 1, 0)
+     t.cursor = 1
+@@ -105,3 +114,3 @@
+     t.free_head = 0
+-    let root = t.allocate()
++    let root = t.allocate(mut records)
+     t.root = root
+@@ -109,3 +118,4 @@
+
+-fn Tree.recycle<K>(mut t: Tree<K>, p: u64) {
++fn Tree.recycle<K>(mut t: Tree<K>, mut records: Vec<u64>, p: u64) {
++    emit(mut records, 4, p)
+     t.pages[p].next = t.free_head
+@@ -114,4 +124,5 @@
+
+-fn Tree.split<K: Key + std.Copy>(mut t: Tree<K>, p: u64) -> u64 {
+-    let r = t.allocate()
++fn Tree.split<K: Key + std.Copy>(mut t: Tree<K>, mut records: Vec<u64>, p: u64) -> u64 {
++    let r = t.allocate(mut records)
++    emit(mut records, 6, (p << 16) | r)
+     let keys = t.pages[p].keys
+@@ -127,6 +138,6 @@
+
+-fn Tree.leaf<K: std.Ord>(t: Tree<K>, k: K) -> u64 {
++fn Tree.leaf<K: std.Ord>(t: Tree<K>, mut records: Vec<u64>, k: K) -> u64 {
+     let p = t.root
+     for _ in 0..t.height {
+-        let i = t.pages[p].btree_find(k, true)
++        let i = t.pages[p].btree_find(mut records, k, true)
+         p = t.pages[p].values[i]
+@@ -136,5 +147,6 @@
+
+-fn Tree.get<K: std.Ord + std.Eq>(t: Tree<K>, k: K) -> u64 {
+-    let p = t.leaf(k)
+-    let i = t.pages[p].btree_find(k, false)
++fn Tree.get<K: std.Ord + std.Eq>(t: Tree<K>, mut records: Vec<u64>, k: K) -> u64 {
++    emit(mut records, 14, 0)
++    let p = t.leaf(mut records, k)
++    let i = t.pages[p].btree_find(mut records, k, false)
+     if i < t.pages[p].count && t.pages[p].key_eq(i, k) { t.pages[p].values[i] } else { 0u64 }
+@@ -142,3 +154,4 @@
+
+-fn Tree.btree_put<K: Key + std.Copy + std.Ord + std.Eq>(mut t: Tree<K>, k: K, v: u64) -> u64 {
++fn Tree.btree_put<K: Key + std.Copy + std.Ord + std.Eq>(mut t: Tree<K>, mut records: Vec<u64>, k: K, v: u64) -> u64 {
++    emit(mut records, 11, v)
+     if t.pages[t.root].count == B {
+@@ -146,3 +159,3 @@
+         let first = t.pages[old].keys[0]
+-        let root = t.allocate()
++        let root = t.allocate(mut records)
+         t.root = root
+@@ -150,2 +163,3 @@
+         t.height += 1
++        emit(mut records, 5, t.height)
+     }
+@@ -154,6 +168,6 @@
+     for _ in 0..levels {
+-        let i = t.pages[p].btree_find(k, true)
++        let i = t.pages[p].btree_find(mut records, k, true)
+         let child = t.pages[p].values[i]
+         if t.pages[child].count == B {
+-            let r = t.split(child)
++            let r = t.split(mut records, child)
+             let pivot = t.pages[r].keys[0]
+@@ -165,5 +179,6 @@
+     }
+-    let i = t.pages[p].btree_find(k, false)
++    let i = t.pages[p].btree_find(mut records, k, false)
+     if i < t.pages[p].count && t.pages[p].key_eq(i, k) {
+         let old = t.pages[p].values[i]
++        emit(mut records, 12, v)
+         t.pages[p].values[i] = v
+@@ -175,3 +190,3 @@
+
+-fn Tree.rebalance<K: std.Copy>(mut t: Tree<K>, parent: u64, i: u64) {
++fn Tree.rebalance<K: std.Copy>(mut t: Tree<K>, mut records: Vec<u64>, parent: u64, i: u64) {
+     let j = if i > 0 { i - 1 } else { 0u64 }
+@@ -181,2 +196,3 @@
+         if i == 0 {
++            emit(mut records, 8, (l << 16) | r)
+             let end = t.pages[l].count
+@@ -187,2 +203,3 @@
+         } else {
++            emit(mut records, 9, (l << 16) | r)
+             t.pages[l].count -= 1
+@@ -196,2 +213,3 @@
+     } else {
++        emit(mut records, 10, (l << 16) | r)
+         let first = t.pages[l].count
+@@ -204,3 +222,3 @@
+         t.pages[l].next = t.pages[r].next
+-        t.recycle(r)
++        t.recycle(mut records, r)
+         t.pages[parent].remove_at(j+1)
+@@ -211,3 +229,4 @@
+
+-fn Tree.erase<K: std.Copy + std.Ord + std.Eq>(mut t: Tree<K>, k: K) -> u64 {
++fn Tree.erase<K: std.Copy + std.Ord + std.Eq>(mut t: Tree<K>, mut records: Vec<u64>, k: K) -> u64 {
++    emit(mut records, 13, 0)
+     let path = [0u64; 8]
+@@ -217,6 +236,6 @@
+         path[d] = p
+-        slots[d] = t.pages[p].btree_find(k, true)
++        slots[d] = t.pages[p].btree_find(mut records, k, true)
+         p = t.pages[p].values[slots[d]]
+     }
+-    let i = t.pages[p].btree_find(k, false)
++    let i = t.pages[p].btree_find(mut records, k, false)
+     if i == t.pages[p].count || !t.pages[p].key_eq(i, k) { return 0 }
+@@ -230,3 +249,3 @@
+         if t.pages[p].count < B/2 {
+-            t.rebalance(parent, pos)
++            t.rebalance(mut records, parent, pos)
+         } else {
+@@ -242,4 +261,5 @@
+         t.root = t.pages[old_root].values[0]
+-        t.recycle(old_root)
++        t.recycle(mut records, old_root)
+         t.height -= 1
++        emit(mut records, 7, t.height)
+     }
+@@ -248,5 +268,6 @@
+
+-fn Tree.scan<K: std.Ord>(t: Tree<K>, k: K, limit: u64) -> u64 {
+-    let p = t.leaf(k)
+-    let i = t.pages[p].btree_find(k, false)
++fn Tree.scan<K: std.Ord>(t: Tree<K>, mut records: Vec<u64>, k: K, limit: u64) -> u64 {
++    emit(mut records, 15, limit)
++    let p = t.leaf(mut records, k)
++    let i = t.pages[p].btree_find(mut records, k, false)
+     let left = limit
+@@ -254,5 +275,6 @@
+     while p != 0 && left != 0 {
++        emit(mut records, 16, (p << 16)|i)
+         let n = t.pages[p].count - i
+         if n > left { n = left }
+-        h = scan_values(t.pages[p].values[i..i+n], h)
++        h = scan_values(mut records, t.pages[p].values[i..i+n], h)
+         left -= n
+@@ -264,5 +286,8 @@
+
+-fn scan_values(values: [u64], initial: u64) -> u64 {
++fn scan_values(mut records: Vec<u64>, values: [u64], initial: u64) -> u64 {
+     let h = initial
+-    for i in 0..values.len() { h = fold(h, values[i]) }
++    for i in 0..values.len() {
++        emit(mut records, 19, values[i])
++        h = fold(h, values[i])
++    }
+     h
+@@ -281,2 +306,3 @@
+     let limit = n + counts[2]
++    let records: Vec<u64> = Vec.new()
+     let tree = Tree<K> { pages: Vec.with_capacity<Page<K>>(limit / 15 + 18) }
+@@ -285,3 +311,3 @@
+     for order in 0u64..2u64 {
+-        tree.reset()
++        tree.reset(mut records)
+         for i in 0..n {
+@@ -290,5 +316,5 @@
+             let k: K = Key.from_rank(rank)
+-            if tree.btree_put(k, rank + 1) != 0 { return false }
+-        }
+-        output.push_u64_le(tree.scan(first, limit))
++            if tree.btree_put(mut records, k, rank + 1) != 0 { return false }
++        }
++        output.push_u64_le(tree.scan(mut records, first, limit))
+     }
+@@ -299,2 +325,3 @@
+             let op = word(input, 6 + index)
++            emit(mut records, 20, op)
+             let rank = op & 0x0fffffffu64
+@@ -303,6 +330,6 @@
+             let prev = match op >> 28 {
+-                0 => tree.get(k),
+-                1 => tree.btree_put(k, ((index + 1) << 32) | (rank + 1)),
+-                2 => tree.scan(k, 100),
+-                3 => tree.erase(k),
++                0 => tree.get(mut records, k),
++                1 => tree.btree_put(mut records, k, ((index + 1) << 32) | (rank + 1)),
++                2 => tree.scan(mut records, k, 100),
++                3 => tree.erase(mut records, k),
+                 _ => { return false },
+@@ -314,3 +341,4 @@
+     }
+-    output.push_u64_le(tree.scan(first, limit))
++    output.push_u64_le(tree.scan(mut records, first, limit))
++    for j in 0..records.len() { output.push_u64_le(records[j]) }
+     true
+--- a/cpp/main.cpp
++++ b/cpp/main.cpp
+@@ -10,2 +10,8 @@
+
++static std::vector<uint64_t> events;
++static void emit(uint64_t code, uint64_t val) {
++    events.push_back(code);
++    events.push_back(val);
++}
++
+ constexpr size_t B = 32;
+@@ -50,2 +56,3 @@
+     void reset() {
++        emit(1, 0);
+         cursor = 1;
+@@ -57,2 +64,3 @@
+         size_t p = free_head;
++        emit(p ? 3 : 2, p ? p : cursor);
+         if (p) free_head = pages[p].next;
+@@ -67,2 +75,3 @@
+     void recycle(size_t p) {
++        emit(4, p);
+         pages[p].next = free_head;
+@@ -95,2 +104,3 @@
+         const size_t r = allocate();
++        emit(6, (p << 16) | r);
+         auto& left = pages[p];
+@@ -115,3 +125,5 @@
+         }
+-        return branch && lo ? lo - 1 : lo;
++        const auto result = branch && lo ? lo - 1 : lo;
++        emit(branch ? 18 : 17, pages[p].count * 64 + result);
++        return result;
+     }
+@@ -125,2 +137,3 @@
+     uint64_t get(Key k) const {
++        emit(14, 0);
+         const size_t p = leaf(k);
+@@ -131,2 +144,3 @@
+     uint64_t btree_put(Key k, uint64_t v) {
++        emit(11, v);
+         if (pages[root].count == B) {
+@@ -136,2 +150,3 @@
+             ++height;
++            emit(5, height);
+         }
+@@ -152,2 +167,3 @@
+         if (i < pages[p].count && pages[p].keys[i] == k) {
++            emit(12, v);
+             const uint64_t old = pages[p].values[i];
+@@ -165,2 +181,3 @@
+             if (i == 0) {
++                emit(8, (l << 16) | r);
+                 insert_at(l, pages[l].count, pages[r].keys[0], pages[r].values[0]);
+@@ -168,2 +185,3 @@
+             } else {
++                emit(9, (l << 16) | r);
+                 const size_t last = --pages[l].count;
+@@ -173,2 +191,3 @@
+         } else {
++            emit(10, (l << 16) | r);
+             const size_t first = pages[l].count;
+@@ -185,2 +204,3 @@
+     uint64_t erase(Key k) {
++        emit(13, 0);
+         std::array<size_t, 8> path, slots;
+@@ -211,2 +231,3 @@
+             --height;
++            emit(7, height);
+         }
+@@ -216,2 +237,3 @@
+     uint64_t scan(Key k, size_t limit) const {
++        emit(15, limit);
+         size_t p = leaf(k), i = btree_find(p, k, false);
+@@ -219,3 +241,5 @@
+         while (p && limit) {
++            emit(16, (p << 16)|i);
+             while (i < pages[p].count && limit) {
++                emit(19, pages[p].values[i]);
+                 h = fold(h, pages[p].values[i++]);
+@@ -256,2 +280,3 @@
+             const uint32_t op = word(6 + index);
++            emit(20, op);
+             const uint32_t rank = op & 0x0fffffff;
+@@ -274,2 +299,3 @@
+         for (unsigned j = 0; j < 8; ++j) out.push_back(uint8_t(h >> (8*j)));
++    for (auto x : events) for (unsigned j = 0; j < 8; ++j) out.push_back(uint8_t(x >> (j * 8)));
+     return true;
+--- a/rust/main.rs
++++ b/rust/main.rs
+@@ -1,2 +1,10 @@
+ #![forbid(unsafe_code)]
++
++thread_local! {static EVENTS: std::cell::RefCell<Vec<u8>> = std::cell::RefCell::new(Vec::new());}
++fn emit(code: u64, value: u64) {
++    EVENTS.with_borrow_mut(|data| {
++        data.extend_from_slice(&code.to_le_bytes());
++        data.extend_from_slice(&value.to_le_bytes());
++    });
++}
+
+@@ -61,3 +69,5 @@
+         }
+-        if branch { lo.saturating_sub(1) } else { lo }
++        let result = if branch { lo.saturating_sub(1) } else { lo };
++        emit(if branch { 18 } else { 17 }, (self.count * 64 + result) as u64);
++        result
+     }
+@@ -81,2 +91,3 @@
+     fn reset(&mut self) {
++        emit(1, 0);
+         self.cursor = 1;
+@@ -89,2 +100,3 @@
+         let p = if self.free_head != 0 {
++            emit(3, self.free_head as u64);
+             let p = self.free_head;
+@@ -93,2 +105,3 @@
+         } else {
++            emit(2, self.cursor as u64);
+             let p = self.cursor;
+@@ -106,2 +119,3 @@
+     fn recycle(&mut self, p: usize) {
++        emit(4, p as u64);
+         self.pages[p].next = self.free_head;
+@@ -112,2 +126,3 @@
+         let r = self.allocate();
++        emit(6, ((p << 16) | r) as u64);
+         let [left, right] = self.pages.get_disjoint_mut([p, r]).unwrap();
+@@ -132,2 +147,3 @@
+     fn get(&self, k: K) -> u64 {
++        emit(14, 0);
+         let page = &self.pages[self.leaf(k)];
+@@ -142,2 +158,3 @@
+     fn btree_put(&mut self, k: K, v: u64) -> u64 {
++        emit(11, v);
+         if self.pages[self.root].count == B {
+@@ -148,2 +165,3 @@
+             self.height += 1;
++            emit(5, self.height as u64);
+         }
+@@ -169,2 +187,3 @@
+         if i < page.count && page.keys[i] == k {
++            emit(12, v);
+             return std::mem::replace(&mut page.values[i], v);
+@@ -182,2 +201,3 @@
+             if i == 0 {
++                emit(8, ((l << 16) | r) as u64);
+                 left.insert_at(left.count, right.keys[0], right.values[0]);
+@@ -185,2 +205,3 @@
+             } else {
++                emit(9, ((l << 16) | r) as u64);
+                 left.count -= 1;
+@@ -191,2 +212,3 @@
+         } else {
++            emit(10, ((l << 16) | r) as u64);
+             let end = left.count + right.count;
+@@ -203,2 +225,3 @@
+     fn erase(&mut self, k: K) -> u64 {
++        emit(13, 0);
+         let mut path = [(0usize, 0usize); 8];
+@@ -238,2 +261,3 @@
+             self.height -= 1;
++            emit(7, self.height as u64);
+         }
+@@ -243,2 +267,3 @@
+     fn scan(&self, k: K, mut limit: usize) -> u64 {
++        emit(15, limit as u64);
+         let mut p = self.leaf(k);
+@@ -247,2 +272,3 @@
+         while p != 0 && limit != 0 {
++            emit(16, ((p << 16)|i) as u64);
+             let page = &self.pages[p];
+@@ -250,2 +276,3 @@
+             for &v in &page.values[i..end] {
++                emit(19, v);
+                 h = fold(h, v);
+@@ -300,2 +327,3 @@
+             let op = word(6 + index);
++            emit(20, op as u64);
+             let rank = op & 0x0fffffff;
+@@ -318,2 +346,3 @@
+     out.extend_from_slice(&tree.scan(K::from_rank(0), limit).to_le_bytes());
++    EVENTS.with_borrow(|e| out.extend_from_slice(e));
+     Ok(out)
+--- a/zig/main.zig
++++ b/zig/main.zig
+@@ -1,2 +1,11 @@
+ const std = @import("std");
++
++var records: [10_000_000]u64 = undefined;
++var used: usize = 0;
++fn emit(code: u64, value: u64) void {
++    if (used >= records.len) @panic("trace exhausted");
++    records[used] = code;
++    records[used+1] = value;
++    used += 2;
++}
+ const B = 32;
+@@ -50,2 +59,3 @@
+         fn reset(t: *Self) void {
++            emit(1, 0);
+             t.cursor = 1;
+@@ -58,2 +68,3 @@
+             var p = t.free_head;
++            emit(if (p != 0) 3 else 2, if (p != 0) p else t.cursor);
+             if (p != 0) {
+@@ -72,2 +83,3 @@
+         fn recycle(t: *Self, p: usize) void {
++            emit(4, p);
+             t.pages.items[p].next = t.free_head;
+@@ -94,2 +106,3 @@
+             const r = t.allocate();
++            emit(6, (p << 16) | r);
+             const left = &t.pages.items[p];
+@@ -117,3 +130,5 @@
+             }
+-            return if (branch and lo > 0) lo - 1 else lo;
++            const result = if (branch and lo > 0) lo - 1 else lo;
++            emit(if (branch) 18 else 17, page.count * 64 + result);
++            return result;
+         }
+@@ -130,2 +145,3 @@
+         fn get(t: *const Self, k: Key) u64 {
++            emit(14, 0);
+             const page = &t.pages.items[t.leaf(k)];
+@@ -136,2 +152,3 @@
+         fn btree_put(t: *Self, k: Key, v: u64) u64 {
++            emit(11, v);
+             if (t.pages.items[t.root].count == B) {
+@@ -141,2 +158,3 @@
+                 t.height += 1;
++                emit(5, t.height);
+             }
+@@ -161,2 +179,3 @@
+                 const old = page.values[i];
++                emit(12, v);
+                 page.values[i] = v;
+@@ -175,2 +194,3 @@
+                 if (i == 0) {
++                    emit(8, (parent.values[j] << 16) | r);
+                     insertAt(left, left.count, right.keys[0], right.values[0]);
+@@ -178,2 +198,3 @@
+                 } else {
++                    emit(9, (parent.values[j] << 16) | r);
+                     left.count -= 1;
+@@ -183,2 +204,3 @@
+             } else {
++                emit(10, (parent.values[j] << 16) | r);
+                 const first = left.count;
+@@ -196,2 +218,3 @@
+         fn erase(t: *Self, k: Key) u64 {
++            emit(13, 0);
+             var path: [8]usize = undefined;
+@@ -229,2 +252,3 @@
+                 t.height -= 1;
++                emit(7, t.height);
+             }
+@@ -234,2 +258,3 @@
+         fn scan(t: *const Self, k: Key, limit: usize) u64 {
++            emit(15, limit);
+             var p = t.leaf(k);
+@@ -239,4 +264,6 @@
+             while (p != 0 and left != 0) {
++                emit(16, (p << 16)|i);
+                 const page = &t.pages.items[p];
+                 while (i < page.count and left != 0) {
++                    emit(19, page.values[i]);
+                     h = fold(h, page.values[i]);
+@@ -282,2 +309,3 @@
+             const op = word(input, 6 + index);
++            emit(20, op);
+             const rank = op & 0x0fffffff;
+@@ -298,3 +326,5 @@
+     std.mem.writeInt(u64, out[48..56], tree.scan(T.makeKey(0), limit), .little);
+-    return std.ArrayList(u8).fromOwnedSlice(a, out);
++    var result = std.ArrayList(u8).fromOwnedSlice(a, out);
++    try result.appendSlice(std.mem.sliceAsBytes(records[0..used]));
++    return result;
+ }

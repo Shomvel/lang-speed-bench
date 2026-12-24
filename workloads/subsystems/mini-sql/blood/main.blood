@@ -1,7 +1,6 @@
 namespace bench.mini_sql
 
-fn sql_execute(db: Catalog, src: [u8], q: Query, mut p: Plan, mut out: Vec<u8>) -> bool {
-    let b = Batch {}
+fn sql_execute(db: Catalog, src: [u8], q: Query, mut p: Plan, mut b: Batch, mut out: Vec<u8>) -> bool {
     for i in 0..p.joins.len() {
         let table = p.joins[i].table
         if !sql_build(db, src, p.scans[table], mut p.joins[i], mut b) { return false }
@@ -33,12 +32,13 @@ pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {
     if !db.load(mut reader, input) { return false }
     let n = reader.uint(input)
     if n == 0 || n > 64 { return false }
+    let batch = Batch {}
     for _ in 0..n {
         let sql = reader.text(input)
         let q = Query {}
         if !reader.ok || !q.parse(input, sql) { return false }
         let plan = Plan {}
-        if !plan.bind(db, input, mut q) || !sql_execute(db, input, q, mut plan, mut output) { return false }
+        if !plan.bind(db, input, mut q) || !sql_execute(db, input, q, mut plan, mut batch, mut output) { return false }
     }
     reader.pos == input.len()
 }

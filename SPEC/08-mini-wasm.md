@@ -17,6 +17,11 @@ value, copy-sign and bit reinterpretation operate on raw bits. Resource limits
 are 1,024 frames, 262,144 stack slots, 65,536 parameters plus locals per
 function, 1,048,576 table slots, a 256 MiB byte arena and 500 million lowered
 instructions per invocation. A failed memory growth returns -1.
+The arena and table limits apply between script resets. A rejected module
+does not publish exports; storage already allocated while loading it still
+counts toward these limits until reset. The timed script stops on any error.
+Use idiomatic dispatch and stack operations. Math-library errno is not an
+observable Wasm result; this does not permit fast math, reassociation or FMA.
 
 ## Cases
 
@@ -66,6 +71,24 @@ To regenerate them, put WABT 1.0.41 and Node.js 22 on PATH and run
 `python3 workloads/subsystems/mini-wasm/rebuild.py` with network access.
 It checks both upstream downloads and normalizes legacy NaN assertion syntax
 before conversion. Compare the printed uncompressed hashes with the locks.
+
+For a separate, untimed regression, install WABT 1.0.41 and run
+[`python3 -B tests/wasm_edges.py BIN [BIN ...]`](../tests/wasm_edges.py)
+from the repository root. This generates two live instances locally. It
+checks all 23 scalar loads and stores, unaligned and end-of-page accesses,
+growth with a neighboring memory, branch tables, indirect calls, traps
+and the 1,024-frame boundary. The Python reference constructs the expected
+249 calls and four whole-memory snapshots independently. The test checks
+the locked fixture digests, compares every output byte in `spec` mode and
+requires an empty output and exit status 2 on the first trap in `run` mode.
+It is separate from the two checks per build in the measured suite.
+
+The [untimed CoreMark trace](../results/diagnostics/paired-v2/traces/)
+compares decoded opcodes, program counters, stack heights and frame depths
+across all five builds. The 14,922,339-event stream matches the [v1
+digest](../results/diagnostics/implementation/wasm-trace.md). These are
+interpreter steps, including 1,069,020 loads and 284,882 stores, not
+retired host instructions.
 
 The transformed WebAssembly test data and CoreMark module are distributed
 under the [Apache License 2.0](../workloads/subsystems/mini-wasm/WebAssembly.LICENSE).

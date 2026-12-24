@@ -97,6 +97,7 @@ class Solver {
             if (previous < last.level) {
                 trail.backtrack(previous);
                 pending.clear();
+                pending.reserve(clauses.size());
                 for (size_t id = 0; id < clauses.size(); ++id)
                     pending.push_back(id);
                 if (derived)

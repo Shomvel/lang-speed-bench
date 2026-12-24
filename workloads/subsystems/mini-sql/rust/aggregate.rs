@@ -75,11 +75,11 @@ impl Groups {
         for i in 0..b.n {
             let g = self.lookup(p, b, i);
             g.count += 1;
-            for (k, f) in p.fields.iter().enumerate() {
+            for ((value, column), f) in g.values.iter_mut().zip(&b.results).zip(&p.fields) {
                 match f.agg {
-                    Agg::Count => g.values[k] = g.count.into(),
+                    Agg::Count => *value = g.count.into(),
                     Agg::Key => (),
-                    _ => g.values[k] += b.results[k][i],
+                    _ => *value += column[i],
                 }
             }
         }
@@ -149,7 +149,7 @@ impl Groups {
                 if g.count == 0 && f.agg != Agg::Count {
                     out.extend_from_slice(b"NULL");
                 } else if f.text {
-                    out.extend_from_slice(db.dict[x as usize]);
+                    out.extend_from_slice(db.dict[x as usize].as_bytes());
                 } else if f.agg == Agg::Avg {
                     let scaled = x as f64 / g.count as f64 * 10000.0 + 0.5;
                     if x < 0 || scaled >= Cell::MAX as f64 {

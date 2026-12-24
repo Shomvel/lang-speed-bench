@@ -3,282 +3,294 @@ namespace bench.btree
 const B: u64 = 32
 const INITIAL: u64 = 0xcbf29ce484222325u64
 
-@derive(Copy)
-struct Key {
+fn fold(h: u64, v: u64) -> u64 {
+    std.u64.wrapping_mul(h ^ v, 0x100000001b3u64)
+}
+
+trait Key {
+    fn from_rank(rank: u64) -> Self from {};
+}
+
+impl Key for u64 {
+    fn from_rank(rank: u64) -> u64 {
+        (rank << 32) | ((rank * 0x9e3779b1u64) & 0xffffffffu64)
+    }
+}
+
+@derive(Copy, Eq, Ord)
+struct Key16 {
     hi: u64,
     lo: u64,
 }
 
-struct Tree {
-    width: u64,
-    stride: u64,
-    a: Vec<u64>,
+impl Key for Key16 {
+    fn from_rank(rank: u64) -> Key16 {
+        let suffix = rank * 0x9e3779b1u64
+        Key16 { hi: rank >> 8, lo: ((rank & 255) << 56) | (suffix & 0x00ffffffffffffffu64) }
+    }
+}
+
+struct Page<K> {
+    count: u64 = 0,
+    next: u64 = 0,
+    keys: [K; 32],
+    values: [u64; 32] = [0u64; 32],
+}
+
+fn empty_page<K: Key + std.Copy>() -> Page<K> {
+    let zero: K = Key.from_rank(0)
+    Page<K> { keys: [zero; 32] }
+}
+
+fn Page.insert_at<K: std.Copy>(mut page: Page<K>, i: u64, k: K, v: u64) {
+    let n = page.count - i
+    std.slice.copy_within(mut page.keys, i + 1, i, n)
+    std.slice.copy_within(mut page.values, i + 1, i, n)
+    page.keys[i] = k
+    page.values[i] = v
+    page.count += 1
+}
+
+fn Page.remove_at<K: std.Copy>(mut page: Page<K>, i: u64) {
+    page.count -= 1
+    let n = page.count - i
+    std.slice.copy_within(mut page.keys, i, i + 1, n)
+    std.slice.copy_within(mut page.values, i, i + 1, n)
+}
+
+// Keep equality on the borrowed page: a nested Vec field as the left
+// operand of generic == can materialize the entire page before indexing.
+fn Page.key_eq<K: std.Eq>(page: Page<K>, i: u64, k: K) -> bool {
+    page.keys[i] == k
+}
+
+// Branches store exact subtree minima. Search for the last minimum <= k,
+// or for the first key >= k at a leaf.
+fn Page.btree_find<K: std.Ord>(page: Page<K>, k: K, branch: bool) -> u64 {
+    let lo = 0u64
+    let hi = page.count
+    while lo < hi {
+        let m = (lo + hi) / 2
+        let advance = if branch { !(k < page.keys[m]) } else { page.keys[m] < k }
+        if advance { lo = m + 1 } else { hi = m }
+    }
+    if branch && lo != 0 { lo - 1 } else { lo }
+}
+
+struct Tree<K> {
+    pages: Vec<Page<K>>,
     root: u64 = 0,
     height: u64 = 0,
     free_head: u64 = 0,
     cursor: u64 = 0,
 }
 
-fn fold(h: u64, v: u64) -> u64 {
-    std.u64.wrapping_mul(h ^ v, 0x100000001b3u64)
-}
-
-fn less(x: Key, y: Key) -> bool {
-    x.hi < y.hi || (x.hi == y.hi && x.lo < y.lo)
-}
-
-fn same(x: Key, y: Key) -> bool { x.hi == y.hi && x.lo == y.lo }
-
-fn make_key(width: u64, rank: u64) -> Key {
-    let suffix = rank * 0x9e3779b1u64
-    if width == 1 {
-        return Key { hi: (rank << 32) | (suffix & 0xffffffffu64), lo: 0 }
-    }
-    Key { hi: rank >> 8, lo: ((rank & 255) << 56) | (suffix & 0x00ffffffffffffffu64) }
-}
-
-fn Tree.allocate(mut t: Tree) -> u64 {
+fn Tree.allocate<K: Key + std.Copy>(mut t: Tree<K>) -> u64 {
     let p = t.free_head
     if p != 0 {
-        t.free_head = t.a[p+1]
+        t.free_head = t.pages[p].next
     } else {
         p = t.cursor
-        t.cursor += t.stride
+        t.cursor += 1
+        if p == t.pages.len() { t.pages.push(empty_page<K>()) }
     }
-    t.a[p] = 0
-    t.a[p+1] = 0
+    t.pages[p].count = 0
+    t.pages[p].next = 0
     p
 }
 
-fn Tree.reset(mut t: Tree) {
-    t.cursor = t.stride
+fn Tree.reset<K: Key + std.Copy>(mut t: Tree<K>) {
+    t.cursor = 1
     t.height = 0
     t.free_head = 0
     let root = t.allocate()
     t.root = root
 }
 
-fn Tree.recycle(mut t: Tree, p: u64) {
-    t.a[p+1] = t.free_head
+fn Tree.recycle<K>(mut t: Tree<K>, p: u64) {
+    t.pages[p].next = t.free_head
     t.free_head = p
 }
 
-fn Tree.key(t: Tree, p: u64, i: u64) -> Key {
-    let k = p + 2 + t.width * i
-    Key { hi: t.a[k], lo: if t.width == 2 { t.a[k+1] } else { 0u64 } }
-}
-
-fn Tree.set_key(mut t: Tree, p: u64, i: u64, k: Key) {
-    let at = p + 2 + t.width * i
-    t.a[at] = k.hi
-    if t.width == 2 { t.a[at+1] = k.lo }
-}
-
-fn Tree.value(t: Tree, p: u64, i: u64) -> u64 {
-    t.a[p + t.stride - B + i]
-}
-
-fn Tree.copy_slot(mut t: Tree, dst: u64, i: u64, src: u64, j: u64) {
-    let k = t.key(src,j)
-    let v = t.value(src,j)
-    t.set_key(dst,i,k)
-    t.a[dst + t.stride - B + i] = v
-}
-
-fn Tree.insert_at(mut t: Tree, p: u64, i: u64, k: Key, v: u64) {
-    let j = t.a[p]
-    while j > i {
-        t.copy_slot(p,j,p,j-1)
-        j -= 1
-    }
-    t.set_key(p,i,k)
-    t.a[p + t.stride - B + i] = v
-    t.a[p] += 1
-}
-
-fn Tree.remove_at(mut t: Tree, p: u64, i: u64) {
-    t.a[p] -= 1
-    let end = t.a[p]
-    for j in i..end { t.copy_slot(p,j,p,j+1) }
-}
-
-fn Tree.split(mut t: Tree, p: u64) -> u64 {
+fn Tree.split<K: Key + std.Copy>(mut t: Tree<K>, p: u64) -> u64 {
     let r = t.allocate()
-    for j in 0..B/2 { t.copy_slot(r,j,p,B/2+j) }
-    t.a[p] = B/2
-    t.a[r] = B/2
-    t.a[r+1] = t.a[p+1]
-    t.a[p+1] = r
+    let keys = t.pages[p].keys
+    let values = t.pages[p].values
+    let _ = std.slice.copy_from(mut t.pages[r].keys[0..B/2], keys[B/2..B])
+    let _ = std.slice.copy_from(mut t.pages[r].values[0..B/2], values[B/2..B])
+    t.pages[p].count = B/2
+    t.pages[r].count = B/2
+    t.pages[r].next = t.pages[p].next
+    t.pages[p].next = r
     r
 }
 
-fn Tree.btree_find(t: Tree, p: u64, k: Key, branch: bool) -> u64 {
-    let lo = 0u64
-    let hi = t.a[p]
-    while lo < hi {
-        let m = (lo + hi) / 2
-        let q = t.key(p, m)
-        let advance = if branch { !less(k, q) } else { less(q, k) }
-        if advance { lo = m + 1 } else { hi = m }
-    }
-    if branch && lo != 0 { lo - 1 } else { lo }
-}
-
-fn Tree.leaf(t: Tree, k: Key) -> u64 {
+fn Tree.leaf<K: std.Ord>(t: Tree<K>, k: K) -> u64 {
     let p = t.root
-    for _ in 0..t.height { p = t.value(p, t.btree_find(p, k, true)) }
+    for _ in 0..t.height {
+        let i = t.pages[p].btree_find(k, true)
+        p = t.pages[p].values[i]
+    }
     p
 }
 
-fn Tree.get(t: Tree, k: Key) -> u64 {
+fn Tree.get<K: std.Ord + std.Eq>(t: Tree<K>, k: K) -> u64 {
     let p = t.leaf(k)
-    let i = t.btree_find(p, k, false)
-    if i < t.a[p] && same(t.key(p, i), k) { t.value(p, i) } else { 0u64 }
+    let i = t.pages[p].btree_find(k, false)
+    if i < t.pages[p].count && t.pages[p].key_eq(i, k) { t.pages[p].values[i] } else { 0u64 }
 }
 
-fn Tree.btree_put(mut t: Tree, k: Key, v: u64) -> u64 {
-    if t.a[t.root] == B {
+fn Tree.btree_put<K: Key + std.Copy + std.Ord + std.Eq>(mut t: Tree<K>, k: K, v: u64) -> u64 {
+    if t.pages[t.root].count == B {
         let old = t.root
-        let first = t.key(old, 0)
+        let first = t.pages[old].keys[0]
         let root = t.allocate()
         t.root = root
-        t.insert_at(root, 0, first, old)
+        t.pages[root].insert_at(0, first, old)
         t.height += 1
     }
     let p = t.root
     let levels = t.height
     for _ in 0..levels {
-        let i = t.btree_find(p, k, true)
-        let child = t.value(p, i)
-        if t.a[child] == B {
+        let i = t.pages[p].btree_find(k, true)
+        let child = t.pages[p].values[i]
+        if t.pages[child].count == B {
             let r = t.split(child)
-            let pivot = t.key(r, 0)
-            t.insert_at(p, i+1, pivot, r)
-            if !less(k, pivot) { child = r }
+            let pivot = t.pages[r].keys[0]
+            t.pages[p].insert_at(i+1, pivot, r)
+            if !(k < pivot) { child = r }
         }
-        if i == 0 && less(k, t.key(p, 0)) { t.set_key(p, 0, k) }
+        if i == 0 && k < t.pages[p].keys[0] { t.pages[p].keys[0] = k }
         p = child
     }
-    let i = t.btree_find(p, k, false)
-    if i < t.a[p] && same(t.key(p, i), k) {
-        let old = t.value(p, i)
-        t.a[p + t.stride - B + i] = v
+    let i = t.pages[p].btree_find(k, false)
+    if i < t.pages[p].count && t.pages[p].key_eq(i, k) {
+        let old = t.pages[p].values[i]
+        t.pages[p].values[i] = v
         return old
     }
-    t.insert_at(p, i, k, v)
+    t.pages[p].insert_at(i, k, v)
     0
 }
 
-fn Tree.rebalance(mut t: Tree, parent: u64, i: u64) {
+fn Tree.rebalance<K: std.Copy>(mut t: Tree<K>, parent: u64, i: u64) {
     let j = if i > 0 { i - 1 } else { 0u64 }
-    let l = t.value(parent, j)
-    let r = t.value(parent, j+1)
-    if t.a[l] + t.a[r] >= B {
+    let l = t.pages[parent].values[j]
+    let r = t.pages[parent].values[j+1]
+    if t.pages[l].count + t.pages[r].count >= B {
         if i == 0 {
-            let end = t.a[l]
-            let k = t.key(r, 0)
-            let v = t.value(r, 0)
-            t.insert_at(l, end, k, v)
-            t.remove_at(r, 0)
+            let end = t.pages[l].count
+            let k = t.pages[r].keys[0]
+            let v = t.pages[r].values[0]
+            t.pages[l].insert_at(end, k, v)
+            t.pages[r].remove_at(0)
         } else {
-            t.a[l] -= 1
-            let last = t.a[l]
-            let k = t.key(l, last)
-            let v = t.value(l, last)
-            t.insert_at(r, 0, k, v)
+            t.pages[l].count -= 1
+            let last = t.pages[l].count
+            let k = t.pages[l].keys[last]
+            let v = t.pages[l].values[last]
+            t.pages[r].insert_at(0, k, v)
         }
-        let pivot = t.key(r, 0)
-        t.set_key(parent, j+1, pivot)
+        let pivot = t.pages[r].keys[0]
+        t.pages[parent].keys[j+1] = pivot
     } else {
-        let first = t.a[l]
-        let n = t.a[r]
-        for s in 0..n { t.copy_slot(l, first+s, r, s) }
-        t.a[l] += n
-        t.a[l+1] = t.a[r+1]
+        let first = t.pages[l].count
+        let n = t.pages[r].count
+        let keys = t.pages[r].keys
+        let values = t.pages[r].values
+        let _ = std.slice.copy_from(mut t.pages[l].keys[first..first+n], keys[0..n])
+        let _ = std.slice.copy_from(mut t.pages[l].values[first..first+n], values[0..n])
+        t.pages[l].count += n
+        t.pages[l].next = t.pages[r].next
         t.recycle(r)
-        t.remove_at(parent, j+1)
+        t.pages[parent].remove_at(j+1)
     }
-    let min_key = t.key(l, 0)
-    t.set_key(parent, j, min_key)
+    let min_key = t.pages[l].keys[0]
+    t.pages[parent].keys[j] = min_key
 }
 
-fn Tree.erase(mut t: Tree, k: Key) -> u64 {
+fn Tree.erase<K: std.Copy + std.Ord + std.Eq>(mut t: Tree<K>, k: K) -> u64 {
     let path = [0u64; 8]
     let slots = [0u64; 8]
     let p = t.root
     for d in 0..t.height {
         path[d] = p
-        slots[d] = t.btree_find(p, k, true)
-        p = t.value(p, slots[d])
+        slots[d] = t.pages[p].btree_find(k, true)
+        p = t.pages[p].values[slots[d]]
     }
-    let i = t.btree_find(p, k, false)
-    if i == t.a[p] || !same(t.key(p, i), k) { return 0 }
-    let old = t.value(p, i)
-    t.remove_at(p, i)
+    let i = t.pages[p].btree_find(k, false)
+    if i == t.pages[p].count || !t.pages[p].key_eq(i, k) { return 0 }
+    let old = t.pages[p].values[i]
+    t.pages[p].remove_at(i)
     let depth = t.height
     while depth != 0 {
         depth -= 1
         let parent = path[depth]
         let pos = slots[depth]
-        if t.a[p] < B/2 {
+        if t.pages[p].count < B/2 {
             t.rebalance(parent, pos)
         } else {
-            let min_key = t.key(p, 0)
-            if same(t.key(parent, pos), min_key) { break }
-            t.set_key(parent, pos, min_key)
+            let min_key = t.pages[p].keys[0]
+            if t.pages[parent].key_eq(pos, min_key) { break }
+            t.pages[parent].keys[pos] = min_key
             if pos != 0 { break }
         }
         p = parent
     }
-    if t.height > 0 && t.a[t.root] == 1 {
+    if t.height > 0 && t.pages[t.root].count == 1 {
         let old_root = t.root
-        t.root = t.value(old_root, 0)
+        t.root = t.pages[old_root].values[0]
         t.recycle(old_root)
         t.height -= 1
     }
     old
 }
 
-fn Tree.scan(t: Tree, k: Key, limit: u64) -> u64 {
+fn Tree.scan<K: std.Ord>(t: Tree<K>, k: K, limit: u64) -> u64 {
     let p = t.leaf(k)
-    let i = t.btree_find(p, k, false)
+    let i = t.pages[p].btree_find(k, false)
     let left = limit
     let h = INITIAL
     while p != 0 && left != 0 {
-        while i < t.a[p] && left != 0 {
-            h = fold(h, t.value(p, i))
-            i += 1
-            left -= 1
-        }
-        p = t.a[p+1]
+        let n = t.pages[p].count - i
+        if n > left { n = left }
+        h = scan_values(t.pages[p].values[i..i+n], h)
+        left -= n
+        p = t.pages[p].next
         i = 0
     }
     h
 }
 
-fn word(input: [u8], i: u64) -> u64 {
-    let p = 4 * i
-    input[p].to_u64() | (input[p+1].to_u64() << 8) |
-        (input[p+2].to_u64() << 16) | (input[p+3].to_u64() << 24)
+fn scan_values(values: [u64], initial: u64) -> u64 {
+    let h = initial
+    for i in 0..values.len() { h = fold(h, values[i]) }
+    h
 }
 
-pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {
-    let width = if mode == "u64" { 1u64 } else if mode == "key16" { 2u64 } else { return false }
+fn word(input: [u8], i: u64) -> u64 {
+    std.bytes.load_u32_le(input, 4 * i).to_u64()
+}
+
+fn replay<K: Key + std.Copy + std.Ord + std.Eq>(input: [u8], mut output: Vec<u8>) -> bool {
     if input.len() < 24 || word(input, 0) != 0x32335442 { return false }
     let n = word(input, 1)
     let counts: [u64; 4] = [word(input, 2), word(input, 3), word(input, 4), word(input, 5)]
     if n == 0 || n > 10000000 || counts[2] > 1000000 ||
         input.len() != 4 * (6 + n + counts[0] + counts[1] + counts[2] + counts[3]) { return false }
     let limit = n + counts[2]
-    let stride = 2 + B * (width + 1)
-    let tree = Tree { width, stride, a: Vec.filled((limit / 15 + 18) * stride, 0u64) }
+    let tree = Tree<K> { pages: Vec.with_capacity<Page<K>>(limit / 15 + 18) }
+    tree.pages.push(empty_page<K>()) // Page zero is the null link.
+    let first: K = Key.from_rank(0)
     for order in 0u64..2u64 {
         tree.reset()
         for i in 0..n {
             let rank = if order == 0 { i } else { word(input, 6 + i) }
-            if rank >= n || tree.btree_put(make_key(width, rank), rank + 1) != 0 { return false }
+            if rank >= n { return false }
+            let k: K = Key.from_rank(rank)
+            if tree.btree_put(k, rank + 1) != 0 { return false }
         }
-        output.push_u64_le(tree.scan(make_key(width, 0), limit))
+        output.push_u64_le(tree.scan(first, limit))
     }
     let index = n
     for phase in 0u64..4u64 {
@@ -287,7 +299,7 @@ pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {
             let op = word(input, 6 + index)
             let rank = op & 0x0fffffffu64
             if rank >= limit { return false }
-            let k = make_key(width, rank)
+            let k: K = Key.from_rank(rank)
             let prev = match op >> 28 {
                 0 => tree.get(k),
                 1 => tree.btree_put(k, ((index + 1) << 32) | (rank + 1)),
@@ -300,6 +312,12 @@ pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {
         }
         output.push_u64_le(h)
     }
-    output.push_u64_le(tree.scan(make_key(width, 0), limit))
+    output.push_u64_le(tree.scan(first, limit))
     true
+}
+
+pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {
+    if mode == "u64" { return replay<u64>(input, mut output) }
+    if mode == "key16" { return replay<Key16>(input, mut output) }
+    false
 }

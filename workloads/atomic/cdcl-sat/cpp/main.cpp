@@ -109,7 +109,7 @@ struct Solver {
             }
         }
         cursor = trail.size();
-        limits.resize(depth);
+        limits.erase(limits.begin() + depth, limits.end());
     }
 
     // Clause layout: length, next[0], next[1], literals...
@@ -138,10 +138,12 @@ struct Solver {
                 Word off = watch / 2, slot = watch & 1;
                 Word link = off + 1 + slot, next = arena[link], base = off + 3;
                 Word other = arena[base + (1 - slot)];
-                if (state(other) != 1) {
+                const Word other_state = state(other);
+                if (other_state != 1) {
+                    const Word length = arena[off];
                     Word k = 2;
-                    while (k < arena[off] && state(arena[base + k]) == 2) ++k;
-                    if (k < arena[off]) {
+                    while (k < length && state(arena[base + k]) == 2) ++k;
+                    if (k < length) {
                         Word fresh = arena[base + k];
                         arena[base + slot] = fresh;
                         arena[base + k] = lit;
@@ -152,7 +154,7 @@ struct Solver {
                         watch = next;
                         continue;
                     }
-                    if (state(other) == 2) return off;
+                    if (other_state == 2) return off;
                     assign(other, off);
                 }
                 prev = link;
@@ -169,7 +171,7 @@ struct Solver {
         learned.push_back(0);
         Word count = 0, idx = trail.size(), back = 0, pivot;
         do {
-            for (Word j = 0; j < arena[off]; ++j) {
+            for (Word j = 0, length = arena[off]; j < length; ++j) {
                 Word lit = arena[off + 3 + j], v = lit / 2;
                 if (!level[v] || stamp[v] == conflicts) continue;
                 stamp[v] = conflicts;
@@ -209,7 +211,7 @@ struct Solver {
             }
             src += size;
         }
-        arena.resize(dst);
+        arena.erase(arena.begin() + dst, arena.end());
         for (auto& h : head) h = 0;
         for (Word p = 1; p < dst; p += arena[p] + 3)
             if (arena[p] >= 2) attach(p);

@@ -1,4 +1,4 @@
-"""Byte oracle and wrk lifecycle. All services remain on guest loopback."""
+"""Wire oracle and closed-loop HTTP client lifecycle. All services remain on guest loopback."""
 from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
 from contextlib import ExitStack
@@ -13,13 +13,16 @@ import subprocess
 import tempfile
 import time
 
-from harness.measure import hwm, pinned, reap, totals
+from harness.measure import cpu_list, hwm, map_cpus, pinned, probes, reap, totals
 from harness.build import digest
 
-PIPELINE = Path(__file__).resolve().parents[1] / "pipeline.lua"
+CLIENT = Path(__file__).resolve().parents[1] / "latency.cpp"
+WINDOW_NS = 2_000_000_000
 LATENCY_COUNT = 16384
+LATENCY_WARMUPS = 32
 CASES = [dict(name=f"http/{route}/{workers}w", slug="http", cores=workers, route=route,
-              connections=1 if route == "health" else 16, pipeline=1 if route == "health" else 16)
+              connections=1 if route == "health" else 64, pipeline=1 if route == "health" else 32,
+              latency_pipeline=1 if route == "health" else 16)
          for workers in (1, 4) for route in ("plaintext", "json", "health")]
 
 
@@ -79,12 +82,13 @@ def sockets(p):
 
 
 class Server:
-    def __init__(self, binary, workers):
+    def __init__(self, binary, workers, *, dev=False):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
         self.binary = binary
-        self.cpus = [2] if workers == 1 else [0, 1, 2, 3]
+        raw = [2] if workers == 1 else [0, 1, 2, 3]
+        self.cpus = map_cpus(raw, dev=dev)
         self.procs = []
         self.stream = tempfile.TemporaryFile()
 
@@ -131,7 +135,7 @@ class Server:
             peaks = [hwm(p.pid) for p in self.procs]
             if any(not peak for peak in peaks):
                 raise RuntimeError("server exited during test")
-            rows = []
+            per_pid = {}
             live = {p.pid: p for p in self.procs}
             while live:
                 exchange(self.port, request("__stop"), response("health", True))
@@ -148,16 +152,18 @@ class Server:
                     raise RuntimeError("unexpected HTTP worker exit")
                 proc = dead[0]
                 del live[proc.pid]
-                rows.append(reap(proc))
+                per_pid[proc.pid] = reap(proc)
                 if proc.returncode:
                     raise RuntimeError(f"HTTP exit {proc.returncode}")
             self.stream.seek(0)
             if diag := self.stream.read(512):
                 raise RuntimeError(f"unexpected HTTP stdout/stderr: {diag!r}")
             # wait4 would include the Python harness's pre-exec image here.
+            rows = [per_pid[p.pid] for p in self.procs]
             usage = totals(rows)
             del usage["maxrss_kib"]
-            self.stats = dict(worker_peaks_kib=peaks, peak_rss_kib=sum(peaks), **usage)
+            self.stats = dict(worker_peaks_kib=peaks, peak_rss_kib=sum(peaks),
+                              worker_cpu_s=[r["user_s"] + r["system_s"] for r in rows], **usage)
         finally:
             self.cleanup()
 
@@ -189,7 +195,11 @@ def protocol(server):
         b"GET /\xff HTTP/1.1\r\nHost: x\r\n\r\n", b"GET /#x HTTP/1.1\r\nHost: x\r\n\r\n",
         b"GET http://x/ HTTP/1.1\r\nHost: x\r\n\r\n", exact[:-4] + b"a\r\n\r\n", b"a" * 8192,
     ]
-    for field in [b"Host: y", b" foo: z", b"Content-Length: 1", b"Content-Length: x",
+    for line in [b"GET/health HTTP/1.1", b"GET  /health HTTP/1.1", b"GET /health  HTTP/1.1",
+                 b"GET /healthHTTP/1.1", b"GET /health HTTP/1.11"]:
+        invalid.append(line + b"\r\nHost: x\r\n\r\n")
+    for field in [b"Missing-colon", b": empty-name", b"X: \vbad", b"X: bad\f", b"X: a\x00b",
+                  b"Host: y", b" foo: z", b"Content-Length: 1", b"Content-Length: x",
                   b"Content-Length:", b"Content-Length: 0001",
                   b"Content-Length: 0\r\nContent-Length: 0", b"X: \x7f",
                   b"Transfer-Encoding: chunked", b"Bad[Name: y"]:
@@ -200,6 +210,16 @@ def protocol(server):
     test(b"GET /json HTTP/1.1\r\nhoST:\tx\r\nContent-Length: 000\r\n"
          b"cOnNection: Keep-Alive,  CLOse, upgrade\r\n\r\n" + request("plaintext"),
          response("json", True))
+    test(request("", True), response("missing", True))
+    test(head + b"Host:\t example.test \t\r\n!#$%&'*+-.^_\x60|~: ok\r\nContent-Length: 00\r\n"
+         b"Connection: close\r\nConnection: Keep-alive\r\n\r\n" + request("json"),
+         response("health", True))
+    with connect(port) as sock:
+        last = request("plaintext", True)
+        sock.sendall(request("json") * 16 + last[:12])
+        transcript.update(read(sock, response("json") * 16))
+        sock.sendall(last[12:])
+        transcript.update(read(sock, response("plaintext", True), True))
     routes = ["health", "plaintext", "json", "missing"] * 274
     test(b"".join(map(request, routes)) + request("health", True),
          b"".join(map(response, routes)) + response("health", True))
@@ -218,17 +238,18 @@ def protocol(server):
     return dict(accepted=accepted, sha256=transcript.hexdigest(), malformed=len(invalid))
 
 
-def check(bins, checks):
+def check(bins, checks, *, dev=False):
     for workers in (1, 4):
         variants = {}
         for name, binary in bins.items():
-            with Server(binary, workers) as server:
+            with Server(binary, workers, dev=dev) as server:
                 result = protocol(server)
             variants[name] = dict(**result, exit=[p.returncode for p in server.procs])
         if len({x["sha256"] for x in variants.values()}) != 1:
             raise ValueError("inconsistent HTTP transcript")
+        ref = "cpp" if "cpp" in variants else next(iter(variants))
         checks.append(dict(workload="http", mode="protocol", cores=workers, variants=variants,
-                           sha256=variants["cpp"]["sha256"], reject=False))
+                           sha256=variants[ref]["sha256"], reject=False))
     return [case.copy() for case in CASES]
 
 
@@ -243,19 +264,24 @@ def parse_wrk(text):
 
 
 def prepare(scratch, cases):
-    """The latency probe is a separate client, never part of a contender."""
+    """Build the one load generator shared by every server."""
     client = scratch / "latency"
     cmd = ["clang++", "-std=c++20", "-O3", "-pthread", "-fno-exceptions", "-fno-rtti",
-           str(PIPELINE.with_name("latency.cpp")), "-o", str(client)]
+           str(CLIENT), "-o", str(client)]
     subprocess.run(cmd, check=True, timeout=120)
     for case in cases:
         case["client"] = client
         for label, fn in [("request", request), ("response", response)]:
-            path = scratch / (case["route"] + "." + label)
-            path.write_bytes(fn(case["route"]) * case["pipeline"])
-            case[label] = path
+            for prefix, size in [("", case["latency_pipeline"]), ("throughput_", case["pipeline"])]:
+                path = scratch / f"{case['route']}.{prefix}{label}"
+                path.write_bytes(fn(case["route"]) * size)
+                case[prefix + label] = path
     return dict(command=cmd, sha256=digest(client), samples=LATENCY_COUNT,
-                bucket_ns=100, method="closed loop, nearest rank, upper bucket edge")
+                bucket_ns=100, method="closed loop, nearest rank, upper bucket edge",
+                throughput_ns=WINDOW_NS, warmup_batches_per_connection=LATENCY_WARMUPS,
+                client_cpus=[4, 5, 6, 7], cases={c["name"]: dict(connections=c["connections"],
+                    pipeline=c["pipeline"], latency_pipeline=c["latency_pipeline"],
+                    threads=min(4, c["connections"])) for c in cases})
 
 
 def percentile(histogram):
@@ -274,11 +300,13 @@ def percentile(histogram):
     return p99
 
 
-def latency(binary, case):
+def latency(binary, case, *, dev=False):
     clients = case["connections"]
-    with Server(binary, case["cores"]) as server:
-        args = ["taskset", "-c", "4-7", case["client"], str(server.port), str(min(clients, 4)),
-                str(clients), str(LATENCY_COUNT // clients), case["request"], case["response"]]
+    client_cpus = cpu_list(map_cpus([4, 5, 6, 7], dev=dev)) if dev else "4-7"
+    with Server(binary, case["cores"], dev=dev) as server:
+        args = ["taskset", "-c", client_cpus, case["client"], str(server.port), str(min(clients, 4)),
+                str(clients), str(LATENCY_COUNT // clients), case["request"], case["response"],
+                str(LATENCY_WARMUPS)]
         result = subprocess.run(args, capture_output=True, check=True, timeout=15)
     if result.stderr or len(result.stdout) != 8 * LATENCY_COUNT:
         raise ValueError(f"bad latency capture: {len(result.stdout)} bytes, {result.stderr[:200]!r}")
@@ -287,18 +315,32 @@ def latency(binary, case):
     return dict(p99_us=percentile(histogram), latency_100ns=histogram)
 
 
-def sample(binary, case, events=None):
-    with Server(binary, case["cores"]) as server, tempfile.TemporaryFile() as perf_data:
+def parse_throughput(raw, case):
+    """The native client drains and validates one unscored batch per connection."""
+    m = re.fullmatch(r"([1-9]\d*) ([1-9]\d*) ([1-9]\d*)\n", raw)
+    if not m:
+        raise ValueError("invalid throughput receipt")
+    batches, window, cpu = map(int, m.groups())
+    if window != WINDOW_NS:
+        raise ValueError("wrong throughput window")
+    requests = batches * case["pipeline"]
+    return dict(requests=requests, rps=requests * 1e9 / window,
+                client_cpu_s=cpu / 1e9, client_cores=cpu / window,
+                drained_requests=case["connections"] * case["pipeline"])
+
+
+def sample(binary, case, events=None, *, dev=False):
+    client_cpus = cpu_list(map_cpus([4, 5, 6, 7], dev=dev)) if dev else "4-7"
+    with Server(binary, case["cores"], dev=dev) as server, tempfile.TemporaryFile() as perf_data:
         proc = None
         if events:
             ids = ",".join(str(p.pid) for p in server.procs)
-            proc = subprocess.Popen(["taskset", "-c", "4-7", "perf", "stat", "-x,", "-e",
+            proc = subprocess.Popen(["taskset", "-c", client_cpus, "perf", "stat", "-x,", "-e",
                                      ",".join(events), "-p", ids], stderr=perf_data)
             time.sleep(.15)
         clients = case["connections"]
-        args = ["taskset", "-c", "4-7", "wrk", "-t", str(min(clients, 4)),
-                "-c", str(clients), "-d", "2s", "-s", PIPELINE,
-                f"http://127.0.0.1:{server.port}/{case['route']}", "--", str(case["pipeline"])]
+        args = ["taskset", "-c", client_cpus, case["client"], str(server.port), str(min(clients, 4)),
+                str(clients), "throughput", case["throughput_request"], case["throughput_response"]]
         try:
             start = time.monotonic_ns()
             job = subprocess.run(args, text=True, capture_output=True, timeout=15, check=True)
@@ -308,8 +350,8 @@ def sample(binary, case, events=None):
                 proc.send_signal(signal.SIGINT)
                 proc.wait(timeout=10)
         if job.stderr:
-            raise ValueError(f"wrk diagnostic: {job.stderr}")
-        load = parse_wrk(job.stdout)
+            raise ValueError(f"throughput diagnostic: {job.stderr}")
+        load = parse_throughput(job.stdout, case)
         if proc:
             perf_data.seek(0)
             text = perf_data.read().decode()
@@ -317,5 +359,11 @@ def sample(binary, case, events=None):
                         if len(f := line.split(",")) > 2 and f[0].isdigit()}
             if not set(events).issubset(counters):
                 raise ValueError(f"cannot profile servers: {text}")
+            # perf covers the complete process, including the drained batches.
+            load["requests"] += load["drained_requests"]
+            load["throughput"] = job.stdout
             return {key: counters[key] for key in events}, load
-    return dict(wall_s=elapsed, **load, **server.stats, wrk=job.stdout, **latency(binary, case))
+    cores = (server.stats["user_s"] + server.stats["system_s"]) / elapsed
+    extra = probes(case, dev=dev) if not dev else {}
+    return dict(wall_s=elapsed, server_cores=cores, **load, **server.stats,
+                throughput=job.stdout, **extra, **latency(binary, case, dev=dev))

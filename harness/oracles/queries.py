@@ -51,13 +51,27 @@ def check(root, scratch, gate):
     edge = scratch / "edges.json"
     edge.write_bytes(b"[" * 256 + b"0" + b"]" * 256 + b'\n{"a":[false,{},[],null],"\\u0062":"\\/\\uD834\\uDD1E"}\n')
     gate("jq", "compact", [edge], oracle("compact", edge))
+    # Outgrow both the small tape and the length-based hint while nested.
+    # The next records must not see any retained indexes or decoded bytes.
+    dense = scratch / "dense.json"
+    dense.write_bytes(b'{"x":[[0' + b",0" * 8192 + b'],"\\u0061"]}\n[{}]\n"\\u0062"\n')
+    gate("jq", "compact", [dense], oracle("compact", dense))
+    keys = scratch / "keys.ndjson"
+    keys.write_bytes(
+        b'{"users":[],"used":false,"\\u0075ser":{"names":[],"na\\u006de":"Ada","id":7},'
+        b'"statuses":[500],"statuz":200,"\\u0073tatus":400,"path":"/a","ms":3}\n'
+        b'{"user":{"nam":"skip"},"status":399}\n{"status":500}\n'
+    )
+    for mode in ("name", "select"):
+        gate("jq", mode, [keys], oracle(mode, keys))
     # jq prints <skipped: too deep> beyond 256 levels. The already compact
     # boundary fixture has a known byte-for-byte result independent of jq.
     boundary = scratch / "depth512.json"
-    boundary.write_bytes(b"[" * 512 + b"0" + b"]" * 512 + b"\n")
+    nested = b"[" * 512 + b"0" + b"]" * 512 + b"\n"
+    boundary.write_bytes(nested + b'{"a":[]}\n' + nested)
     gate("jq", "compact", [boundary], boundary.read_bytes())
     for i, data in enumerate([b'["\\ud800"]', b'"\xc0\x80"', b"[0,]", b'{"k" 1}', b"01",
-                              b'"\\uDFFF"', b"trueX", b"1.2e+", b"[" * 513 + b"0" + b"]" * 513]):
+                              b'"\\uDFFF"', b"trueX", b"1.2e+", nested + b"[" * 513 + b"0" + b"]" * 513]):
         path = scratch / f"bad-{i}.json"
         path.write_bytes(data)
         gate("jq", "compact", [path], None)

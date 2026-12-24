@@ -9,6 +9,7 @@ const Parser = struct {
     p: usize = 0,
     tape: std.ArrayList(Token),
     arena: Bytes,
+    stack: [512]u32 = @splat(0),
 
     fn at(s: *const Parser) u8 {
         return if (s.p < s.src.len) s.src[s.p] else 0;
@@ -17,6 +18,10 @@ const Parser = struct {
         while (s.at() == ' ' or s.at() == '\t' or s.at() == '\n' or s.at() == '\r') s.p += 1;
     }
     fn push(s: *Parser, kind: Kind, off: usize, len: usize) !void {
+        if (s.tape.items.len == 4096) {
+            const slots = std.math.clamp((s.src.len + 3) / 4, 8192, 1 << 20);
+            try s.tape.ensureTotalCapacityPrecise(slots);
+        }
         try s.tape.append(.{ .kind = kind, .off = @intCast(off), .len = @intCast(len), .next = @intCast(s.tape.items.len + 1) });
     }
     fn hex4(s: *Parser) !u32 {
@@ -134,12 +139,11 @@ const Parser = struct {
         try s.push(.atom, start, s.p - start);
     }
     fn parseValue(s: *Parser) !void {
-        var stack: [512]usize = undefined;
         var depth: usize = 0;
         s.tape.clearRetainingCapacity();
         s.arena.clearRetainingCapacity();
         while (true) {
-            if (depth > 0 and s.tape.items[stack[depth - 1]].kind == .object) {
+            if (depth > 0 and s.tape.items[s.stack[depth - 1]].kind == .object) {
                 try s.stringToken(true);
                 s.ws();
                 if (s.at() != ':') return Invalid;
@@ -148,8 +152,8 @@ const Parser = struct {
             }
             if (s.at() == '{' or s.at() == '[') {
                 const obj = s.at() == '{';
-                if (depth == stack.len) return Invalid;
-                stack[depth] = s.tape.items.len;
+                if (depth == s.stack.len) return Invalid;
+                s.stack[depth] = @intCast(s.tape.items.len);
                 depth += 1;
                 try s.push(if (obj) .object else .array, 0, 0);
                 s.p += 1;
@@ -167,7 +171,7 @@ const Parser = struct {
                     break;
                 }
                 depth -= 1;
-                const open = stack[depth];
+                const open = s.stack[depth];
                 const obj = s.tape.items[open].kind == .object;
                 if (s.at() != if (obj) @as(u8, '}') else ']') return Invalid;
                 s.p += 1;
@@ -273,14 +277,15 @@ const Parser = struct {
     }
 };
 
-pub fn run(a: std.mem.Allocator, mode: []const u8, input: []const u8) ![]u8 {
+pub fn run(a: std.mem.Allocator, mode: []const u8, input: []const u8) !std.ArrayList(u8) {
     if (input.len > 0x7fffffff) return Invalid;
     var s = Parser{ .src = input, .tape = std.ArrayList(Token).init(a), .arena = Bytes.init(a) };
     defer s.tape.deinit();
     defer s.arena.deinit();
     try s.tape.ensureTotalCapacityPrecise(4096);
     try s.arena.ensureTotalCapacityPrecise(4096);
-    var out = try Bytes.initCapacity(a, input.len);
+    const projection = std.mem.eql(u8, mode, "name") or std.mem.eql(u8, mode, "select");
+    var out = try Bytes.initCapacity(a, if (projection) input.len / 8 else input.len);
     errdefer out.deinit();
     s.ws();
     while (s.p < input.len) {
@@ -290,5 +295,5 @@ pub fn run(a: std.mem.Allocator, mode: []const u8, input: []const u8) ![]u8 {
         s.ws();
         if (end == s.p and s.p < input.len) return Invalid;
     }
-    return out.toOwnedSlice();
+    return out;
 }

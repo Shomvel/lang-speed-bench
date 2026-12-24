@@ -15,6 +15,8 @@ struct Token { kind: u32, off: u32, len: u32, next: u32 }
 
 struct Parser {
     pos: u64 = 0, tape: Vec<Token>, arena: Vec<u8>,
+    tape_hint: u64,
+    stack: [u32; 512] = [0u32; 512],
 }
 
 fn Parser.at(s: Parser, data: [u8]) -> u8 {
@@ -30,6 +32,7 @@ fn Parser.ws(mut s: Parser, data: [u8]) {
 }
 
 fn Parser.put(mut s: Parser, kind: u32, off: u64, len: u64) {
+    if s.tape.len() == 4096 { s.tape.reserve(s.tape_hint - 4096) }
     let next = (s.tape.len()+1).to_u32()
     s.tape.push(Token { kind, off: off.to_u32(), len: len.to_u32(), next })
 }
@@ -152,12 +155,11 @@ fn Parser.atom(mut s: Parser, data: [u8]) -> bool {
 }
 
 fn Parser.parse_value(mut s: Parser, data: [u8]) -> bool {
-    let stack = [0u64; 512]
     let depth = 0u64
     s.tape.clear()
     s.arena.clear()
     loop {
-        if depth > 0 && s.tape[stack[depth-1]].kind == OBJ {
+        if depth > 0 && s.tape[s.stack[depth-1].to_u64()].kind == OBJ {
             if !s.string_token(data, true) { return false }
             s.ws(data)
             if s.at(data) != 58 { return false }
@@ -167,7 +169,7 @@ fn Parser.parse_value(mut s: Parser, data: [u8]) -> bool {
         if s.at(data) == 123 || s.at(data) == 91 {
             let obj = s.at(data) == 123
             if depth == 512 { return false }
-            stack[depth] = s.tape.len()
+            s.stack[depth] = s.tape.len().to_u32()
             depth += 1
             s.put(if obj { OBJ } else { ARR }, 0, 0)
             s.pos += 1
@@ -185,7 +187,7 @@ fn Parser.parse_value(mut s: Parser, data: [u8]) -> bool {
                 break
             }
             depth -= 1
-            let open = stack[depth]
+            let open = s.stack[depth].to_u64()
             let obj = s.tape[open].kind == OBJ
             if s.at(data) != (if obj { 125u8 } else { 93u8 }) { return false }
             s.pos += 1
@@ -207,7 +209,9 @@ fn Parser.field(s: Parser, data: [u8], i: u64, name: [u8]) -> u64 {
     if i < s.tape.len() && s.tape[i].kind == OBJ {
         let j = i + 1
         while j+1 < s.tape[i].next.to_u64() {
-            if std.bytes.cmp(s.text(data,j), name) is .Equal { return j+1 }
+            if s.tape[j].len.to_u64() == name.len() && std.bytes.eq(s.text(data,j), name) {
+                return j+1
+            }
             j = s.tape[j+1].next.to_u64()
         }
     }
@@ -292,8 +296,15 @@ fn Parser.query(s: Parser, data: [u8], mode: str, mut output: Vec<u8>) -> bool {
 
 pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {
     if input.len() > 0x7fffffff { return false }
-    let s = Parser { tape: Vec.with_capacity<Token>(4096), arena: Vec.with_capacity<u8>(4096) }
-    output.reserve(input.len())
+    let slots = (input.len() + 3) / 4
+    if slots < 8192 { slots = 8192 }
+    if slots > (1u64 << 20) { slots = 1u64 << 20 }
+    let s = Parser {
+        tape: Vec.with_capacity<Token>(4096), arena: Vec.with_capacity<u8>(4096),
+        tape_hint: slots,
+    }
+    let projection = mode == "name" || mode == "select"
+    output.reserve(if projection { input.len() / 8 } else { input.len() })
     s.ws(input)
     while s.pos < input.len() {
         if !s.parse_value(input) || !s.query(input, mode, mut output) { return false }

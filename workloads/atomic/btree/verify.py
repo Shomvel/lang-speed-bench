@@ -10,7 +10,7 @@ from bench import _reference, _trace, PUT, ERASE, GET, SCAN
 
 
 def traces():
-    for n in (1, 15, 16, 31, 32, 33, 511, 512, 513, 12_000):
+    for n in (1, 15, 16, 31, 32, 33, 255, 256, 257, 511, 512, 513, 12_000):
         yield _trace(n, n, collapse=True)
     rng = random.Random(31)
     for n in (37, 211, 1025, 4500):
@@ -38,7 +38,7 @@ def invalid():
 def check(binary, mode, path, expected):
     p = subprocess.run([binary, "btree", mode, path], capture_output=True, timeout=60)
     ok = (p.returncode == 0 and p.stdout == expected) if expected is not None else p.returncode > 0 and not p.stdout
-    if not ok or (expected is not None and p.stderr):
+    if not ok or p.stderr:
         raise RuntimeError((binary, mode, path.name, p.returncode, p.stdout.hex(), p.stderr[:300]))
 
 
@@ -58,4 +58,5 @@ if __name__ == "__main__":
             path = d / f"invalid-{i}.bin"
             path.write_bytes(data)
             for binary in sys.argv[1:]:
-                check(binary, "u64", path, None)
+                for mode in ("u64", "key16"):
+                    check(binary, mode, path, None)

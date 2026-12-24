@@ -41,39 +41,49 @@ fn header_len(input: &[u8], scan: usize) -> Result<usize, ()> {
     Ok(0)
 }
 
+fn token(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || b"!#$%&'*+-.^_\x60|~".contains(&c)
+}
+
+// header_len has already checked CRLF framing, including the final blank line.
 fn parse_request(header: &[u8]) -> Option<(Route, bool)> {
-    let mut lines = header.split(|&c| c == b'\n');
-    let target = lines
-        .next()?
-        .strip_prefix(b"GET ")?
-        .strip_suffix(b" HTTP/1.1\r")?;
-    if !target.starts_with(b"/") || target.iter().any(|c| !c.is_ascii_graphic() || *c == b'#') {
+    if !header.starts_with(b"GET /") {
         return None;
     }
-    let route = match target {
-        b"/plaintext" => Route::Plain,
-        b"/json" => Route::Json,
-        b"/health" => Route::Health,
-        b"/__stop" => Route::Stop,
-        _ => Route::Missing,
-    };
-    let mut close = route == Route::Stop;
-    let (mut host, mut length) = (false, false);
-    for rest in lines {
-        let line = rest.strip_suffix(b"\r")?;
-        if line.is_empty() {
-            return host.then_some((route, close));
-        }
-        let colon = line.iter().position(|&c| c == b':')?;
-        let (key, value) = (&line[..colon], trim(&line[colon + 1..]));
-        if key.is_empty()
-            || key
-                .iter()
-                .any(|c| !c.is_ascii_alphanumeric() && !b"!#$%&'*+-.^_\x60|~".contains(c))
-            || value.iter().any(|&c| (c < 32 && c != 9) || c == 127)
-        {
+    let mut pos = 5;
+    while pos < header.len() && header[pos] != b' ' {
+        let c = header[pos];
+        if !c.is_ascii_graphic() || c == b'#' {
             return None;
         }
+        pos += 1;
+    }
+    let target = &header[4..pos];
+    if header.len() - pos < 13 || !header[pos..].starts_with(b" HTTP/1.1\r\n") {
+        return None;
+    }
+    pos += 11;
+    let (mut host, mut length, mut close) = (false, false, false);
+    while pos < header.len() - 2 {
+        let start = pos;
+        while pos < header.len() && token(header[pos]) {
+            pos += 1;
+        }
+        if pos == start || header.get(pos) != Some(&b':') {
+            return None;
+        }
+        let key = &header[start..pos];
+        pos += 1;
+        let first = pos;
+        while pos < header.len() && header[pos] != b'\r' {
+            let c = header[pos];
+            if (c < 32 && c != 9) || c == 127 {
+                return None;
+            }
+            pos += 1;
+        }
+        let value = trim(&header[first..pos]);
+        pos += 2;
         if key.eq_ignore_ascii_case(b"host") {
             if host || value.is_empty() {
                 return None;
@@ -86,19 +96,31 @@ fn parse_request(header: &[u8]) -> Option<(Route, bool)> {
                 return None;
             }
             length = true;
-        } else if key.eq_ignore_ascii_case(b"connection") {
-            close |= value
+        } else if key.eq_ignore_ascii_case(b"connection") && !close {
+            close = value
                 .split(|&c| c == b',')
                 .any(|v| trim(v).eq_ignore_ascii_case(b"close"));
         }
     }
-    None
+    if !host || pos != header.len() - 2 {
+        return None;
+    }
+    let route = match target {
+        b"/plaintext" => Route::Plain,
+        b"/json" => Route::Json,
+        b"/health" => Route::Health,
+        b"/__stop" => Route::Stop,
+        _ => Route::Missing,
+    };
+    close |= route == Route::Stop;
+    Some((route, close))
 }
 
 struct Client {
     peer: Option<TcpStream>,
     input: [u8; 8192],
-    output: Vec<u8>,
+    output: [u8; 4096],
+    queued: usize,
     used: usize,
     scan: usize,
     sent: usize,
@@ -112,7 +134,8 @@ impl Client {
         Self {
             peer: None,
             input: [0; 8192],
-            output: Vec::with_capacity(4096),
+            output: [0; 4096],
+            queued: 0,
             used: 0,
             scan: 0,
             sent: 0,
@@ -121,50 +144,60 @@ impl Client {
             writing: false,
         }
     }
-    fn quoted(&mut self, value: &[u8]) {
-        self.output.push(b'"');
+    fn append(&mut self, bytes: &[u8]) {
+        let end = self.queued + bytes.len();
+        self.output[self.queued..end].copy_from_slice(bytes);
+        self.queued = end;
+    }
+    fn byte(&mut self, c: u8) {
+        self.output[self.queued] = c;
+        self.queued += 1;
+    }
+    #[inline]
+    fn quoted<const N: usize>(&mut self, value: &[u8; N]) {
+        self.byte(b'"');
         for &c in value {
             if c == b'"' || c == b'\\' {
-                self.output.push(b'\\');
+                self.byte(b'\\');
             }
-            self.output.push(c);
+            self.byte(c);
         }
-        self.output.push(b'"');
+        self.byte(b'"');
     }
     fn response(&mut self, route: Route, close: bool) {
         self.close = close;
         self.stop = route == Route::Stop;
-        self.output.extend_from_slice(match route {
+        self.append(match route {
             Route::Bad => b"HTTP/1.1 400 Bad Request\r\n",
             Route::Missing => b"HTTP/1.1 404 Not Found\r\n",
             _ => b"HTTP/1.1 200 OK\r\n",
         });
-        self.output.extend_from_slice(if route == Route::Json {
+        self.append(if route == Route::Json {
             b"Content-Type: application/json\r\n"
         } else {
             b"Content-Type: text/plain\r\n"
         });
-        self.output.extend_from_slice(b"Content-Length: ");
-        self.output.extend_from_slice(match route {
+        self.append(b"Content-Length: ");
+        self.append(match route {
             Route::Json => b"27",
             Route::Plain => b"13",
             Route::Bad => b"11",
             Route::Missing => b"9",
             _ => b"2",
         });
-        self.output.extend_from_slice(if close {
+        self.append(if close {
             b"\r\nConnection: close\r\n\r\n"
         } else {
             b"\r\nConnection: keep-alive\r\n\r\n"
         });
         if route == Route::Json {
-            self.output.push(b'{');
+            self.byte(b'{');
             self.quoted(b"message");
-            self.output.push(b':');
+            self.byte(b':');
             self.quoted(b"Hello, World!");
-            self.output.push(b'}');
+            self.byte(b'}');
         } else {
-            self.output.extend_from_slice(match route {
+            self.append(match route {
                 Route::Bad => b"Bad Request",
                 Route::Missing => b"Not Found",
                 Route::Plain => b"Hello, World!",
@@ -218,15 +251,15 @@ impl Client {
             }
         }
         loop {
-            if self.output.is_empty() {
+            if self.queued == 0 {
                 self.batch();
             }
-            if self.output.is_empty() {
+            if self.queued == 0 {
                 self.writing = false;
                 return true;
             }
-            while self.sent < self.output.len() {
-                match self.peer.as_mut().unwrap().write(&self.output[self.sent..]) {
+            while self.sent < self.queued {
+                match self.peer.as_mut().unwrap().write(&self.output[self.sent..self.queued]) {
                     Ok(0) => return false,
                     Ok(n) => self.sent += n,
                     Err(e) if e.kind() == ErrorKind::Interrupted => continue,
@@ -238,7 +271,7 @@ impl Client {
                 }
             }
             self.sent = 0;
-            self.output.clear();
+            self.queued = 0;
             if self.close {
                 return false;
             }
@@ -293,15 +326,16 @@ fn event_loop(port: u16) -> io::Result<()> {
             let writing = c.writing;
             if !c.service() {
                 c.peer = None;
-                if c.stop {
+                if c.stop && c.queued == 0 {
                     return Ok(());
                 }
                 c.used = 0;
                 c.scan = 0;
                 c.sent = 0;
+                c.stop = false;
                 c.close = false;
                 c.writing = false;
-                c.output.clear();
+                c.queued = 0;
             } else if writing != c.writing {
                 epoll::modify(
                     &poll,

@@ -148,8 +148,9 @@ const Solver = struct {
                 const other = words[base + (1 - slot)];
                 if (s.state(other) != 1) {
                     var k: u32 = 2;
-                    while (k < words[off] and s.state(words[base + k]) == 2) k += 1;
-                    if (k < words[off]) {
+                    const length = words[off];
+                    while (k < length and s.state(words[base + k]) == 2) k += 1;
+                    if (k < length) {
                         const fresh = words[base + k];
                         words[base + slot] = fresh;
                         words[base + k] = lit;
@@ -287,7 +288,7 @@ const Reader = struct {
     }
 };
 
-pub fn run(a: Allocator, mode: []const u8, input: []const u8) ![]u8 {
+pub fn run(a: Allocator, mode: []const u8, input: []const u8) !std.ArrayList(u8) {
     if (!std.mem.eql(u8, mode, "solve")) return error.BadInput;
     var r = Reader{ .data = input };
     r.skip();
@@ -327,10 +328,10 @@ pub fn run(a: Allocator, mode: []const u8, input: []const u8) ![]u8 {
     r.skip();
     if (r.pos != input.len) return error.BadInput;
     s.originals = @intCast(s.arena.items.len);
-    if (!try s.solve()) return a.dupe(u8, "UNSAT\n");
+    if (!try s.solve()) return std.ArrayList(u8).fromOwnedSlice(a, try a.dupe(u8, "UNSAT\n"));
     const out = try a.alloc(u8, vars + 5);
     @memcpy(out[0..4], "SAT\n");
     for (s.value.items, 4..) |x, j| out[j] = if (x == 1) '1' else '0';
     out[vars + 4] = '\n';
-    return out;
+    return std.ArrayList(u8).fromOwnedSlice(a, out);
 }

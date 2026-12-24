@@ -34,8 +34,7 @@ fn Reader.uint(mut r: Reader, src: [u8]) -> u64 {
     let i = r.pos
     if i + 4 > src.len() { r.ok = false; return 0 }
     r.pos += 4
-    src[i].to_u64() | (src[i+1].to_u64() << 8) |
-        (src[i+2].to_u64() << 16) | (src[i+3].to_u64() << 24)
+    std.bytes.load_u32_le(src, i).to_u64()
 }
 
 fn Reader.text(mut r: Reader, src: [u8]) -> Span {
@@ -145,6 +144,7 @@ fn Catalog.load(mut db: Catalog, mut r: Reader, src: [u8]) -> bool {
     if r.uint(src) != 0x314c5153 { return false }
     let nd = r.uint(src)
     if nd > 100000 { return false }
+    db.dict.reserve(nd)
     for i in 0..nd {
         let entry = r.text(src)
         if !r.ok { return false }
@@ -167,8 +167,10 @@ fn Catalog.load(mut db: Catalog, mut r: Reader, src: [u8]) -> bool {
             if label.size == 0 || kind > 2 || src.len() < r.pos + rows*4 { return false }
             if db.column_id(src, label) != NONE { return false }
             let c = Column { name: label, table: t, kind, cells: Vec.with_capacity<u32>(rows) }
-            for _ in 0..rows {
-                let x = r.uint(src).to_u32()
+            let bytes = src[r.pos..r.pos+rows*4]
+            r.pos += rows*4
+            for i in 0..rows {
+                let x = std.bytes.load_u32_le(bytes, i*4)
                 c.cells.push(x)
                 if x > c.high { c.high = x }
             }

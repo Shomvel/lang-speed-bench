@@ -1,7 +1,11 @@
 # Fairness in cross-language benchmarks
 
-Baseline reviewed: [9392ed5](https://github.com/Shomvel/lang-speed-bench/tree/9392ed57c2b3a84aa598d6645c5c85a3c6866cea)
-and its [published run](../results/20261224-linux-x86_64-v3/report.md).
+The current [paired-v2 rules](rules.md#paired-comparisons-paired-v2)
+fix the work, safety constraints and build budget before collecting samples.
+The [implementation notes](alignment.md) cover all ten workloads.
+See [the v1 follow-up](#what-paired-v1-missed) for a reproducible failure
+of the first stability test, and [the original audit](#audit-of-the-9392ed5-baseline)
+for the earlier implementation and measurement issues.
 
 Comparing native languages on the same workload sounds straightforward until
 the first real disassembly and counter audit. Equal output does not imply equal
@@ -88,81 +92,146 @@ the benchmark exists to measure and should never be artificially equalized:
 - **Safety-model costs**: `unchecked` (C++, Zig Fast) vs safe wrapping
   arithmetic (Rust) vs safe checked arithmetic and bounds (Blood, Zig Safe).
 - **Standard-library and runtime mechanisms**: genuine differences when dynamic
-  growth is unavoidable (such as glibc `realloc`/`mremap` in `Vec` vs C++
-  `std::vector` lacking trivial relocation), compilation speed, binary size,
-  and short-process startup overhead—reported alongside `user`/`sys` time,
-  minor faults, peak RSS and hardware counters so readers can see *why* a
-  number moved.
+  growth is unavoidable (such as a `Vec` allocation that glibc may remap
+  versus a `std::vector` that allocates new storage and moves the elements),
+  compilation speed, binary size, and short-process startup overhead.
+  Report these alongside `user`/`sys` time, minor faults, peak RSS and
+  hardware counters.
+
+## What paired v1 missed
+
+The [v1 report](../results/20261224-linux-x86_64-v3-paired-v1/report.md)
+showed Zig Fast at 0.99× C++ on Silesia. **Do not use that ratio to
+compare the implementations.** The speed probe changed gradually across
+rounds. No adjacent step in the central part of either sorted series
+reached 8%, yet the middle 60% of each series spanned almost 19%.
+
+![Silesia probe times decline around round 13. Sorted values bridge the gap in small steps.](../results/diagnostics/silesia.png)
+
+[Figure source](../results/diagnostics/plot_silesia.py) · [Raw samples](../results/20261224-linux-x86_64-v3-paired-v1/samples.jsonl)
+
+| Silesia probe series | Largest central step | P80 / P20 − 1 | IQR / median |
+|---|---:|---:|---:|
+| C++ | 6.32% | 18.73% | 16.55% |
+| Zig Fast | 4.55% | 19.05% | 14.31% |
+| Both, same CPU | 3.09% | 19.00% | 16.55% |
+| v2 limit (any one suffices) | 8% | 8% | 5% |
+
+Reproduce these values from the verified samples:
+
+```sh
+python3 -B results/diagnostics/stability.py results/20261224-linux-x86_64-v3-paired-v1 > v1.csv
+```
+
+Of 144
+comparisons, v1 withheld 27. Applying just the new checks for which data
+exist flags at least **31 more**: one Silesia comparison, nine with
+unstable HTTP batch p99s and 21 short invocations (17 JSON, four SAT).
+The 52 comparisons without probes in v1 include all HTTP cases and all
+four-core file commands. Missing observations cannot establish stability.
+This is a sensitivity check, not a replacement result for the old binaries.
+The probe measures CPU time for fixed work and cannot identify a clock
+frequency or establish why it changed.
+
+In v2, test each worker CPU after each measured file command and HTTP
+throughput window. Check HTTP latency after warming every socket and
+pinning each client thread to a separate CPU. Run the BFS diagnostics
+next to the scored BFS block, warm all five modes and suppress unstable
+estimates. Keep profiles separate from timing. The [build contract](rules.md#release-build-budget)
+sets the same CPU budget and rejects debug sections in all measured ELFs.
+
+The [same-guest A/B experiment](../results/diagnostics/paired-v2/) compares
+the old and revised implementations on all 36 cases. It includes the
+[actual dispatch and search paths](../results/diagnostics/paired-v2/codegen.md),
+the [event streams](../results/diagnostics/paired-v2/traces/) and a
+[separate BFS memory check](../results/diagnostics/paired-v2/bfs/).
+For 101 of 180 case/build combinations, the four adjacent pairs changed
+in both directions. Keep these measurements separate from the scored run.
 
 ## Audit of the `9392ed5` baseline
 
 Inspecting all ten workloads, the drivers, the build plans and the hardware
 counters from [20261224-linux-x86_64-v3](../results/20261224-linux-x86_64-v3/)
 identified three categories of distortion in the published baseline.
+The [first implementation comparison](../results/diagnostics/implementation/)
+measured changes from that baseline to the v1 implementations in one guest.
+Loader, allocator and CPU clock explanations are hypotheses unless tested
+separately.
 
-### 1. Accidental handicaps and translation taxes (fix unconditionally)
+### 1. Accidental costs and how they were addressed
 
-| Area | What happened in `9392ed5` | Measured impact | Idiomatic upward fix |
+These are observations from the **original** run. CPU times and fault
+counts below are medians across the 25 rounds. Instructions and cycles
+come from separate user-mode profiles. Differences between builds do
+not measure the isolated cost of a single statement. See also the
+[original audit text](https://github.com/Shomvel/lang-speed-bench/blob/13e639d1f4e123838c2143512ce186ec3b59b185/SPEC/fairness.md).
+
+| Area | Implementation in `9392ed5` | Observation in the original run | Change |
 |---|---|---|---|
-| **C++ driver & SQL load** | [`driver.cpp.in`](../harness/plugins/driver.cpp.in) uses `std::vector<uint8_t> in(n)` (pre-zeroing the entire input before `fread`); [`mini-sql/cpp/catalog.hpp`](../workloads/subsystems/mini-sql/cpp/catalog.hpp) calls `c.cells.resize(rows)` (pre-zeroing 27.7 MiB before overwriting every element). | +15.4 ms `sys` / +11.8 ms `user` on `bfs` (123.8 MiB); +5.6 ms `sys` on `mini-sql`, erasing C++'s 5.0 ms user-time lead over Rust. | Allocate uninitialized input storage (e.g., `make_unique_for_overwrite`) and reserve/fill column buffers without pre-zeroing. |
-| **Zig driver & `jq` return** | [`driver.zig.in`](../harness/plugins/driver.zig.in) calls `readFileAlloc` with `std.heap.c_allocator`, which lacks `realloc`/`remap`; EOF growth + `toOwnedSlice` copies every input file (~1.5×) and `ReleaseSafe` poisons the unused 0.5× tail with `0xaa`. [`jq/zig/main.zig`](../workloads/atomic/jq/zig/main.zig) also calls `out.toOwnedSlice()`. | +43.5 ms `sys` (+32.8k faults) on `bfs/1t`, +11.3 ms `sys` on `mini-sql` (dropping Zig Fast from #2 user time to `0.92×`), +3.8 ms on `zlib/synthetic`, +3,260 faults on every `jq/access` case, and +14–66 MiB RSS in `zig-safe`. | Stat exact file size, allocate once and `readAll`; return the owned slice directly without shrink-copying in `jq`. |
-| **C++ build flags (`-fno-math-errno`)** | [`harness/plugins/cpp.py`](../harness/plugins/cpp.py) omits `-fno-math-errno`. `std::sqrt` in [`mini-wasm/cpp/numeric.cpp`](../workloads/subsystems/mini-wasm/cpp/numeric.cpp) calls libm `sqrtf`/`sqrt`, making `wasm_numeric` `writeonly` instead of `memory(none)`. | Forces `wasm_execute` to reload `Store`/`Machine` pointers around every numeric op; unchecked C++ executes +194M (+16.8%) more instructions than safe Rust on the same LLVM 21.1.8 backend. | Add `-fno-math-errno` to the C++ release flags. |
-| **`mini-wasm` C++ translation tax** | Mechanical 1:1 port into [`mini-wasm/cpp/machine.cpp`](../workloads/subsystems/mini-wasm/cpp/machine.cpp) calls `std::vector::resize()` on every branch/return (instead of shrink-only `truncate`), computes `frames[frames.size() - 1]` on a 24-byte `Frame` every instruction (`sdiv exact 24` + multiply by 24), and reloads `s.bytes._M_start` every byte due to `uint8_t*` aliasing. | Makes unchecked C++ (`81.57 ms`) the slowest of all five builds on CoreMark (`zig-fast 1.24×`, `rust 1.22×`, `zig-safe 1.10×`, `blood 1.08×`). | Use `vm.frames.back()`, `pop_back()`/`erase()` for shrink-only truncation, and a local `uint8_t*` pointer in `access_memory`. |
-| **`raster2d` signed vs unsigned** | [`raster2d/cpp/main.cpp`](../workloads/atomic/raster2d/cpp/main.cpp) and [`raster2d/rust/main.rs`](../workloads/atomic/raster2d/rust/main.rs) use signed `int`/`i32` across `Canvas`, `Edge.end`, `Crossing.x` and `span()` (plus signed `/255` and `uint8_t*` reloads in C++), while Zig and Blood use unsigned `u32`. | Signed `/4`, `/16`, `%16` insert 3 `test+cmovns` fixups into the loop-carried chain of `span()` (28 vs 17 insns/iter; IPC 2.63–2.69 vs 3.38–3.49), creating the `1.29–1.78×` Zig/Blood gap. | Use unsigned `u32`/`uint32_t` for nonnegative coordinates and indices in C++ and Rust; pass `std::span<uint8_t>` with local pointers in C++. |
-| **`jq` stack zeroing & Blood key compare** | `stack[512]` is local in `parse_value`, so Rust/Blood zero 4 KiB and `zig-safe` poisons 4 KiB on every record (614 MB across 150k NDJSON lines), while C++/Zig Fast leave it uninitialized. [`jq/blood/main.blood`](../workloads/atomic/jq/blood/main.blood) uses three-way `std.bytes.cmp` in `field()` without a length short-circuit. | +22M cycles in Rust and +48.6M cycles (+64–104M insns) in Blood on `jq/access/{name,select}`. | Store `stack` inside `Parser` to reuse across records; compare slice lengths before bytes in Blood's `field()`. |
-| **`zlib` error flow & Rust copy loop** | C++ and Blood use a sticky `b.ok` flag; Rust and Zig propagate `Result`/`!` on every `take`/`decode` (+17% cycles on `silesia`). Rust mutates `*pos` through `&mut usize` in the match-copy loop, inhibiting bounds-check hoisting (+37% insns on `synthetic`). | Skews `zlib` by 4–10% unrelated to Huffman or CRC32 codegen. | Allow each language its idiomatic low-overhead hot loop (local `pos` in Rust; consistent error-handling style). |
-| **`http` buffer & escape asymmetry** | Zig stores `output: [4096]u8` inline (allowing `zig-fast` to constant-fold `/json` `quote()`, `-33 ins/req`), while C++/Rust/Blood heap-allocate; Blood adds an extra `c < 32` `\u00XX` branch in `quoted()` (`+403 ins/req`) but parses requests in 2 passes instead of 4. | Pulls Blood down on `json/1w` (`0.92×`) and lifts Zig Fast (`0.97×`). | Upgrade C++/Rust/Blood to inline 4 KiB output storage, drop Blood's dead `c < 32` branch, and permit single-pass parsing in all four. |
+| C++ input and SQL columns | [The driver](https://github.com/Shomvel/lang-speed-bench/blob/9392ed57c2b3a84aa598d6645c5c85a3c6866cea/harness/plugins/driver.cpp.in) created a zeroed vector before reading. [SQL](https://github.com/Shomvel/lang-speed-bench/blob/9392ed57c2b3a84aa598d6645c5c85a3c6866cea/workloads/subsystems/mini-sql/cpp/catalog.hpp) used `resize(rows)` before decoding every cell. | On BFS 1t, C++ used 15.4 ms more system CPU and 11.8 ms more user CPU than Rust. On SQL it used 6.8 ms more system CPU but 4.8 ms less user CPU. | Allocate input for overwrite. Reserve column capacity and append the decoded cells. |
+| Zig file and output handling | [The driver](https://github.com/Shomvel/lang-speed-bench/blob/9392ed57c2b3a84aa598d6645c5c85a3c6866cea/harness/plugins/driver.zig.in) used `readFileAlloc` with `c_allocator`, which could require a fresh buffer to test EOF. [JSON](https://github.com/Shomvel/lang-speed-bench/blob/9392ed57c2b3a84aa598d6645c5c85a3c6866cea/workloads/atomic/jq/zig/main.zig) also called `toOwnedSlice()`. | Zig Fast had 32,820 more minor faults than C++ on BFS 1t, and 6,217 more than Rust on SQL. | Read the stat size into an exact allocation, then return the output list without shrinking it. |
+| C++ math calls | [The build](https://github.com/Shomvel/lang-speed-bench/blob/9392ed57c2b3a84aa598d6645c5c85a3c6866cea/harness/plugins/cpp.py) omitted `-fno-math-errno` for [Wasm numeric operations](https://github.com/Shomvel/lang-speed-bench/blob/9392ed57c2b3a84aa598d6645c5c85a3c6866cea/workloads/subsystems/mini-wasm/cpp/numeric.cpp). | The C++ interpreter retired 194M more instructions than Rust on the same LLVM 21.1.8 backend. | Allow math operations without observable errno; keep IEEE behavior and contraction settings. |
+| Wasm dispatch and storage | [C++](https://github.com/Shomvel/lang-speed-bench/blob/9392ed57c2b3a84aa598d6645c5c85a3c6866cea/workloads/subsystems/mini-wasm/cpp/machine.cpp) used `resize()` to shrink, indexed the last frame by size and accessed the memory vector per byte. | C++ took 81.57 ms on CoreMark; the other four builds took 65.66–75.32 ms. | Permit native dispatch and stack operations, including C++ `back()`, `pop_back()`, suffix erasure and local byte pointers after guest bounds checks. |
+| Raster spans and blending | [C++](https://github.com/Shomvel/lang-speed-bench/blob/9392ed57c2b3a84aa598d6645c5c85a3c6866cea/workloads/atomic/raster2d/cpp/main.cpp) and [Rust](https://github.com/Shomvel/lang-speed-bench/blob/9392ed57c2b3a84aa598d6645c5c85a3c6866cea/workloads/atomic/raster2d/rust/main.rs) used signed coordinates for nonnegative indices; C++ also used signed blending arithmetic. | C++ retired 427.5M instructions and Rust 388.0M, versus 248.2M in Zig Fast. | Use unsigned indices and spans or local pointers. Keep winding and signed geometry signed. |
+| JSON scratch storage | A 512-element scratch stack was local to each parse. [Blood](https://github.com/Shomvel/lang-speed-bench/blob/9392ed57c2b3a84aa598d6645c5c85a3c6866cea/workloads/atomic/jq/blood/main.blood) used a three-way comparison for key equality. | On the single-process access/name filter, Rust and Blood used 22.0M and 48.6M more cycles than C++. | Reuse the parser stack and check length before comparing bytes. |
+| Inflate error handling | C++ and Blood used a sticky failure flag. Rust and Zig propagated errors on each bit read. Rust updated a referenced position in the copy loop. | Rust retired 156.2M instructions on the synthetic files versus C++'s 113.9M. | Allow low-overhead error handling and use a local copy cursor in Rust. |
+| HTTP slot output and JSON | Only Zig stored the 4 KiB output array inline. Blood escaped control bytes unreachable in the two fixed strings. | Blood and Zig Fast reached 0.92× and 0.97× the C++ throughput on JSON with one worker. | Use inline output arrays throughout, omit the unreachable escape and scan fields in one pass after framing. |
 
 ### 2. Signal-to-claim confounders (re-scope or separate)
 
-- **`mini-uv` and `jq` large-document growth (`mremap` vs `operator new`)**:
-  Neither `mini-uv` nor `jq` (which froze initial tape capacity at 4,096 slots)
-  pre-sizes multi-megabyte vectors. Because Rust and Blood import glibc
-  `realloc`, large vectors grow in place via Linux `mremap`, while C++
-  `std::vector` and Zig `c_allocator` allocate, copy and unmap on every growth.
-  In `mini-uv`, that single effect explains **71% of the wall-time gap**
-  (+12.3 ms `sys`) and **100% of the RSS gap** (24.8 vs 39.8 MiB) between Rust
-  and C++. While `mremap` is a genuine `Vec` vs `std::vector` property, a
-  PubGrub or JSON-parser benchmark should either allow sensible capacity
-  reservation from input length or report parsing/allocation separately from
-  solving.
+- **`mini-uv` and `jq` large-document growth**:
+  The original implementations grew large vectors from small allocations.
+  Rust and Blood can use glibc `realloc`, which may resize or remap large
+  allocations without copying their contents. C++ `std::vector` and Zig's
+  C allocator can require a new buffer and copy. For `mini-uv` the gap
+  between C++ and Rust medians was 17.28 ms of elapsed time, 12.45 ms of
+  system CPU time and 15.05 MiB of peak RSS. These differences are consistent
+  with allocation costs but do not establish which system calls ran or
+  how much each contributed. Allow bounded, input-derived reservations
+  in all four implementations.
 - **`btree` flat raw-offset arena**:
-  Freezing a single flat `u64` arena indexed by dynamic offsets
-  `a[p + 2 + width * i]` with a runtime `width` field prevents safe languages
-  from using typed pages, per-page slices, or compile-time specialization to
-  eliminate bounds checks and enable vectorization (causing 2.0×–2.7×
-  instruction growth in Rust, Blood and Zig Safe). Under idiomatic-optimal
-  parity, the contract should freeze the B=32 B+ tree algorithm and operation
-  trace while allowing typed pages and compile-time `width` specialization.
+  The original arena used `u64` offsets and a runtime key width. Across
+  the two traces Rust, Blood and Zig Safe retired 1.95–2.71 times as many
+  instructions as C++. These counts do not isolate bounds checks or
+  vectorization. The [current contract](04-btree.md) keeps B=32 and the
+  operation sequence but permits typed pages and key specialization.
+  In the [same-guest profiles](../results/diagnostics/implementation/profiles.csv),
+  instruction counts fell by 12.7–59.2% across the ten build/width pairs;
+  elapsed time did not always fall.
 - **`bfs/4t` serial I/O and threading primitive**:
-  Reading and decoding the 123.8 MiB CSR graph takes >60% of wall time
-  single-threaded, capping 4-thread speedups at 1.01–1.16×. In addition, Blood
+  Reading and decoding the 123.8 MiB CSR graph was serial in both modes.
+  The historical end-to-end 4-thread speedups were 1.01–1.16×; the old
+  run did not measure the read/decode phase separately. In addition, Blood
   uses a persistent task pool while C++, Rust and Zig spawn three fresh OS
   threads per level. A clean parallel benchmark should allow reusable worker
   threads across all languages and either separate or amortize graph loading.
-- **`http/4w` client saturation**:
-  At four server workers, every build—including `zig-safe`—has 20–30% idle CPU
-  headroom (`5.96–6.65 s` of `8.42` core-seconds). All builds cluster at
-  3.98–4.02M req/s because the `wrk` client on CPUs 4–7 is the bottleneck.
+- **`http/4w` offered load**:
+  For plaintext the five builds clustered at 3.98–4.02M req/s, with
+  5.99–6.66 server core-seconds (median of user + system time) out of about
+  8.42 available. JSON clustered at 3.83–3.88M req/s. The original run did
+  not measure client CPU, so the data suggest a load limit but cannot
+  isolate `wrk` from scheduling, connection placement or the loopback stack.
+  See the [client calibration](../results/diagnostics/http/) for the new load.
 
 ### 3. Measurement hygiene
 
-- **Host frequency shifts (bimodal distributions)**:
-  In `20261224-linux-x86_64-v3/samples.jsonl`, rounds 10–22 on
-  `jq/access/select/1t` experienced a ~1.6× slowdown across all five builds.
-  Blood landed 13/25 samples on the slow side (`70.88 ms`, `0.64×`, MAD 20.6%)
-  while the other four landed 12/25 (`45.56–51.14 ms`), even though Blood runs
-  at `0.89–0.93×` on `select/4t` and earlier pilots. The same bimodal cliff
-  placed `zig-fast` (`0.87×`, 13/25 slow rounds) behind `zig-safe` (`0.89×`,
-  8/25 slow rounds) on `zlib/silesia`. Future runs should record CPU frequency
-  telemetry and flag or rerun bimodal cycles rather than publishing a median
-  sitting on a regime boundary.
+- **Separated timing distributions**:
+  In the [original samples](../results/20261224-linux-x86_64-v3/samples.jsonl)
+  for `jq/access/select/1t`, the largest central gap in Blood's sorted times
+  lies between 53.18 and 70.88 ms, leaving 13 of 25 on the slow side. C++
+  had 11 on the slow side of its own gap; the other three builds had 12 each.
+  The original ratio of medians for Blood was 0.643. Pairing by round gives
+  0.863. For Zig Fast on `zlib/silesia`, the figures are 0.865 and 0.926.
+  Both comparisons would trigger `split` and `drift` under the
+  [paired rules](rules.md#paired-comparisons-paired-v2). These calculations
+  illustrate sensitivity using the original schedule. That run had no
+  frequency telemetry or speed probes; the cause is unknown.
 - **Process startup on millisecond cases**:
-  Linking `libstdc++.so.6` and `libm.so.6` adds ~0.4–0.5 ms of loader overhead
-  per process. On 200 ms workloads this is noise; on `cdcl-sat/3col60_5_9`
-  (2.5–3.0 ms) it accounts for almost the entire `1.11–1.22×` spread. Keep
-  whole-process timing transparent, and avoid drawing solver conclusions from
-  sub-5 ms invocations.
+  C++ dynamically linked `libstdc++.so.6` and `libm.so.6`. The medians on
+  `cdcl-sat/3col60_5_9` spanned 2.49–3.04 ms, including process startup.
+  The historical run did not separate loading from the solve. Keep
+  whole-process timing transparent and avoid drawing solver conclusions
+  from these short invocations.
 
 ## Review checklist for changes
 
@@ -175,13 +244,13 @@ Before accepting an implementation update or a new language plugin, check:
 2. **Compiler gets the language's real semantics**: are types, slices,
    generics/`comptime`, and semantically equivalent flags (such as
    `-fno-math-errno`) used cleanly without unsafe escapes or hand-tuned SIMD?
-3. **Signal matches the workload name**: inspect `user_s`, `sys_s`,
+3. **Signal matches the workload name**: inspect `user_s`, `system_s`,
    `minor_faults`, `peak_rss_kib`, `instructions`, `cycles` and
-   `branch-misses`. If `sys_s`, page faults, client saturation or loader
+   `branch-misses`. If `system_s`, page faults, client saturation or loader
    startup explain most of the gap, investigate before attributing it to
    language speed.
-4. **No regime-boundary medians**: verify that no case exhibits a bimodal
-   host slowdown splitting 25 rounds near the 12/13 median boundary.
+4. **No ranking across separated timing regimes**: inspect the same-round
+   ratios and flags, retain all observations and withhold flagged ratios.
 5. **Document genuine stack differences**: when a real gap remains (aliasing
    rules, safety checks, `mremap`, runtime pool, startup cost), keep it and
    record it plainly in [alignment.md](alignment.md).
