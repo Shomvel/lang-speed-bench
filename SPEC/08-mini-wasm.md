@@ -83,10 +83,12 @@ the locked fixture digests, compares every output byte in `spec` mode and
 requires an empty output and exit status 2 on the first trap in `run` mode.
 It is separate from the two checks per build in the measured suite.
 
-An [untimed CoreMark trace](../results/diagnostics/implementation/wasm-trace.md)
-also compares the sequence of decoded opcodes, program counters and
-stack heights across all five builds. These events are interpreter steps,
-not retired machine instructions.
+The [untimed CoreMark trace](../results/diagnostics/paired-v2/traces/)
+compares decoded opcodes, program counters, stack heights and frame depths
+across all five builds. The 14,922,339-event stream matches the [v1
+digest](../results/diagnostics/implementation/wasm-trace.md). These are
+interpreter steps, including 1,069,020 loads and 284,882 stores, not
+retired host instructions.
 
 The transformed WebAssembly test data and CoreMark module are distributed
 under the [Apache License 2.0](../workloads/subsystems/mini-wasm/WebAssembly.LICENSE).

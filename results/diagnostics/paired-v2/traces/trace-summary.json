@@ -1,0 +1,130 @@
+{
+  "btree": {
+    "common_counts": {
+      "borrow_left": 3968,
+      "borrow_right": 220,
+      "branch_find": 349734,
+      "cursor": 3224,
+      "erase": 34218,
+      "get": 58107,
+      "grow": 46,
+      "leaf_find": 193289,
+      "merge": 1283,
+      "op": 136441,
+      "put": 77481,
+      "recycle": 1297,
+      "reset": 36,
+      "reuse": 463,
+      "scan": 23483,
+      "scan_fold": 2279206,
+      "scan_page": 130926,
+      "shrink": 14,
+      "split": 3605,
+      "update": 8814
+    },
+    "common_events": 3305855,
+    "inputs": 18,
+    "instrumented_binaries_sha256": {
+      "blood": "551c04b102d5a20f8b4a52f3f085dfcbed58b703ecc726a7fdd27b9afcca2ffe",
+      "cpp": "a171fe42db30d047fb2f5ac1b4a3648d14e962d36368bae64ffb0abc6163dfbb",
+      "rust": "c7056717c5a8c5826e201cf9b8f738afcfc588fb237aa6726ee063d6a0fe6928",
+      "zig-fast": "1cdf60b451a6c8a5aaf13fb95ecb3f9fe4ae80237e8b004d40dc88b7158006ee",
+      "zig-safe": "2b83b800865ff8210227b535069739f41039816d113f79cb8498caad36f128e3"
+    },
+    "invocations": 180,
+    "key_modes": [
+      "u64",
+      "key16"
+    ],
+    "v1_matching_case_summaries": 18,
+    "v1_matching_raw_streams": [
+      "collapse"
+    ]
+  },
+  "compared_builds": [
+    "blood",
+    "cpp",
+    "rust",
+    "zig-fast",
+    "zig-safe"
+  ],
+  "files_sha256": {
+    "btree-structure.csv": "c03a8b96cdb7f7b3d6786c26c167e6cb14e5d7a9c3b00342c80b635b29284f2e",
+    "btree-trace.patch": "e0e5689f4313ef551a0fa8c30288f2f30d2aa513e89c5968694b69488284933c",
+    "wasm-opcodes.csv": "9537b501ed75bae0c61288cf67c54a2cd67f6dc949fd3dc38e6494bce4d61939",
+    "wasm-trace.patch": "30af584f36e54a71f27868d1a99d99e2087354d1271f5ecd1d8a999b6764b0c9"
+  },
+  "git_trees": {
+    "harness/plugins": "a56c12cf4fc63ed4057f2323f6a4e9588a8d6187",
+    "workloads/atomic/btree": "369f396159f5eaee771fd6dee2ff97c7fb1f4d26",
+    "workloads/subsystems/mini-wasm": "3eb8de3b1570ccb5ee02b69065f980ac61ebc41d"
+  },
+  "platform": "macOS-14.4-arm64-arm-64bit-Mach-O",
+  "python": "3.14.6",
+  "revision": "2e12c630612647814259f7d31ea9758958f1dd55",
+  "scope": "untimed macOS arm64 instrumentation only",
+  "toolchains": {
+    "blood": {
+      "sha256": "b63916a706b804d85dfa66f17904ecd581747d8e4ccf19b5f2de89813626609d",
+      "version": "blood 0.0.21 (#6a1e4800, store vintage #84dcf744)"
+    },
+    "clang": {
+      "sha256": "82edc1628a471a1ade993dd917bb0ff1a66ac1744ae00ed6629f86a38af5240d",
+      "version": "Homebrew clang version 21.1.8"
+    },
+    "clang++": {
+      "sha256": "82edc1628a471a1ade993dd917bb0ff1a66ac1744ae00ed6629f86a38af5240d",
+      "version": "Homebrew clang version 21.1.8"
+    },
+    "rustc": {
+      "sha256": "711a7f4077059312b445504c149f59cb8e7b5ca4b870b7dbe977ecbc56b76d45",
+      "version": "rustc 1.94.1 (e408947bf 2026-03-25) (Homebrew)"
+    },
+    "zig": {
+      "sha256": "b3de43be2f2a65738c11d6bba5520e3e2f75a3aadbedd4ac3640a6a107fcd593",
+      "version": "0.14.1"
+    }
+  },
+  "v1_csv_revision": "e4a77dbfbab0a2c6fed03d8b00a4c2a6f1bd8525",
+  "v1_exact_csv_match": [
+    "wasm-opcodes.csv",
+    "btree-structure.csv"
+  ],
+  "v1_trace_revision": "43316d3d789d64cadabe8f345751bb1e6c438ffc",
+  "wasm": {
+    "categories": {
+      "direct": 34952,
+      "grow": 0,
+      "indirect": 0,
+      "memory": 1353902,
+      "numeric": 3171288,
+      "select": 150710,
+      "total": 14922339
+    },
+    "checkpoint_array_sha256": "e279e276ee53fa25a23056b6dbdbb757bb593295eb268fa6460a53ae467e50f6",
+    "checkpoint_events": 65536,
+    "event_bytes": 119378712,
+    "events": 14922339,
+    "events_sha256": "2abd3b3d03814b00e40bc1dd7b18a833bcc892a2e7792ef6621a52fc71030a91",
+    "input_sha256": "9b38ed692056be8f8d95d4c4e42c7068b28250be81572db667c57ff310dabe56",
+    "instrumented_binaries_sha256": {
+      "blood": "ec6e13f800b2f91f10db2c539bc77e07eb94dc6157be5bc2514d25914e8cb3f9",
+      "cpp": "207c088bb8747e2b7e01a6a1acde7cb1a72942c9138e576ab42d698145d8b611",
+      "rust": "c71b2e830e4f3a510d7023c46197305b8f48e0e0b234a48b85560cb9db651243",
+      "zig-fast": "b8ea3879ac3ee8fec7b44c45b34d3b7228e226c9e9054fcc0274fbea5a655ab2",
+      "zig-safe": "2fcfa88136cae3ce3e697570d81c715259110cb7cd37e213ae6f2ed653f1bd14"
+    },
+    "loads": 1069020,
+    "maxima": {
+      "frames": 6,
+      "pc_after": 3451,
+      "stack_slots": 72
+    },
+    "native_hash64": "941f2f118e5cd521",
+    "opcodes": 56,
+    "output_bytes": 65570,
+    "output_sha256": "a29385302be418fe92f9c170ba5d07eaad602cd3e0013ab04cf1c9ee5d7b3141",
+    "stores": 284882,
+    "v1_matching_checkpoints": 228
+  }
+}
