@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+from statistics import median
 import subprocess
 import tempfile
 
@@ -59,19 +60,24 @@ def prepare(scratch, cases):
            str(Path(__file__).with_name("account.c")), "-o", str(executable)]
     subprocess.run(cmd, timeout=60, check=True)
     for case in cases:
-        if case["slug"] != "http":
-            case["account"] = executable
+        case["account"] = executable
     return dict(command=cmd, sha256=digest(executable), clock="CLOCK_MONOTONIC",
                 memory="sum of wait4 worker peaks; live VmHWM for HTTP")
 
 
-def probe(executable):
-    job = subprocess.run(["taskset", "-c", "2", executable, "probe"], check=True,
+def probe(executable, cpu=2):
+    job = subprocess.run(["taskset", "-c", str(cpu), executable, "probe"], check=True,
                          timeout=5, capture_output=True)
     ns, result = map(int, job.stdout.split())
     if job.stderr or ns <= 0 or result != PROBE_RESULT:
         raise ValueError("invalid core speed sentinel")
     return ns
+
+
+def probes(case):
+    cpus = [2] if case["cores"] == 1 else [0, 1, 2, 3]
+    times = parallel(lambda cpu: probe(case["account"], cpu), cpus)
+    return dict(probe_ns=median(times), probe_cpus_ns=dict(zip(map(str, cpus), times)))
 
 
 def sample(binary, case):
@@ -100,8 +106,14 @@ def bfs_diagnostics(bins, cases):
     modes = {c["mode"]: c for c in cases}
     rows = []
     for i, variant, order in report.bfs_schedule(sorted(bins)):
+        if i == 2:
+            break
+        for mode in order:
+            sample(bins[variant], modes[mode])
+    for i, variant, order in report.bfs_schedule(sorted(bins), report.BFS_ROUNDS):
         rows.append(dict(round=i, variant=variant, measurements=[
-            dict(mode=mode, **sample(bins[variant], modes[mode])) for mode in order]))
+            dict(mode=mode, **sample(bins[variant], modes[mode]), **probes(modes[mode]))
+            for mode in order]))
     return rows
 
 

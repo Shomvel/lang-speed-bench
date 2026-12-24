@@ -13,12 +13,13 @@ import subprocess
 import tempfile
 import time
 
-from harness.measure import hwm, pinned, reap, totals
+from harness.measure import hwm, pinned, probes, reap, totals
 from harness.build import digest
 
 CLIENT = Path(__file__).resolve().parents[1] / "latency.cpp"
 WINDOW_NS = 2_000_000_000
 LATENCY_COUNT = 16384
+LATENCY_WARMUPS = 32
 CASES = [dict(name=f"http/{route}/{workers}w", slug="http", cores=workers, route=route,
               connections=1 if route == "health" else 64, pipeline=1 if route == "health" else 32,
               latency_pipeline=1 if route == "health" else 16)
@@ -275,7 +276,8 @@ def prepare(scratch, cases):
                 case[prefix + label] = path
     return dict(command=cmd, sha256=digest(client), samples=LATENCY_COUNT,
                 bucket_ns=100, method="closed loop, nearest rank, upper bucket edge",
-                throughput_ns=WINDOW_NS, cases={c["name"]: dict(connections=c["connections"],
+                throughput_ns=WINDOW_NS, warmup_batches_per_connection=LATENCY_WARMUPS,
+                client_cpus=[4, 5, 6, 7], cases={c["name"]: dict(connections=c["connections"],
                     pipeline=c["pipeline"], latency_pipeline=c["latency_pipeline"],
                     threads=min(4, c["connections"])) for c in cases})
 
@@ -300,7 +302,8 @@ def latency(binary, case):
     clients = case["connections"]
     with Server(binary, case["cores"]) as server:
         args = ["taskset", "-c", "4-7", case["client"], str(server.port), str(min(clients, 4)),
-                str(clients), str(LATENCY_COUNT // clients), case["request"], case["response"]]
+                str(clients), str(LATENCY_COUNT // clients), case["request"], case["response"],
+                str(LATENCY_WARMUPS)]
         result = subprocess.run(args, capture_output=True, check=True, timeout=15)
     if result.stderr or len(result.stdout) != 8 * LATENCY_COUNT:
         raise ValueError(f"bad latency capture: {len(result.stdout)} bytes, {result.stderr[:200]!r}")
@@ -358,4 +361,4 @@ def sample(binary, case, events=None):
             return {key: counters[key] for key in events}, load
     cores = (server.stats["user_s"] + server.stats["system_s"]) / elapsed
     return dict(wall_s=elapsed, server_cores=cores, **load, **server.stats,
-                throughput=job.stdout, **latency(binary, case))
+                throughput=job.stdout, **probes(case), **latency(binary, case))

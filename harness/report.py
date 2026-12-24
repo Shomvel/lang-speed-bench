@@ -4,7 +4,10 @@ import statistics as stats
 import math
 
 
-POLICY = "paired-v1"
+V1 = "paired-v1"
+POLICY = "paired-v2"
+PAIRED = (V1, POLICY)
+BFS_ROUNDS = 15
 
 
 def orders(names, rounds, *, paired=False):
@@ -33,30 +36,69 @@ def distribution(values):
                 iqr=q3 - q1, min=min(values), max=max(values))
 
 
-def bfs_schedule(names):
+def bfs_schedule(names, rounds=None):
     modes = ["decode", "1t", "1tx8", "4t", "4tx8"]
-    for i, variants in enumerate(orders(names, len(names), paired=True)):
+    for i, variants in enumerate(orders(names, rounds or len(names), paired=True)):
         for variant in variants:
             k = i % len(modes)
             yield i, variant, modes[k:] + modes[:k]
 
 
-def bfs_costs(rows, names):
-    """Estimate one additional four-root traversal, with no repeated read or decode."""
-    costs = {name: defaultdict(list) for name in names}
-    for row, (i, name, order) in zip(rows, bfs_schedule(names), strict=True):
+def bfs_series(rows, names, rounds=None):
+    data = {name: defaultdict(list) for name in names}
+    for row, (i, name, order) in zip(rows, bfs_schedule(names, rounds), strict=True):
         observed = row["measurements"]
         if ((row["round"], row["variant"]) != (i, name) or
                 [m["mode"] for m in observed] != order):
             raise ValueError("invalid BFS diagnostic schedule")
-        ms = {m["mode"]: m["wall_s"] * 1000 for m in observed}
-        if any(not math.isfinite(x) or x <= 0 for x in ms.values()):
-            raise ValueError("invalid BFS diagnostic time")
-        costs[name]["decode"].append(ms["decode"])
+        for m in observed:
+            if not math.isfinite(m["wall_s"]) or m["wall_s"] <= 0:
+                raise ValueError("invalid BFS diagnostic time")
+            data[name][m["mode"]].append(m)
+    return data
+
+
+def bfs_times(series):
+    return [m["wall_s"] * 1000 for m in series]
+
+
+def bfs_costs(rows, names):
+    """Historical five-round estimates (paired-v1)."""
+    costs = {}
+    for name, modes in bfs_series(rows, names).items():
+        costs[name] = dict(decode=stats.median(bfs_times(modes["decode"])))
         for mode in ("1t", "4t"):
-            costs[name][mode].append((ms[mode + "x8"] - ms[mode]) / 7)
-    return {name: {mode: stats.median(values) for mode, values in modes.items()}
-            for name, modes in costs.items()}
+            pairs = zip(bfs_times(modes[mode + "x8"]), bfs_times(modes[mode]), strict=True)
+            costs[name][mode] = stats.median((a - b) / 7 for a, b in pairs)
+    return costs
+
+
+def bfs_summary(rows, names, summary):
+    """Keep raw samples, but withhold estimates across unstable timing regimes."""
+    results = {}
+    for name, modes in bfs_series(rows, names, BFS_ROUNDS).items():
+        results[name] = {}
+        for mode in ("decode", "1t", "4t"):
+            series = [modes[mode]]
+            flags = []
+            values = bfs_times(series[0])
+            if mode == "decode":
+                full = summary["results"]["bfs/rmat20-1t"]["variants"][name]
+                if stats.median(values) >= 1000 * full["wall_s"]["median"]:
+                    flags.append("drift")
+            else:
+                scored = summary["results"]["bfs/rmat20-" + mode]["variants"][name]
+                if at_least(abs(stats.median(values) / (1000 * scored["wall_s"]["median"]) - 1), .08):
+                    flags.append("drift")
+                series.append(modes[mode + "x8"])
+                values = [(a - b) / 7 for a, b in zip(bfs_times(series[1]), values, strict=True)]
+            if unstable_probes(*series):
+                flags.append("probe")
+            timings = [bfs_times(s) for s in series] if mode != "decode" else []
+            if min(values) <= 0 or any(variable(ts, width=.20, spread=.10) for ts in [values, *timings]):
+                flags.append("spread")
+            results[name][mode] = dict(median_ms=stats.median(values), flags=flags)
+    return results
 
 
 def center_gap(values):
@@ -72,7 +114,28 @@ def at_least(value, threshold):
     return value >= threshold or math.isclose(value, threshold, abs_tol=1e-14, rel_tol=0)
 
 
-def compare(rows, baseline, metric):
+def variable(values, *, width=.08, spread=.05):
+    """A central step or sustained variation, including smooth transitions."""
+    if any(type(x) not in (int, float) or not math.isfinite(x) or x <= 0 for x in values):
+        raise ValueError("invalid stability series")
+    lo, _, _, hi = stats.quantiles(values, n=5, method="inclusive")
+    dist = distribution(values)
+    return (at_least(center_gap(values), .08) or at_least(hi / lo - 1, width)
+            or at_least(dist["iqr"] / dist["median"], spread))
+
+
+def unstable_probes(*groups):
+    # Check each guest CPU separately. A slow lane can disappear in
+    # the median of four, and different lanes need not run at the same speed.
+    for cpu in groups[0][0]["probe_cpus_ns"]:
+        series = [[row["probe_cpus_ns"][cpu] for row in group] for group in groups]
+        if any(variable(values) for values in series) or (
+                len(series) > 1 and variable([t for values in series for t in values])):
+            return True
+    return False
+
+
+def compare(rows, baseline, metric, *, policy=POLICY):
     """Pair by round, after validating the complete position-balanced schedule."""
     a = [r[metric] for r in baseline]
     b = [r[metric] for r in rows]
@@ -91,7 +154,16 @@ def compare(rows, baseline, metric):
         flags.append("spread")
     if at_least(abs(raw / paired["median"] - 1), .05):
         flags.append("drift")
-    if "probe_ns" in rows[0]:
+    if policy == POLICY:
+        if unstable_probes(baseline, rows):
+            flags.append("probe")
+        if metric == "rps":
+            if any(variable([r["p99_us"] for r in side], width=.20, spread=.10)
+                   for side in (baseline, rows)):
+                flags.append("tail")
+        elif min(stats.median(a), stats.median(b)) < .005:
+            flags.append("startup")
+    elif "probe_ns" in rows[0]:
         left = [r["probe_ns"] for r in baseline]
         right = [r["probe_ns"] for r in rows]
         if min(left + right) <= 0:
@@ -107,7 +179,10 @@ def compare(rows, baseline, metric):
     return dict(paired=paired, ratio_of_medians=raw, center_gap=gap, flags=flags)
 
 
-def summarize(samples, cases, names, rounds, *, paired=False):
+def summarize(samples, cases, names, rounds, *, policy=None):
+    if policy is not None and policy not in PAIRED:
+        raise ValueError("unknown comparison policy")
+    paired = policy in PAIRED
     groups = defaultdict(list)
     slots = []
     for row in samples:
@@ -132,7 +207,7 @@ def summarize(samples, cases, names, rounds, *, paired=False):
         baseline = variants["cpp"][metric]["median"]
         for name, scores in variants.items():
             if paired:
-                scores.update(compare(groups[case, name], groups[case, "cpp"], metric))
+                scores.update(compare(groups[case, name], groups[case, "cpp"], metric, policy=policy))
                 scores["speedup"] = None if scores["flags"] else scores["paired"]["median"]
                 continue
             value = scores[metric]["median"]
@@ -158,11 +233,13 @@ def markdown(summary, env):
             "Median ± MAD in ms or requests/s; parenthesized values are speedups vs C++. "
             + latency + "IQR and range are in summary.json.", "",
             f"| Case | Unit | {heading} |", "|---|---|" + "---:|" * len(builds)]
-    if env.get("comparison") == POLICY:
+    if env.get("comparison") in PAIRED:
+        extra = ("tail = unstable batch p99; startup = process median under 5 ms. "
+                 if env["comparison"] == POLICY else "")
         rows[4:4] = ["Ratios use the median of same-round comparisons. A flagged cell shows "
                      "no ratio: split = separated timings; spread = noisy pairs; drift = "
                      "ratios disagree; probe = variable core speed; client = high client CPU; "
-                     "load = low server CPU. "
+                     "load = low server CPU. " + extra +
                      "See SPEC/rules.md for thresholds. All observations are retained.", ""]
     for case, group in summary["results"].items():
         metric = group["metric"]
@@ -177,7 +254,7 @@ def markdown(summary, env):
                 value += f", p99 {scores['p99_us']['median']:.1f} µs"
             line.append(value)
         rows.append("| " + " | ".join(line) + " |")
-    if env.get("comparison") == POLICY and "latency_client" in env:
+    if env.get("comparison") in PAIRED and "latency_client" in env:
         rows.extend(["", "HTTP CPU use in cores (median server / client). Server CPU includes setup and "
                      "teardown and is divided by client wall time. Client CPU covers the two-second "
                      "throughput window. Health uses one connection, even with four listeners.", "",
@@ -190,7 +267,15 @@ def markdown(summary, env):
                     cells.append(f"{scores['server_cores']['median']:.2f} / {scores['client_cores']['median']:.2f}")
                 rows.append("| " + " | ".join([case, *cells]) + " |")
     if "bfs_diagnostics" in env:
-        costs = bfs_costs(env["bfs_diagnostics"], sorted(builds))
+        if env.get("comparison") == POLICY:
+            rows.extend(["", f"BFS: two warmups, {BFS_ROUNDS} diagnostic rounds. Flags replace unstable "
+                         "estimates; drift includes disagreement with the scored block."])
+            costs = {name: {mode: ", ".join(s["flags"]) or f"{s['median_ms']:.2f}"
+                            for mode, s in modes.items()}
+                     for name, modes in summary["bfs_diagnostics"].items()}
+        else:
+            costs = {name: {mode: f"{v:.2f}" for mode, v in modes.items()}
+                     for name, modes in bfs_costs(env["bfs_diagnostics"], sorted(builds)).items()}
         rows.extend(["", "BFS diagnostic (ms, unscored). Decode includes launch and one input read. "
                      "Each traversal column is the median of (eight passes − one pass) / 7 "
                      "for all four roots, including per-root allocation and output. "
@@ -199,7 +284,10 @@ def markdown(summary, env):
                      "|---|---:|---:|---:|"])
         for name in builds:
             c = costs[name]
-            rows.append(f"| {name} | {c['decode']:.2f} | {c['1t']:.2f} | {c['4t']:.2f} |")
+            rows.append(f"| {name} | {c['decode']} | {c['1t']} | {c['4t']} |")
+    if env.get("comparison") == POLICY:
+        rows.extend(["", "Build budget: CPUs 0–7; up to eight C++ compiles before the link. "
+                     "No DWARF debug sections in any measured executable."])
     rows.extend(["", "Build cost and size (one release binary per configuration):", "",
                  "| Build | Clean s | One-file rebuild s | Stripped B | .text B |",
                  "|---|---:|---:|---:|---:|"])

@@ -54,6 +54,7 @@ def builds(env, summary):
     for variant, build in env["builds"].items():
         recount = env.get("recounts", {}).get(variant, {})
         yield dict(variant=variant, safety=build["safety"], clean_s=build["clean_s"],
+                   debug_bytes=build.get("debug_bytes"), compile_jobs=build.get("plan", {}).get("compile_jobs"),
                    incremental_s=build["incremental_s"], stripped_bytes=build["stripped_bytes"],
                    text_bytes=build["text_bytes"], binary_sha256=build["sha256"],
                    recounted_instructions=recount.get("instructions"),

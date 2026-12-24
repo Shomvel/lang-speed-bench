@@ -52,7 +52,7 @@ class Receipts(unittest.TestCase):
             with self.subTest(elapsed=elapsed), self.assertRaisesRegex(ValueError, "throughput window"):
                 verify_sample(dict(sample, wall_s=elapsed, server_cores=7.4 / elapsed), 4)
 
-    def test_only_serial_file_samples_have_a_speed_sentinel(self):
+    def test_v1_only_serial_file_samples_have_a_speed_sentinel(self):
         sample = dict(worker_peaks_kib=[123], wall_s=2, user_s=1, system_s=1,
                       minor_faults=1, major_faults=0, voluntary_switches=1, involuntary_switches=1)
         serial = dict(sample, case="bfs/rmat20-1t")
@@ -65,6 +65,22 @@ class Receipts(unittest.TestCase):
             verify_sample(row, cores)
             with self.subTest(case=row["case"]), self.assertRaisesRegex(ValueError, "unexpected serial"):
                 verify_sample(dict(row, probe_ns=1000), cores)
+
+    def test_probe_identity_and_median_for_every_worker_cpu(self):
+        base = dict(worker_peaks_kib=[123], wall_s=2, user_s=1, system_s=0, minor_faults=1,
+                    major_faults=0, voluntary_switches=0, involuntary_switches=0)
+        for case, n in (("bfs/rmat20-4t", 4), ("jq/access/name/4t", 4), ("http/health/1w", 1),
+                        ("http/json/4w", 4), ("zlib/silesia", 1)):
+            sample = dict(base, case=case, probe_ns=1000, probe_cpus_ns=dict.fromkeys("0123" if n == 4 else "2", 1000))
+            if not case.startswith("bfs/"):
+                sample.update(worker_peaks_kib=[123] * n)
+            if case.startswith("http/"):
+                sample.update(worker_cpu_s=[1/n] * n, server_cores=.5)
+            verify_sample(sample, n, POLICY)
+            for change in (dict(probe_ns=999), dict(probe_cpus_ns={}), dict(probe_cpus_ns={"0": 1000}),
+                           dict(probe_cpus_ns=dict.fromkeys(sample["probe_cpus_ns"], True))):
+                with self.subTest(case=case, change=change), self.assertRaisesRegex(ValueError, "sentinel"):
+                    verify_sample(dict(sample, **change), n, POLICY)
 
     def test_booleans_cannot_replace_matching_cpu_or_counter_values(self):
         sample = dict(case="http/health/1w", worker_peaks_kib=[123], wall_s=2, user_s=1,

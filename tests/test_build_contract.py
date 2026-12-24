@@ -5,10 +5,13 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
+from unittest.mock import patch
 
 from harness import build
-from harness.build_contract import checked_host, checked_plans
+from harness.build_contract import ALLOCATOR, checked_host, checked_plans
+from harness.report import POLICY
 
 RUN = build.ROOT / "results/20261224-linux-x86_64-v3/env.json"
 
@@ -24,9 +27,9 @@ def receipt(workloads):
         for name, (plugin, safety) in build.plugins().items():
             work = Path(scratch) / "build" / name
             work.mkdir(parents=True)
-            builds[name].update(safety=safety, plan=plugin.prepare(work, paths, name))
+            builds[name].update(safety=safety, plan=plugin.prepare(work, paths, name), debug_bytes=0)
     # The JSON round trip also removes aliases between clean and rebuild argv.
-    return json.loads(json.dumps(dict(builds=builds, workloads=workloads, sources=sources)))
+    return json.loads(json.dumps(dict(builds=builds, workloads=workloads, sources=sources, comparison=POLICY)))
 
 
 class BuildContract(unittest.TestCase):
@@ -39,6 +42,29 @@ class BuildContract(unittest.TestCase):
         for selected in [[slug] for slug in workloads] + [workloads]:
             with self.subTest(workloads=selected):
                 checked_plans(receipt(selected))
+
+    def test_parallel_compile_barrier_and_failure(self):
+        for fail in (True, False):
+            started = threading.Barrier(2, timeout=5)
+            completed = []
+
+            def execute(cmd, **kwargs):
+                if cmd == "link":
+                    self.assertCountEqual(completed, ["a", "b"])
+                else:
+                    started.wait()
+                    if fail and cmd == "a":
+                        raise subprocess.CalledProcessError(1, cmd)
+                completed.append(cmd)
+
+            with patch.object(build.subprocess, "run", execute):
+                if fail:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        build.run(["a", "b", "link"], None, {}, compile_jobs=2)
+                    self.assertNotIn("link", completed)
+                else:
+                    build.run(["a", "b", "link"], None, {}, compile_jobs=2)
+                    self.assertEqual(completed[-1], "link")
 
     def test_only_transient_paths_and_load_addresses_are_ignored(self):
         original = copy.deepcopy(self.env)
@@ -66,6 +92,8 @@ class BuildContract(unittest.TestCase):
 
     def test_unaligned_flags_and_driver(self):
         for name, change in [
+            ("cpp", lambda p: p.update(compile_jobs=1)),
+            ("blood", lambda p: p["clean"][0].append("--symbols")),
             ("cpp", lambda p: p["clean"][1].remove("-fno-math-errno")),
             ("cpp", lambda p: p["incremental"][-1].append("-fprofile-use=data")),
             ("rust", lambda p: p["env"].update(RUSTFLAGS="-Ctarget-cpu=native")),
@@ -77,11 +105,18 @@ class BuildContract(unittest.TestCase):
             change(env["builds"][name]["plan"])
             with self.subTest(variant=name), self.assertRaisesRegex(ValueError, name):
                 checked_plans(env)
-        for source in ("harness/plugins/driver.rs.in", "workloads/atomic/http/rust/Cargo.toml"):
+        for source in ("harness/plugins/driver.rs.in", "workloads/atomic/http/rust/Cargo.toml",
+                       "harness/plugins/build.zig"):
             env = copy.deepcopy(self.env)
             env["sources"][source] = "0" * 64
             with self.subTest(source=source), self.assertRaises(ValueError):
                 checked_plans(env)
+
+    def test_allocator_imports_include_array_sized_and_aligned_operators(self):
+        for name in ("_ZdlPvm@CXXABI_1.3.9", "_ZdaPvmSt11align_val_t@CXXABI_1.3.11",
+                     "_ZdlPvSt11align_val_t", "_ZnamSt11align_val_t", "_Znwm@GLIBCXX_3.4"):
+            self.assertIsNotNone(ALLOCATOR.fullmatch(name))
+        self.assertIsNone(ALLOCATOR.fullmatch("_ZdlPvm_fake"))
 
     def test_invalid_build_matrix_and_dependencies(self):
         for change in [
@@ -100,7 +135,8 @@ class BuildContract(unittest.TestCase):
                 checked_plans(env)
 
     def test_invalid_build_measurements(self):
-        for field, value in [("clean_s", 0), ("clean_s", float("inf")), ("incremental_s", float("nan")),
+        for field, value in [("debug_bytes", 1), ("debug_bytes", False),
+                             ("clean_s", 0), ("clean_s", float("inf")), ("incremental_s", float("nan")),
                              ("incremental_s", -1), ("clean_s", True), ("bytes", 0),
                              ("stripped_bytes", 2.5), ("text_bytes", False), ("text_bytes", 1 << 32),
                              ("sha256", "A" * 64), ("sha256", "1" * 63)]:
@@ -169,6 +205,11 @@ class HostContract(unittest.TestCase):
         ]:
             with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                 checked_host(dict(self.env, resources={**r, field: value}))
+
+    def test_build_budget_does_not_expand_on_a_larger_host(self):
+        resources = dict(self.env["resources"], affinity=list(range(16)), nproc=16, cpu_quota=16)
+        with self.assertRaisesRegex(ValueError, "affinity"):
+            checked_host(dict(self.env, resources=resources, comparison=POLICY))
 
     def test_helper_provenance_and_method(self):
         for helper, field, value in [

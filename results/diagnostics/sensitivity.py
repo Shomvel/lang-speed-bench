@@ -6,7 +6,7 @@ from statistics import median
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from harness.report import POLICY
+from harness.report import PAIRED
 from harness.verify_results import verify
 
 
@@ -40,11 +40,11 @@ def sensitivity(summary, samples):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path, help="one paired-v1 receipt directory")
+    parser.add_argument("directory", type=Path, help="one paired receipt directory")
     args = parser.parse_args()
     env, summary, samples = verify(args.directory, include_samples=True)
-    if env.get("comparison") != POLICY:
-        parser.error("this diagnostic requires paired-v1 samples")
+    if env.get("comparison") not in PAIRED:
+        parser.error("this diagnostic requires paired samples")
     flags, public, held = Counter(), Counter(), Counter()
     for case, name, reasons, stats in sensitivity(summary, samples):
         flags.update(reasons)

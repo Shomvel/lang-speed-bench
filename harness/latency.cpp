@@ -17,6 +17,7 @@
 
 #include <arpa/inet.h>
 #include <netinet/tcp.h>
+#include <sched.h>
 #include <sys/epoll.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -78,6 +79,7 @@ struct Client {
     bool writing = false;
     Clock::time_point started;
     std::span<uint64_t> samples;
+    unsigned warmups = 0;
     // The extra byte also catches a response longer than the fixture.
     std::array<char, max_payload + 1> input;
 
@@ -151,9 +153,13 @@ struct Client {
             const auto finished = Clock::now();
             if (finished <= started || finished > run.deadline)
                 return false;
-            auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(finished - started);
-            samples.front() = uint64_t(ns.count());
-            samples = samples.subspan(1);
+            if (warmups) {
+                --warmups;
+            } else {
+                auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(finished - started);
+                samples.front() = uint64_t(ns.count());
+                samples = samples.subspan(1);
+            }
         }
         if (received != expected.size ||
             std::memcmp(input.data(), expected.bytes.data(), received) != 0)
@@ -253,10 +259,16 @@ struct Worker {
     }
 };
 
-void probe(Run &run, size_t count, std::span<uint64_t> samples, uint64_t &total) {
+void probe(Run &run, unsigned lane, size_t count, unsigned warmups,
+           std::span<uint64_t> samples, uint64_t &total) {
+    cpu_set_t mask;
+    CPU_ZERO(&mask);
+    CPU_SET(4 + lane, &mask);
     std::vector<Client> clients(count);
+    for (auto &c : clients)
+        c.warmups = warmups;
     Worker worker(run);
-    if (!worker.open(clients, samples))
+    if (sched_setaffinity(0, sizeof(mask), &mask) || !worker.open(clients, samples))
         run.failed = true;
     // Signal even on setup failure, so the main thread can always open the gate.
     run.ready.count_down();
@@ -279,10 +291,12 @@ bool number(const char *src, unsigned &value) {
 } // namespace
 
 int main(int argc, char **argv) {
-    if (argc != 7)
+    if (argc != 7 && argc != 8)
         return 2;
     const bool throughput = std::strcmp(argv[4], "throughput") == 0;
-    unsigned port, threads, connections, batches = 0;
+    unsigned port, threads, connections, batches = 0, warmups = 0;
+    if (throughput ? argc != 7 : (argc != 8 || !number(argv[7], warmups) || warmups > 16384))
+        return 2;
     if (!number(argv[1], port) || port > 65535 ||
         !number(argv[2], threads) || threads > 4 || !number(argv[3], connections) ||
         connections > max_clients || connections % threads ||
@@ -296,14 +310,14 @@ int main(int argc, char **argv) {
         return 2;
 
     // Each thread owns a contiguous range, then each connection an equal
-    // subrange. No sorting, interpolation, warmup or omission correction.
+    // subrange. Validate but discard the first warmup batches on each socket.
     std::vector<uint64_t> samples(connections * batches);
     std::array<uint64_t, 4> completed{};
     std::vector<std::thread> workers;
     const auto per_thread = samples.size() / threads;
     for (unsigned i = 0; i < threads; ++i) {
         auto out = std::span(samples).subspan(i * per_thread, per_thread);
-        workers.emplace_back([&, out, i] { probe(run, connections / threads, out, completed[i]); });
+        workers.emplace_back([&, out, i] { probe(run, i, connections / threads, warmups, out, completed[i]); });
     }
     run.ready.wait();
     const auto cpu_start = throughput ? process_cpu_ns() : 0;

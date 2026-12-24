@@ -1,12 +1,14 @@
-"""Replay the paired-v1 host and compiler contracts from data, never commands."""
+"""Replay versioned host and compiler contracts from data, never commands."""
 import math
 import re
 
+from harness.report import POLICY, V1
 
 SAFETY = {"blood": "safe", "cpp": "unchecked", "rust": "safe",
           "zig-safe": "safe", "zig-fast": "unchecked"}
 ALLOCATOR = re.compile(r"(?:malloc|calloc|free|realloc|posix_memalign|aligned_alloc|mmap(?:64)?|"
-                       r"munmap|malloc_usable_size|_Znwm|_Znam|_ZdlPv|_ZdaPv)(?:@GLIBC(?:XX)?_[0-9.]+)?")
+                       r"munmap|malloc_usable_size|_Zn[wa]m(?:St11align_val_t)?|"
+                       r"_Zd[la]Pvm?(?:St11align_val_t)?)(?:@(?:GLIBC(?:XX)?|CXXABI)_[0-9.]+)?")
 ATOMIC = {"zlib", "jq", "http", "btree", "bfs", "raster2d", "cdcl-sat"}
 SUBSYSTEMS = {"mini-wasm", "mini-sql", "mini-uv"}
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -18,6 +20,10 @@ V3 = set("cx16 lahf_lm popcnt sse4_1 sse4_2 ssse3 avx avx2 bmi1 bmi2 f16c fma mo
 RUST_DRIVER = "b721a913bdbc88a05387ee0a4b0e0ecab4605f357e5582662ba8a7b7b95f5bfe"  # forbid(unsafe_code)
 HTTP_PROFILE = "b1065ead2fa876dae50a6ff94b2b7c91702d2bc706682d3dcf2eff811690036b"  # thin LTO
 HTTP_LOCK = "4261039ead7ada94a61ebcfb966c6cffa4cfd4efb7d2bc7c39dc805086852b1e"
+ZIG_BUILD = {
+    V1: "25e20f76a8620320c3a4cb280ed8c9e37c86eff74064aa03a9b731bbc798be8b",
+    POLICY: "b76a580e84dfd250cbf60fca773bf9671eab64ee0f207e291ca28d164ded1b45",
+}
 
 
 def _prefix(path, suffix):
@@ -49,6 +55,8 @@ def checked_host(env):
                 or not V3 <= flags or not flags.intersection({"abm", "lzcnt"})):
             raise ValueError("expected x86-64-v3 Ubuntu 24.04")
         cpus = r["affinity"]
+        if env.get("comparison") == POLICY and cpus != list(range(8)):
+            raise ValueError("paired-v2 builds require affinity limited to CPUs 0-7")
         if (any(type(n) is not int or n < 0 for n in cpus) or cpus != sorted(set(cpus))
                 or not set(range(8)) <= set(cpus) or type(r["nproc"]) is not int
                 or type(r["cpu_quota"]) not in (int, float) or not 8 <= r["cpu_quota"] <= r["nproc"]):
@@ -80,7 +88,7 @@ def checked_host(env):
         raise ValueError("malformed host receipt") from exc
 
 
-def _cpp(workloads, sources, root=""):
+def _cpp(workloads, sources, policy, root=""):
     flags = ["clang++", "-std=c++20", "-O3", "-march=x86-64-v3", "-flto=thin",
              "-fno-exceptions", "-fno-rtti", "-ffp-contract=off", "-fno-math-errno",
              "-DNDEBUG", "-pthread"]
@@ -100,16 +108,22 @@ def _cpp(workloads, sources, root=""):
             commands.append(flags + ["-c", root + path, "-o", obj])
     rebuild = [flags + ["-c", "driver.cpp", "-o", "driver.o"],
                flags + ["-fuse-ld=lld", "driver.o", *objects, "-o", "bench"]]
-    return dict(clean=commands + rebuild, incremental=rebuild, binary="bench", edit="driver.cpp")
+    plan = dict(clean=commands + rebuild, incremental=rebuild, binary="bench", edit="driver.cpp")
+    if policy == POLICY:
+        plan["compile_jobs"] = 8
+    return plan
 
 
-def _plans(workloads, sources):
-    plans = {"cpp": _cpp(workloads, sources)}
+def _plans(workloads, sources, policy):
+    plans = {"cpp": _cpp(workloads, sources, policy)}
 
     def single(name, command, edit, binary, env):
         plans[name] = dict(clean=[command], incremental=[command], edit=edit, binary=binary, env=env)
 
-    single("blood", ["blood", "build", "--release", "--symbols", "-o", "./bench"],
+    if sources.get("harness/plugins/build.zig") != ZIG_BUILD[policy]:
+        raise ValueError("unexpected Zig build script")
+    symbols = ["--symbols"] if policy == V1 else []
+    single("blood", ["blood", "build", "--release", *symbols, "-o", "./bench"],
            "main.blood", "bench", {"BLOOD_CPU": "x86-64-v3"})
     for name, mode in [("zig-safe", "ReleaseSafe"), ("zig-fast", "ReleaseFast")]:
         single(name, ["zig", "build", "-Doptimize=" + mode, "-Dcpu=x86_64_v3"],
@@ -149,20 +163,21 @@ def _dependencies(name, lines):
 
 
 def checked_plans(env):
-    """Validate a paired-v1 receipt; return comparable, JSON-ready build data."""
+    """Validate a paired receipt; return comparable, JSON-ready build data."""
     try:
         builds, workloads, sources = env["builds"], env["workloads"], env["sources"]
         if (not isinstance(workloads, list) or not workloads or len(set(workloads)) != len(workloads)
                 or set(workloads) - ATOMIC - SUBSYSTEMS or set(builds) != set(SAFETY)):
             raise ValueError("wrong build matrix or workload list")
-        expected = _plans(workloads, sources)
+        policy = env["comparison"]
+        expected = _plans(workloads, sources, policy)
         checkout, scratch = _directories(builds)
         result = {}
         for name, safety in SAFETY.items():
             row = builds[name]
             plan = expected[name]
             if name == "cpp":
-                plan = _cpp(workloads, sources, checkout + "/")
+                plan = _cpp(workloads, sources, policy, checkout + "/")
             elif name.startswith("zig-"):
                 plan = dict(plan, env={"ZIG_GLOBAL_CACHE_DIR": f"{scratch}/build/{name}/global-cache"})
             if row["safety"] != safety or row["plan"] != plan:
@@ -171,6 +186,8 @@ def checked_plans(env):
                    for t in (row["clean_s"], row["incremental_s"])):
                 raise ValueError(f"invalid {name} build duration")
             sizes = [row[k] for k in ("bytes", "stripped_bytes", "text_bytes")]
+            if policy == POLICY and (type(row["debug_bytes"]) is not int or row["debug_bytes"] != 0):
+                raise ValueError(f"unexpected {name} debug sections")
             if (not SHA256.fullmatch(row["sha256"]) or any(type(b) is not int or b <= 0 for b in sizes)
                     or sizes[2] > min(sizes[:2])):
                 raise ValueError(f"invalid {name} binary metadata")

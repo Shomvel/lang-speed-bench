@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from harness.verify_results import verify
 from harness.build_contract import checked_plans
-from harness.report import POLICY
+from harness.report import PAIRED
 
 
 def image_for(revision, workloads):
@@ -37,8 +37,9 @@ def contract(receipt):
         "revision", "sources", "tools", "tool_lock_sha256", "image_recipe_sha256", "inputs",
         "rounds", "warmups", "columns", "workloads", "case_order", "comparison")}
     client = receipt.get("latency_client", {})
-    fixed["load"] = {k: client.get(k) for k in ("cases", "throughput_ns", "samples", "bucket_ns")}
-    fixed["builds"] = (checked_plans(receipt) if receipt.get("comparison") == POLICY else
+    fixed["load"] = {k: client.get(k) for k in ("cases", "throughput_ns", "samples", "bucket_ns",
+                                               "warmup_batches_per_connection", "client_cpus")}
+    fixed["builds"] = (checked_plans(receipt) if receipt.get("comparison") in PAIRED else
                        {k: v["safety"] for k, v in receipt["builds"].items()})
     fixed["checks"] = [{k: v for k, v in check.items() if k != "variants"}
                        for check in receipt["checks"]]

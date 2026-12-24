@@ -1,5 +1,6 @@
 """Compiler adapters, cold/rebuild receipts and disassembly evidence."""
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import importlib.util
 import os
@@ -38,10 +39,20 @@ def plugins():
     return result
 
 
-def run(commands, cwd, env):
-    start = time.monotonic_ns()
-    for cmd in commands:
+def run(commands, cwd, env, compile_jobs=1):
+    def execute(cmd):
         subprocess.run(cmd, cwd=cwd, env=env, check=True, timeout=1200)
+
+    start = time.monotonic_ns()
+    if compile_jobs > 1:
+        # Only the independent translation units may overlap. Propagate a
+        # compile failure before attempting to link a partial application.
+        with ThreadPoolExecutor(max_workers=compile_jobs) as pool:
+            list(pool.map(execute, commands[:-1]))
+        execute(commands[-1])
+    else:
+        for cmd in commands:
+            execute(cmd)
     return (time.monotonic_ns() - start) / 1e9
 
 
@@ -52,13 +63,17 @@ def inspect(binary):
     ):
         raise ValueError(f"unexpected dependency in {binary.name}: {deps}")
     size = subprocess.check_output(["size", "-A", binary], text=True)
-    text = int(next(line.split()[1] for line in size.splitlines() if line.startswith(".text ")))
+    sections = {fields[0]: int(fields[1]) for line in size.splitlines()
+                if (fields := line.split()) and fields[0].startswith(".") and len(fields) == 3}
+    text = sections[".text"]
+    debug = sum(n for k, n in sections.items() if k.startswith((".debug_", ".zdebug_")))
     stripped = binary.with_suffix(".stripped")
     subprocess.run(["strip", "-o", stripped, binary], check=True)
     imports = subprocess.check_output(["nm", "-D", "--undefined-only", binary], text=True)
     allocator = sorted({fields[-1] for line in imports.splitlines()
                         if (fields := line.split()) and ALLOCATOR.fullmatch(fields[-1])})
     return dict(bytes=binary.stat().st_size, stripped_bytes=stripped.stat().st_size, text_bytes=text,
+                debug_bytes=debug,
                 sha256=digest(binary), ldd=deps.splitlines(), allocator_imports=allocator)
 
 
@@ -114,7 +129,7 @@ def build_all(out, workloads, hot):
         work.mkdir()
         plan = plugin.prepare(work, workloads, name)
         env = {**os.environ, **plan.get("env", {}), "LC_ALL": "C"}
-        clean = run(plan["clean"], work, env)
+        clean = run(plan["clean"], work, env, plan.get("compile_jobs", 1))
         product = work / plan["binary"]
         binary = work / (name + ".elf")
         shutil.copy2(product, binary)

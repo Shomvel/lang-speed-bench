@@ -25,4 +25,5 @@ def prepare(work: Path, workloads, variant):
                                      .replace("@dispatch@", "\n    ".join(dispatch)))
     changed = [flags + ["-c", "driver.cpp", "-o", "driver.o"],
                flags + ["-fuse-ld=lld", "driver.o", *objects, "-o", "bench"]]
-    return dict(clean=commands + changed, incremental=changed, binary="bench", edit="driver.cpp")
+    return dict(clean=commands + changed, incremental=changed, binary="bench", edit="driver.cpp",
+                compile_jobs=8)

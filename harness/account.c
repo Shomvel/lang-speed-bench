@@ -45,7 +45,7 @@ static void launch(char **args, int lane, int lanes, int parallel, int output, p
     _exit(126);
 }
 
-// Optional speed sentinel. Run as a separate command on the serial core,
+// Speed sentinel. Run as a separate command pinned to each worker core,
 // never inside a measured interval. The dependent integer chain has fixed
 // work; CPU time excludes ordinary descheduling. This is not a MHz reading.
 static int probe(void) {

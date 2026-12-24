@@ -4,8 +4,35 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+from collections import Counter
 
-from harness import measure
+from harness import measure, report
+
+
+class Diagnostics(unittest.TestCase):
+    def test_every_bfs_mode_is_warm_before_recording_probes(self):
+        bins = dict.fromkeys(["blood", "cpp", "rust", "zig-fast", "zig-safe"])
+        cases = [dict(mode=mode) for mode in ("decode", "1t", "1tx8", "4t", "4tx8")]
+        calls = Counter()
+
+        def run(name, case):
+            key = name, case["mode"]
+            calls[key] += 1
+            return dict(wall_s=calls[key])
+
+        def probe(case):
+            self.assertEqual(len(calls), 25)
+            self.assertGreaterEqual(min(calls.values()), 2)
+            return dict(probe_ns=1000, probe_cpus_ns={"2": 1000})
+
+        with patch.object(measure, "sample", run), patch.object(measure, "probes", probe):
+            rows = measure.bfs_diagnostics({name: name for name in bins}, cases)
+        observations = report.bfs_series(rows, sorted(bins), report.BFS_ROUNDS)
+        for modes in observations.values():
+            for series in modes.values():
+                self.assertEqual([m["wall_s"] for m in series], list(range(3, report.BFS_ROUNDS + 3)))
+                self.assertTrue(all(m["probe_ns"] == 1000 for m in series))
 
 
 @unittest.skipUnless(sys.platform == "linux" and shutil.which("clang") and shutil.which("taskset")
@@ -51,7 +78,10 @@ print('stdout from contender')
         self.assertTrue(all(f.is_file() for f in case["shards"]))
 
     def test_fixed_work_probe_runs_separately(self):
-        self.assertGreater(measure.probe(self.base["account"]), 0)
+        for cores, cpus in [(1, {"2"}), (4, set("0123"))]:
+            result = measure.probes(dict(self.base, cores=cores))
+            self.assertEqual(set(result["probe_cpus_ns"]), cpus)
+            self.assertGreater(min(result["probe_cpus_ns"].values()), 0)
 
     def test_never_accept_failed_children(self):
         for mode in ["stderr", "fail"]:

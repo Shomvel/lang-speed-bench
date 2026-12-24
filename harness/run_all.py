@@ -72,6 +72,8 @@ def execute(args):
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     env = verify()
+    if env["resources"]["affinity"] != list(range(8)):
+        raise ValueError("limit the build and measurement guest to CPUs 0-7")
     env.update(revision=args.revision, started_utc=time.strftime("%FT%TZ", time.gmtime()),
                warmups=2, rounds=args.rounds, checks=[], profiles={}, workloads=list(args.workloads),
                comparison=report.POLICY)
@@ -150,12 +152,15 @@ def execute(args):
             else:
                 for variant, binary in bins.items():
                     profiles[variant] = measure.profile(binary, case, events)
-        if diagnostics:
-            env["bfs_diagnostics"] = measure.bfs_diagnostics(bins, diagnostics)
         write(out / "env.json", env)
         samples = []
         with (out / "samples.jsonl").open("x") as f:
             for case in cases:
+                if case["slug"] == "bfs" and diagnostics:
+                    print("Warming and timing BFS diagnostics", flush=True)
+                    env["bfs_diagnostics"] = measure.bfs_diagnostics(bins, diagnostics)
+                    write(out / "env.json", env)
+                    diagnostics = []
                 print("Timing", case["name"], flush=True)
                 sample = http.sample if case["slug"] == "http" else measure.sample
                 for order in list(report.orders(names, len(names), paired=True))[:2]:
@@ -165,13 +170,15 @@ def execute(args):
                     for pos, name in enumerate(order):
                         row = dict(case=case["name"], variant=name, round=i, position=pos,
                                    **sample(bins[name], case))
-                        if case["slug"] != "http" and case["cores"] == 1:
-                            row["probe_ns"] = measure.probe(case["account"])
+                        if case["slug"] != "http":
+                            row.update(measure.probes(case))
                         samples.append(row)
                         f.write(json.dumps(row, allow_nan=False, separators=(",", ":")) + "\n")
                     f.flush()
                     print(f"{case['name']} round {i + 1}/{args.rounds}", flush=True)
-    summary = report.summarize(samples, env["case_order"], names, args.rounds, paired=True)
+    summary = report.summarize(samples, env["case_order"], names, args.rounds, policy=report.POLICY)
+    if "bfs_diagnostics" in env:
+        summary["bfs_diagnostics"] = report.bfs_summary(env["bfs_diagnostics"], names, summary)
     write(out / "summary.json", summary)
     (out / "report.md").write_text(report.markdown(summary, env))
     (out / "SHA256SUMS").write_text("".join(f"{build.digest(out / p)}  {p}\n" for p in ARTIFACTS))

@@ -4,13 +4,15 @@ import argparse
 import hashlib
 import json
 import math
+from statistics import median
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from harness.report import POLICY, summarize, markdown
+from harness.report import POLICY, PAIRED, V1, bfs_summary, summarize, markdown
 from harness.build_contract import checked_host, checked_plans
-from harness.oracles.http import CASES, LATENCY_COUNT, WINDOW_NS, parse_throughput, parse_wrk, percentile
+from harness.oracles.http import (CASES, LATENCY_COUNT, LATENCY_WARMUPS, WINDOW_NS,
+                                  parse_throughput, parse_wrk, percentile)
 
 
 def checked_cases(env, timed=None):
@@ -87,7 +89,7 @@ def verify_profiles(env, names):
                 if (type(load["requests"]) is not int or load["requests"] <= 0
                         or not _finite(load["rps"]) or load["rps"] <= 0):
                     raise ValueError("invalid HTTP profile load")
-                if env.get("comparison") == POLICY:
+                if env.get("comparison") in PAIRED:
                     config = env["latency_client"]["cases"][case]
                     expected = parse_throughput(load["throughput"], config)
                     expected["requests"] += expected["drained_requests"]
@@ -95,7 +97,7 @@ def verify_profiles(env, names):
                         raise ValueError("inconsistent HTTP profile load")
 
 
-def verify_sample(row, cores):
+def verify_sample(row, cores, policy=V1):
     case = row["case"]
     http = case.startswith("http/")
     workers = cores if case.startswith(("jq/", "http/")) else 1
@@ -107,7 +109,16 @@ def verify_sample(row, cores):
                          "server_cores", "worker_cpu_s",
                          "drained_requests", "p99_us", "latency_100ns", "wrk"}:
             raise ValueError("HTTP metric on file workload")
-    if not http and cores == 1:
+    if policy == POLICY:
+        probes = row.get("probe_cpus_ns")
+        cpus = {"2"} if cores == 1 else {"0", "1", "2", "3"}
+        if (not isinstance(probes, dict) or probes.keys() != cpus
+                or any(type(t) is not int or t <= 0 for t in probes.values())
+                or not _finite(row.get("probe_ns")) or row["probe_ns"] != median(probes.values())):
+            raise ValueError("missing or invalid worker speed sentinel")
+    elif "probe_cpus_ns" in row:
+        raise ValueError("unexpected worker speed sentinel")
+    elif not http and cores == 1:
         if type(row.get("probe_ns")) is not int or row["probe_ns"] <= 0:
             raise ValueError("missing serial speed sentinel")
     elif "probe_ns" in row:
@@ -158,8 +169,9 @@ def verify(directory, revision=None, rounds=None, *, git=False, include_samples=
         raise ValueError("wrong schedule")
     if not env["checks"] or not env["profiles"]:
         raise ValueError("missing checks or profiles")
-    paired = env.get("comparison") == POLICY
-    if env.get("comparison") not in (None, POLICY) or (
+    policy = env.get("comparison")
+    paired = policy in PAIRED
+    if policy not in (None, *PAIRED) or (
             not paired and "harness/oracles/paired-v1.json" in env["sources"]):
         raise ValueError("unknown or missing comparison policy")
     for check in env["checks"]:
@@ -190,9 +202,12 @@ def verify(directory, revision=None, rounds=None, *, git=False, include_samples=
         if (client["throughput_ns"] != WINDOW_NS or client["cases"] != expected
                 or client["samples"] != LATENCY_COUNT or client["bucket_ns"] != 100):
             raise ValueError("wrong HTTP load configuration")
+        if policy == POLICY and (client.get("warmup_batches_per_connection") != LATENCY_WARMUPS
+                                or client.get("client_cpus") != [4, 5, 6, 7]):
+            raise ValueError("wrong HTTP warmup or client placement")
     for row in samples:
         if paired:
-            verify_sample(row, cores[row["case"]])
+            verify_sample(row, cores[row["case"]], policy)
         if "accounting" in env:
             if (not row["worker_peaks_kib"] or type(row["peak_rss_kib"]) is not int
                     or sum(row["worker_peaks_kib"]) != row["peak_rss_kib"]):
@@ -214,7 +229,14 @@ def verify(directory, revision=None, rounds=None, *, git=False, include_samples=
     if paired:
         if native != ("http" in selected) or ("bfs_diagnostics" in env) != ("bfs" in selected):
             raise ValueError("missing or unexpected native client or BFS diagnostics")
-    summary = summarize(samples, cases, names, env["rounds"], paired=paired)
+    summary = summarize(samples, cases, names, env["rounds"], policy=policy)
+    if policy == POLICY and "bfs_diagnostics" in env:
+        for group in env["bfs_diagnostics"]:
+            for m in group["measurements"]:
+                verify_sample(dict(m, case="bfs/diagnostic"), 4 if m["mode"].startswith("4t") else 1, policy)
+                if m["peak_rss_kib"] != sum(m["worker_peaks_kib"]):
+                    raise ValueError("inconsistent BFS diagnostic memory accounting")
+        summary["bfs_diagnostics"] = bfs_summary(env["bfs_diagnostics"], names, summary)
     if summary != json.loads(data["summary.json"]):
         raise ValueError("summary differs from samples")
     if markdown(summary, env).encode() != data["report.md"]:
