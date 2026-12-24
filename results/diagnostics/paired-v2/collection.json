@@ -23,9 +23,9 @@
         ],
         "assembly_sha256": "29d858a5df9e2cd5adeea4c64a3a371c4f3d21084bb815642dbd30f17bbbd243",
         "bytes": 4279992,
-        "clean_s": 2.873100423,
+        "clean_s": 2.971748406,
         "debug_bytes": 3308608,
-        "incremental_s": 2.718962536,
+        "incremental_s": 2.771965899,
         "instructions_static": 162665,
         "safety": "safe",
         "sha256": "eb278e1b7fe4c6a2a8e253375208850c2eb2da04ec79ed0b79f5c12a6e8a9c25",
@@ -48,10 +48,10 @@
         ],
         "assembly_sha256": "ecd74ac0dffb86716fa31d533959c41445699e1a511f13f2f6f5d056819fe760",
         "bytes": 197384,
-        "clean_s": 9.416713652,
+        "clean_s": 9.565401469,
         "compile_jobs": 1,
         "debug_bytes": 0,
-        "incremental_s": 1.231722043,
+        "incremental_s": 1.23179821,
         "instructions_static": 40243,
         "safety": "unchecked",
         "sha256": "a62c16b56520e41040a40a9bb64ca98c8da4cf24adb26797f7cd4e07207368d7",
@@ -81,9 +81,9 @@
         ],
         "assembly_sha256": "87b6b03f0db95d87fe355103a2bbe4b667ab6e9614becea0823c01e64de42544",
         "bytes": 695144,
-        "clean_s": 6.678200922,
+        "clean_s": 6.730083549,
         "debug_bytes": 0,
-        "incremental_s": 4.574142424,
+        "incremental_s": 4.676660534,
         "instructions_static": 113794,
         "safety": "safe",
         "sha256": "8b6333ff8b71d45737c28448a9de22836a51700a185d4ca1ed57e094cac5b699",
@@ -109,9 +109,9 @@
         ],
         "assembly_sha256": "3db40d639de44b8ca0f55f170df3cdf94827797b5d645be0da41f5d3045492ca",
         "bytes": 2465408,
-        "clean_s": 23.456622833,
+        "clean_s": 24.057225801,
         "debug_bytes": 2040436,
-        "incremental_s": 11.784944207,
+        "incremental_s": 11.784431279,
         "instructions_static": 79093,
         "safety": "unchecked",
         "sha256": "18a3f9b34ad66bb8630433c41ffaf1198bfbe5ed39f12eee94d239096990da06",
@@ -137,9 +137,9 @@
         ],
         "assembly_sha256": "8c47f4c8df1aca323592eb0f0410f8adc658cd022e37df736b849b905ce595ba",
         "bytes": 3822864,
-        "clean_s": 26.063349158,
+        "clean_s": 26.365449364,
         "debug_bytes": 3181083,
-        "incremental_s": 14.288335462,
+        "incremental_s": 14.69056431,
         "instructions_static": 113018,
         "safety": "safe",
         "sha256": "ad00f6695fe2c65a1858481b635b0e07d016f3221541bdb4a1310c7d439eed4c",
@@ -159,7 +159,7 @@
     "base"
   ],
   "candidate": {
-    "archive_sha256": "859354fb1fe598b507d0ffca491da553162c5a7f8e5bf42d1cf37128ecc1748b",
+    "archive_sha256": "75ef08493c2564bc3df85f62d11965fa23e30c3268c933e89292ca8528ef446f",
     "builds": {
       "blood": {
         "allocator_imports_as_recorded": [
@@ -180,18 +180,18 @@
           "posix_memalign@GLIBC_2.2.5",
           "realloc@GLIBC_2.2.5"
         ],
-        "assembly_sha256": "37f8e5c5296c8a783744d44005e3e9b513f112d5434f8188774cfb2512a7d643",
-        "bytes": 678256,
-        "clean_s": 3.0717521,
+        "assembly_sha256": "8de8678d053fa94b2d0bda38d644d697db1cd897d3d3a1b4a83700f61c124d84",
+        "bytes": 678168,
+        "clean_s": 3.376704443,
         "debug_bytes": 0,
-        "incremental_s": 2.725389727,
-        "instructions_static": 162911,
+        "incremental_s": 2.922704474,
+        "instructions_static": 162856,
         "safety": "safe",
-        "sha256": "234351f7fc3b10de9d1b60435c5c7043a37e0da8ab4a3aa626b921cf044dac6e",
-        "stripped_bytes": 678256,
+        "sha256": "3ae63b8de16ed14a06ebcf2f4cf1f93eee369ca1ab8cbfee4ca007021cc4ae83",
+        "stripped_bytes": 678168,
         "symtab": 0,
         "text_bytes": 579040,
-        "text_sha256": "4c40a9a5d51b9eef6b362483208977526962f52dce56780d3fc63b9c414827d6"
+        "text_sha256": "cd3439437a9e8e86e3a81b6fe7cd4e0cdedbd45c212319c759abe31ab5b476b5"
       },
       "cpp": {
         "allocator_imports_as_recorded": [
@@ -206,19 +206,19 @@
           "_Znam@GLIBCXX_3.4",
           "_Znwm@GLIBCXX_3.4"
         ],
-        "assembly_sha256": "24141a72163ca8d6b1a50b59d30becc98876972409e3e63a2613689acc936497",
-        "bytes": 199184,
-        "clean_s": 2.409441666,
+        "assembly_sha256": "f9ea2e9795e56daa4d471511d05f6e5565053efcda4e558c2d057f8eff2702b2",
+        "bytes": 199056,
+        "clean_s": 2.369302965,
         "compile_jobs": 8,
         "debug_bytes": 0,
-        "incremental_s": 1.181636283,
-        "instructions_static": 40357,
+        "incremental_s": 1.231216104,
+        "instructions_static": 40339,
         "safety": "unchecked",
-        "sha256": "e9264b1477e01f42666b165030e84158adae0941ee9204bea83c442690dcda9b",
-        "stripped_bytes": 185800,
+        "sha256": "d87ebb3820cac987052a7af549c3d1adbff01c7e47f692e3ec9c32587dabcb16",
+        "stripped_bytes": 185704,
         "symtab": 4992,
-        "text_bytes": 163514,
-        "text_sha256": "ac083f6159936e400adb74158e5a35e9482f62442d2172ddfbbeda60f6b33ebd"
+        "text_bytes": 163405,
+        "text_sha256": "83ca88ce0cf215d9e96ddec01d1580bca5ab5f31569f637e19c06686ebdb43ad"
       },
       "rust": {
         "allocator_imports_as_recorded": [
@@ -239,18 +239,18 @@
           "posix_memalign@GLIBC_2.2.5",
           "realloc@GLIBC_2.2.5"
         ],
-        "assembly_sha256": "47fba5e951dec90aef826cadae23889321cf427f5f457c2ecdabae7818e565b2",
-        "bytes": 700496,
-        "clean_s": 7.032033679,
+        "assembly_sha256": "923b3bad99327aeb7cf679d86f5dbf8935eaa83e689c50134ad99d4dbbba2cdf",
+        "bytes": 700464,
+        "clean_s": 7.079564195,
         "debug_bytes": 0,
-        "incremental_s": 4.725382858,
-        "instructions_static": 114931,
+        "incremental_s": 4.828173464,
+        "instructions_static": 114922,
         "safety": "safe",
-        "sha256": "120e7a9a0ec242c865845ab03c5150dd13dc01c69ed031dbff59456038849e6f",
-        "stripped_bytes": 596952,
+        "sha256": "a3f4f1c8615b8b615bb3e83f36b688edeb10db60762bf68c98508910ce5652a0",
+        "stripped_bytes": 596920,
         "symtab": 26472,
-        "text_bytes": 463519,
-        "text_sha256": "04466d618e49694a396fc05e773b30f9ad54b6a18f28dff54450a93876cb3adf"
+        "text_bytes": 463487,
+        "text_sha256": "00fcc6cfefb2acd5bd122eb1f2096be48d95e27d0bee128eb91a07d85a92b3b0"
       },
       "zig-fast": {
         "allocator_imports_as_recorded": [
@@ -265,9 +265,9 @@
         ],
         "assembly_sha256": "6ed1d1c3f27a4de14721276c46e77a398e427f513f832ed4671b6b3759d45992",
         "bytes": 220288,
-        "clean_s": 16.594630119,
+        "clean_s": 16.6422978,
         "debug_bytes": 0,
-        "incremental_s": 5.222829754,
+        "incremental_s": 5.273979954,
         "instructions_static": 43296,
         "safety": "unchecked",
         "sha256": "d176d212f4f48e5d991ea06499c6942fca721a3a846bd6863e1b3fd14a351770",
@@ -289,9 +289,9 @@
         ],
         "assembly_sha256": "e6c4b3feb6b2e5e985bdd3ed29463796d7c737cc1dba6a52a9c32c7457c7a1ec",
         "bytes": 381376,
-        "clean_s": 18.498918904,
+        "clean_s": 18.301960655,
         "debug_bytes": 0,
-        "incremental_s": 6.975946947,
+        "incremental_s": 6.931447816,
         "instructions_static": 71548,
         "safety": "safe",
         "sha256": "f55bcb4642bbb6c6852cdad70ff17466a54500559eb98c936936c99ab83da68a",
@@ -303,8 +303,8 @@
     },
     "checks_per_build": 98,
     "expected_rejections": 26,
-    "revision": "2e12c630612647814259f7d31ea9758958f1dd55",
-    "tree": "b8889250195db1dc2f98746a8dd739d68bac1a24"
+    "revision": "8fc3e56d0574d5d8de476f74bd2f0a7b0447dd41",
+    "tree": "5bf55ee4e5fc9f9ea0c9649a121eb79ddbea2999"
   },
   "cases": [
     "zlib/silesia",
@@ -356,10 +356,10 @@
   "common_client": "candidate",
   "discarded_warmups_per_side": 2,
   "export_sha256": {
-    "profiles.csv": "5bd546ae1369132363d1c8e8dbadd26baf231f2296f696d89be22d27c3df2c1b",
-    "samples.jsonl": "d676d49c180ac9de7280e938069c67c3018d30266ff089f4d2246ff8b0c0df62"
+    "profiles.csv": "4ed6092ddc5f495f62a83ddf42a7c4a699727ba3bec43c143281d8348eaf5134",
+    "samples.jsonl": "abb3d259719af733fa4286b5751598b391bbe05b52f41657b3b202a4f015034e"
   },
-  "finished_utc": "2026-12-24T12:23:50+00:00",
+  "finished_utc": "2026-12-24T15:03:32+00:00",
   "guest_cpus": 8,
   "guest_memory_mib": 16384,
   "guest_removed": true,
@@ -972,7 +972,7 @@
     "os": "Ubuntu 24.04.5 LTS",
     "page_bytes": 4096
   },
-  "started_utc": "2026-12-24T11:35:03+00:00",
+  "started_utc": "2026-12-24T14:15:17+00:00",
   "tool_lock_sha256": "cad77829896c3f1bf42e3acc2bbe95efc18aecdf3929cbd999646b74de8a9697",
   "variants": [
     "blood",

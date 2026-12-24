@@ -1,7 +1,7 @@
 # What changed between the two releases
 
 In one offline Linux x86-64-v3 guest we built both [A · e4a77db](https://github.com/Shomvel/lang-speed-bench/tree/e4a77dbfbab0a2c6fed03d8b00a4c2a6f1bd8525)
-and [B · 2e12c63](https://github.com/Shomvel/lang-speed-bench/tree/2e12c630612647814259f7d31ea9758958f1dd55).
+and [B · 8fc3e56](https://github.com/Shomvel/lang-speed-bench/tree/8fc3e56d0574d5d8de476f74bd2f0a7b0447dd41).
 Each of the ten executables passed 98 checks, including 26 expected
 rejections. We matched **all 36 cases** by input bytes, worker count and
 expected output, including JSON shards and both sizes of HTTP messages.
@@ -24,43 +24,46 @@ The two displayed medians are independent. For the paired column compute
 show the range of all four changes. These are observations on one guest,
 not confidence intervals or speed ratios against C++.
 
-Of 180 blocks, **101** had changes in both directions, **31** had a
-file median under 5 ms on at least one side and **7** had a CPU gap.
+Of 180 blocks, **108** had changes in both directions, **31** had a
+file median under 5 ms on at least one side and **11** had a CPU gap.
 Labels can overlap. A CPU gap means that, on the same worker CPU in
 one pair, the slower probe took at least 1.08 times the faster one.
 This is a diagnostic for four pairs, distinct from the [25-round
 rules](../../../SPEC/rules.md#paired-comparisons-paired-v2). Unmarked
-cells can still be noisy. For example, the Rust Wasm changes span
-more than 34 percentage points, all negative.
+cells can still be noisy.
 
 | Case | Build | A → B, ms or req/s | Paired change (min to max) | Instructions | Caution |
 |---|---|---:|---:|---:|---|
-| zlib/silesia | Rust | 1,287.44 → 1,317.47 | +2.3% (+1.9% to +2.9%) | -0.6% | — |
-| zlib/synthetic | Rust | 23.18 → 23.89 | +2.8% (+1.4% to +3.5%) | -0.2% | — |
-| jq/access/name/1t | C++ | 35.54 → 32.37 | -9.1% (-9.7% to -5.5%) | -14.0% | — |
-| jq/access/name/1t | Rust | 31.37 → 28.08 | -10.2% (-11.6% to -10.1%) | -11.2% | — |
-| jq/access/name/1t | Zig Safe | 45.39 → 38.18 | -15.9% (-16.3% to -15.2%) | -0.2% | — |
-| jq/canada/compact/1t | C++ | 8.87 → 8.38 | -5.4% (-6.9% to -5.1%) | -13.3% | — |
-| http/json/1w | Rust | 1,588,400 → 1,598,072 | +1.3% (-1.5% to +2.9%) | -10.9% | both signs |
-| http/json/1w | Zig Safe | 1,505,920 → 1,456,760 | -0.6% (-7.1% to +0.2%) | -9.8% | both signs |
-| btree/ycsb10m-u64 | Rust | 8,479.54 → 7,842.99 | -6.0% (-9.2% to +1.1%) | +2.6% | both signs |
-| btree/ycsb10m-key16 | Rust | 11,302.71 → 8,624.84 | -22.8% (-24.2% to -18.4%) | -9.1% | — |
-| bfs/rmat20-1t | C++ | 317.10 → 284.83 | -10.3% (-11.1% to -9.8%) | -9.2% | — |
-| bfs/rmat20-4t | C++ | 269.03 → 237.44 | -10.2% (-12.6% to -0.03%) | -9.1% | — |
-| raster2d/tiger | Rust | 35.45 → 26.56 | -24.9% (-25.6% to -23.6%) | -23.0% | — |
-| raster2d/tiger | Zig Safe | 34.70 → 31.74 | -8.6% (-11.2% to -4.5%) | -9.0% | — |
-| raster2d/tiger | Zig Fast | 23.46 → 24.69 | +5.6% (+5.2% to +5.9%) | -2.2% | — |
-| cdcl-sat/3col120_5_2 | C++ | 241.67 → 242.89 | +0.5% (-0.6% to +1.1%) | +1.5% | both signs |
-| cdcl-sat/3col60_5_9 | C++ | 3.71 → 3.56 | -3.3% (-5.2% to -0.7%) | +1.2% | short |
-| mini-wasm/coremark | Blood | 73.97 → 75.98 | +3.0% (+0.1% to +4.4%) | +2.9% | — |
-| mini-wasm/coremark | C++ | 59.11 → 61.17 | +3.0% (+1.8% to +8.0%) | -2.5% | — |
-| mini-wasm/coremark | Rust | 59.29 → 55.03 | -7.7% (-38.3% to -3.5%) | -3.8% | — |
-| mini-wasm/coremark | Zig Safe | 102.05 → 97.89 | -4.6% (-26.0% to -3.7%) | -2.6% | — |
-| mini-wasm/coremark | Zig Fast | 63.01 → 63.07 | +0.2% (-3.7% to +9.5%) | -4.4% | both signs |
-| mini-sql/tpch | C++ | 97.25 → 94.07 | -3.1% (-6.6% to +2.1%) | -30.6% | both signs |
-| mini-sql/tpch | Rust | 115.16 → 113.18 | -1.5% (-21.0% to -0.3%) | -4.9% | — |
-| mini-uv/crates-10k | C++ | 66.98 → 63.74 | -5.1% (-12.1% to -2.9%) | -11.3% | — |
-| mini-uv/crates-10k | Zig Fast | 63.84 → 77.72 | +18.9% (-1.7% to +54.4%) | -0.01% | both signs |
+| zlib/silesia | Rust | 1,343.60 → 1,339.94 | -0.4% (-1.3% to +0.3%) | -0.6% | both signs |
+| zlib/synthetic | Rust | 23.41 → 23.22 | -1.2% (-3.4% to +0.1%) | -0.2% | both signs |
+| jq/access/name/1t | C++ | 33.73 → 33.42 | -0.6% (-3.3% to +2.4%) | +0.5% | both signs |
+| jq/access/name/1t | Rust | 30.99 → 28.17 | -9.3% (-10.2% to -8.0%) | -11.2% | — |
+| jq/access/name/1t | Zig Safe | 43.83 → 37.13 | -15.3% (-18.0% to -8.5%) | -0.2% | — |
+| jq/canada/compact/1t | C++ | 8.73 → 9.11 | +4.5% (+2.4% to +4.9%) | +1.8% | — |
+| jq/canada/compact/1t | Rust | 8.11 → 7.36 | -9.3% (-10.6% to -8.0%) | -10.9% | CPU gap |
+| http/json/1w | Rust | 1,553,176 → 1,585,976 | +1.7% (+0.9% to +4.4%) | -10.9% | — |
+| http/json/1w | Zig Safe | 1,339,960 → 1,364,512 | +4.0% (-0.7% to +5.7%) | -9.8% | both signs |
+| btree/ycsb10m-u64 | Rust | 8,520.56 → 7,905.69 | -7.3% (-8.2% to -5.8%) | +2.6% | — |
+| btree/ycsb10m-key16 | Rust | 11,840.74 → 9,022.85 | -23.8% (-27.8% to -22.7%) | -9.1% | — |
+| bfs/rmat20-1t | C++ | 273.30 → 280.66 | +2.6% (+0.9% to +5.5%) | +0.1% | — |
+| bfs/rmat20-4t | C++ | 213.22 → 209.02 | -3.7% (-5.8% to +9.6%) | -0.1% | both signs |
+| raster2d/tiger | C++ | 26.30 → 20.06 | -23.7% (-26.8% to -22.8%) | -17.9% | — |
+| raster2d/tiger | Rust | 30.19 → 22.81 | -24.5% (-25.8% to -24.3%) | -23.0% | — |
+| raster2d/tiger | Blood | 26.30 → 26.57 | +1.0% (+0.7% to +1.5%) | -1.0% | — |
+| raster2d/tiger | Zig Safe | 29.61 → 27.15 | -8.3% (-8.6% to -7.8%) | -9.0% | — |
+| raster2d/tiger | Zig Fast | 19.69 → 20.74 | +5.5% (+5.0% to +8.0%) | -2.2% | — |
+| cdcl-sat/3col120_5_2 | C++ | 212.10 → 214.83 | +1.1% (+0.1% to +4.2%) | -0.3% | — |
+| cdcl-sat/3col60_5_9 | C++ | 3.21 → 3.19 | -1.3% (-3.4% to +2.9%) | +0.04% | both signs, short |
+| mini-wasm/coremark | Blood | 64.36 → 65.34 | +1.5% (+0.7% to +4.1%) | -1.6% | — |
+| mini-wasm/coremark | C++ | 51.36 → 51.79 | +1.9% (-2.1% to +8.2%) | -2.4% | both signs |
+| mini-wasm/coremark | Rust | 50.75 → 53.46 | +4.4% (+3.7% to +6.1%) | -3.8% | — |
+| mini-wasm/coremark | Zig Safe | 55.86 → 52.87 | -4.8% (-7.3% to -3.1%) | -2.6% | — |
+| mini-wasm/coremark | Zig Fast | 56.59 → 54.39 | -4.0% (-17.4% to +2.7%) | -4.4% | both signs |
+| mini-sql/tpch | C++ | 85.16 → 85.57 | -0.4% (-1.8% to +5.1%) | -8.0% | both signs |
+| mini-sql/tpch | Rust | 96.03 → 95.31 | -1.1% (-1.6% to -0.1%) | -4.9% | — |
+| mini-sql/tpch | Blood | 100.12 → 99.05 | -2.0% (-5.4% to +2.1%) | -7.0% | both signs |
+| mini-uv/crates-10k | C++ | 61.93 → 64.47 | +3.3% (+0.8% to +9.2%) | 0.0% | — |
+| mini-uv/crates-10k | Zig Fast | 62.17 → 60.32 | -3.3% (-6.2% to -2.6%) | -0.01% | — |
 
 ## What the counters show
 
@@ -71,32 +74,34 @@ HTTP server profile. In the table and chart we divide HTTP counters by
 the requests handled during that profile, including the drain.
 [Regenerate the figure](plot_instructions.py) with Python and matplotlib.
 
-- **B+ tree.** Rust key16 went from 30.69M to 209.75M branch misses but
-  from 49.42B to 34.53B cycles. All four time pairs fell. The u64
-  pairs disagreed. The [generated code](codegen.md) uses a branch for the
-  key16 bound update and conditional moves remain in u64. The
-  [tree traces](traces/) check the same search results and structure.
-- **BFS.** Median C++ user CPU time went from 158.06 to 133.58 ms for
-  1t and 270.23 to 162.95 ms for 4t. The alignment and blocking changes
-  went in together with the cached CSR ranges. The comparison cannot
-  assign a share of the difference to each one.
-- **Raster.** C++ and Rust now use packed RGBA arithmetic. The profiles
-  retired 17.9% and 23.0% fewer instructions. One C++ probe pair differed
-  by 29.5%, so we do not use its elapsed change as evidence. Zig Fast's
-  time increased in all four pairs despite fewer instructions.
-- **JSON and HTTP.** C++ and Rust retired fewer instructions on all 17 jq
-  cases. Rust JSON on one HTTP worker fell from 1,573 to 1,401 instructions
-  per request; plaintext went from 1,395 to 1,399. Changes in JSON throughput
-  went both ways for Rust and Zig Safe.
-- **Wasm.** [CoreMark](traces/) executed the same 14,922,339 events. Blood
-  retired 942.5M → 970.2M host instructions and recorded 293,780 → 367,884
-  branch misses. The [new dispatch](codegen.md#blood-dispatch) reaches the
-  memory case directly but the local handlers do more work. C++ elapsed
-  time also rose despite fewer instructions.
-- **SQL and resolver.** C++ SQL retired 30.6% fewer instructions, but
-  individual elapsed changes ranged from −6.6% to +2.1%. C++ mini-uv
-  reduced instructions by 11.3%. Zig Fast's resolver pairs range from
-  −1.7% to +54.4%; its instructions changed by less than 0.1%.
+- **B+ tree.** Rust key16 went from 30.86M to 209.04M branch misses but
+  from 42.15B to 31.37B cycles, and all four time pairs fell (−23.8%
+  median). Rust u64 also fell in all four pairs (−7.3% median, −9.2%
+  cycles). The [tree traces](traces/) check the same search results and
+  structure.
+- **BFS.** C++ 4t cycles fell from 889.0M to 597.1M (−32.8%) and median
+  user CPU time fell from 160.41 to 136.74 ms after aligning `Batch` /
+  `Worker` and replacing spinning semaphores with condition variables.
+  Serial 1t instructions were unchanged (+0.1%) without raw pointer
+  hoisting.
+- **Raster.** C++ and Rust use packed RGBA arithmetic, retiring 17.9% and
+  23.0% fewer instructions and cutting elapsed time by 23.7% and 24.5%
+  with no probe warnings. Blood retired 1.0% fewer instructions with row
+  slicing, while Zig Safe cut time by 8.3% (−9.0% instructions).
+- **JSON and HTTP.** Rust retired 9–11% fewer instructions on the long jq
+  cases after moving the document reservation off the common path. Rust
+  JSON on one HTTP worker fell from 1,573 to 1,401 instructions per
+  request; plaintext went from 1,395 to 1,399. C++ jq kept natural member
+  cursors and standard `push`, leaving instructions near baseline (+0.5%
+  on `access/name/1t`).
+- **Wasm.** [CoreMark](traces/) executed the same 14,922,339 events. With
+  the frame cached and memory opcodes in the jump table, Blood retired
+  942.5M → 927.6M host instructions (−1.6%, vs +2.9% in the earlier
+  `fetch_pc` attempt recorded in [codegen.md](codegen.md)); cycles were
+  nearly flat (+0.3%) while branch misses rose 320.9K → 378.6K.
+- **SQL and resolver.** Keeping standard `std::vector` and `std::string_view`
+  in C++ reduced SQL instructions by 8.0% (batch reuse and bulk decode)
+  and left mini-uv instructions unchanged (0.0%).
 
 ## Memory and initialization
 
@@ -108,19 +113,20 @@ counters alone cannot identify individual fill instructions.
 
 | Case | Build | Minor faults | System ms | Peak MiB |
 |---|---|---:|---:|---:|
-| jq/access/name/1t | Zig Safe | 6,660.0 → 3,786.0 | 17.60 → 8.02 | 27.29 → 15.89 |
-| jq/access/name/1t | Zig Fast | 3,619.0 → 3,617.0 | 8.33 → 9.51 | 15.24 → 15.20 |
-| jq/access/select/1t | Zig Safe | 6,661.0 → 5,327.0 | 15.97 → 11.87 | 27.32 → 20.26 |
-| jq/access/compact/1t | Zig Safe | 6,662.0 → 6,658.0 | 12.50 → 13.74 | 27.28 → 27.12 |
-| raster2d/tiger | Rust | 2,087.0 → 1,158.5 | 1.97 → 1.88 | 5.98 → 6.31 |
-| zlib/silesia | Rust | 47,828.5 → 47,827.0 | 99.88 → 117.89 | 69.14 → 69.25 |
-| zlib/silesia | Blood | 35,123.5 → 35,125.5 | 85.68 → 88.18 | 90.16 → 90.05 |
+| jq/access/name/1t | Zig Safe | 6,659.5 → 3,787.5 | 12.52 → 7.80 | 27.31 → 15.96 |
+| jq/access/name/1t | Zig Fast | 3,619.0 → 3,618.0 | 8.19 → 6.25 | 15.29 → 15.24 |
+| jq/access/select/1t | Zig Safe | 6,660.5 → 5,327.5 | 15.88 → 13.77 | 27.27 → 20.36 |
+| jq/access/compact/1t | Zig Safe | 6,660.5 → 6,659.0 | 17.97 → 17.68 | 27.30 → 27.21 |
+| raster2d/tiger | Rust | 2,085.5 → 1,158.5 | 3.80 → 5.68 | 5.97 → 6.34 |
+| zlib/silesia | Rust | 47,827.5 → 47,826.0 | 99.87 → 96.04 | 69.23 → 69.18 |
+| zlib/silesia | Blood | 35,123.5 → 35,126.5 | 97.93 → 86.19 | 90.04 → 90.18 |
 
-Rust now explicitly initializes the reserved frame and inflate output.
-Raster had fewer faults. Both inflate cases took longer in all four
-pairs. Allocator behavior still differs across ports, including Blood on
-Silesia. See the separate [C++ BFS allocation experiment](bfs/) for a
-localized example of recurrent faults.
+Rust initializes the reserved raster frame explicitly (cutting minor
+faults from 2,085.5 to 1,158.5) while retaining its idiomatic `vec![0; n]`
+allocation for inflate. Allocator behavior still differs across ports,
+including Blood on Silesia. See the separate
+[C++ BFS allocation experiment](bfs/) for a localized example of recurrent
+faults.
 
 ## Builds
 
@@ -131,11 +137,11 @@ effects are possible. Do not interpret these as typical build times.
 
 | Build | Clean s | Driver edit s | DWARF bytes | .text bytes |
 |---|---:|---:|---:|---:|
-| Blood | 2.873 → 3.072 | 2.719 → 2.725 | 3,308,608 → 0 | 577,952 → 579,040 |
-| C++ | 9.417 → 2.409 | 1.232 → 1.182 | 0 → 0 | 162,749 → 163,514 |
-| Rust | 6.678 → 7.032 | 4.574 → 4.725 | 0 → 0 | 458,207 → 463,519 |
-| Zig Safe | 26.063 → 18.499 | 14.288 → 6.976 | 3,181,083 → 0 | 488,826 → 305,754 |
-| Zig Fast | 23.457 → 16.595 | 11.785 → 5.223 | 2,040,436 → 0 | 341,627 → 185,945 |
+| Blood | 2.972 → 3.377 | 2.772 → 2.923 | 3,308,608 → 0 | 577,952 → 579,040 |
+| C++ | 9.565 → 2.369 | 1.232 → 1.231 | 0 → 0 | 162,749 → 163,405 |
+| Rust | 6.730 → 7.080 | 4.677 → 4.828 | 0 → 0 | 458,207 → 463,487 |
+| Zig Safe | 26.365 → 18.302 | 14.691 → 6.931 | 3,181,083 → 0 | 488,826 → 305,754 |
+| Zig Fast | 24.057 → 16.642 | 11.784 → 5.274 | 2,040,436 → 0 | 341,627 → 185,945 |
 
 The manifest retains the original allocation imports and reapplies the
 v2 matcher to both sets of undefined symbols. A's C++ binary already

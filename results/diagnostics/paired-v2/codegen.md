@@ -1,8 +1,20 @@
 # What the release compilers changed
 
+> **Scope note:** [codegen.json](codegen.json), [sections.json](sections.json)
+> and [blood-paths.txt](blood-paths.txt) record static release disassembly
+> for the intermediate revision [2e12c63](https://github.com/Shomvel/lang-speed-bench/tree/2e12c630612647814259f7d31ea9758958f1dd55)
+> before [8fc3e56](https://github.com/Shomvel/lang-speed-bench/tree/8fc3e56d0574d5d8de476f74bd2f0a7b0447dd41)
+> reverted C++-only micro-tuning (`jq` forced inlining and local cursors,
+> `bfs`/`cdcl-sat` raw `.data()` hoists, `mini-sql` `unique_ptr<Id[]>`,
+> `mini-uv` hand-unrolled `semver.hpp`), restored Rust `vec![0; n]` in
+> inflate, and aligned Blood (`raster2d` row slicing, `mini-wasm` cached
+> frame with jump-table dispatch, `btree` merge slice copy). The paired
+> A/B archive (`collection.json`, `samples.jsonl`, `profiles.csv`) and the
+> scored 25-round run measure `8fc3e56`.
+
 [Address data and selected instructions](codegen.json) compare independent
 release builds of [A](https://github.com/Shomvel/lang-speed-bench/tree/e4a77dbfbab0a2c6fed03d8b00a4c2a6f1bd8525) and
-[B](https://github.com/Shomvel/lang-speed-bench/tree/2e12c630612647814259f7d31ea9758958f1dd55). These are **static** observations
+[B (intermediate)](https://github.com/Shomvel/lang-speed-bench/tree/2e12c630612647814259f7d31ea9758958f1dd55). These are **static** observations
 in the locked Linux x86-64-v3 image. They do not count dynamic calls.
 The local symbols marked `symtab` are ordinary symbol-table bytes, not
 DWARF. We did not use the timings or substitute names from a build made

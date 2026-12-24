@@ -1,14 +1,14 @@
 {
-  "revision": "2e12c630612647814259f7d31ea9758958f1dd55",
-  "tree": "b8889250195db1dc2f98746a8dd739d68bac1a24",
-  "archive_sha256": "859354fb1fe598b507d0ffca491da553162c5a7f8e5bf42d1cf37128ecc1748b",
+  "revision": "8fc3e56d0574d5d8de476f74bd2f0a7b0447dd41",
+  "tree": "5bf55ee4e5fc9f9ea0c9649a121eb79ddbea2999",
+  "archive_sha256": "75ef08493c2564bc3df85f62d11965fa23e30c3268c933e89292ca8528ef446f",
   "image_recipe_sha256": "9b1652936668b07ff70088bb9afc7cc7b0e9812c06a42878b60ff0734d37e02e",
   "network": "offline",
   "guest_cpus": 8,
   "guest_memory_mib": 16384,
   "command_exit": 0,
-  "started_utc": "2026-12-24T11:34:08+00:00",
-  "finished_utc": "2026-12-24T13:13:30+00:00",
+  "started_utc": "2026-12-24T14:14:38+00:00",
+  "finished_utc": "2026-12-24T15:57:02+00:00",
   "guest_removed": true,
-  "receipt_sha256": "e81c32745e0693ebc51205858b0ae1a7526257830cb48835baabdadfbb020ffc"
+  "receipt_sha256": "7417b646cd5cee2e9adefa26a66d3736fb93653f4641fdc1da7b466d8423455f"
 }

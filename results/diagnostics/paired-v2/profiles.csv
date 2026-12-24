@@ -1,361 +1,361 @@
 case,variant,side,profile_requests,drained_requests,throughput,branch-misses,cycles,instructions
-zlib/silesia,blood,base,,,,49636436,4391415771,8339138699
-zlib/silesia,blood,candidate,,,,49619634,4395944255,8339119996
-zlib/silesia,cpp,candidate,,,,49818448,4238813552,7190100662
-zlib/silesia,cpp,base,,,,49828445,4235794570,7208056648
-zlib/silesia,rust,base,,,,46340568,4351766611,8237833491
-zlib/silesia,rust,candidate,,,,46258929,4406370337,8191819488
-zlib/silesia,zig-fast,candidate,,,,47783048,4279608976,7197421897
-zlib/silesia,zig-fast,base,,,,47327731,4269728103,7197432049
-zlib/silesia,zig-safe,base,,,,46346384,4525904595,9048747605
-zlib/silesia,zig-safe,candidate,,,,46439862,4494539701,9048851475
-zlib/synthetic,blood,candidate,,,,110398,71957337,100230027
-zlib/synthetic,blood,base,,,,108602,71955272,100228282
-zlib/synthetic,cpp,base,,,,114571,72438605,86615212
-zlib/synthetic,cpp,candidate,,,,112348,72525882,86437781
-zlib/synthetic,rust,candidate,,,,107392,75581163,116255480
-zlib/synthetic,rust,base,,,,112212,75046277,116539933
-zlib/synthetic,zig-fast,base,,,,104363,73146381,86672793
-zlib/synthetic,zig-fast,candidate,,,,102195,73048679,86664147
-zlib/synthetic,zig-safe,candidate,,,,111871,76946905,135522937
-zlib/synthetic,zig-safe,base,,,,110933,76784345,135530960
-jq/access/name/1t,blood,base,,,,155114,74944694,416954512
-jq/access/name/1t,blood,candidate,,,,154049,76865628,417969287
-jq/access/name/1t,cpp,candidate,,,,159601,77245176,391885793
-jq/access/name/1t,cpp,base,,,,153084,95426084,455680429
-jq/access/name/1t,rust,base,,,,113754,79756013,425901667
-jq/access/name/1t,rust,candidate,,,,110923,67626101,378354918
-jq/access/name/1t,zig-fast,candidate,,,,124455,74612195,375607902
-jq/access/name/1t,zig-fast,base,,,,122601,74396958,375616338
-jq/access/name/1t,zig-safe,base,,,,172137,108555062,528251160
-jq/access/name/1t,zig-safe,candidate,,,,156426,100998874,527374499
-jq/access/name/4t,blood,candidate,,,,178537,92924109,418638239
-jq/access/name/4t,blood,base,,,,179033,90299446,417616360
-jq/access/name/4t,cpp,base,,,,210021,93211720,461030723
-jq/access/name/4t,cpp,candidate,,,,212904,81696788,397239181
-jq/access/name/4t,rust,candidate,,,,155599,70140633,379211746
-jq/access/name/4t,rust,base,,,,137134,81021117,426757832
-jq/access/name/4t,zig-fast,base,,,,144716,75057816,376074907
-jq/access/name/4t,zig-fast,candidate,,,,131118,74106782,376042205
-jq/access/name/4t,zig-safe,candidate,,,,184249,102591441,527834035
-jq/access/name/4t,zig-safe,base,,,,179953,108042474,528734315
-jq/access/select/1t,blood,base,,,,332347,95313680,488242063
-jq/access/select/1t,blood,candidate,,,,333394,96393216,489257738
-jq/access/select/1t,cpp,candidate,,,,360734,100126142,452325741
-jq/access/select/1t,cpp,base,,,,350913,115325590,528833524
-jq/access/select/1t,rust,base,,,,303730,102329165,493372000
-jq/access/select/1t,rust,candidate,,,,321436,90071194,445805218
-jq/access/select/1t,zig-fast,candidate,,,,292224,94474206,433692695
-jq/access/select/1t,zig-fast,base,,,,296004,90959618,433501822
-jq/access/select/1t,zig-safe,base,,,,299733,127483864,625919986
-jq/access/select/1t,zig-safe,candidate,,,,315860,127865808,624649223
-jq/access/select/4t,blood,candidate,,,,346025,117513047,489929967
-jq/access/select/4t,blood,base,,,,344489,113706478,488904179
-jq/access/select/4t,cpp,base,,,,392454,138552982,534184211
-jq/access/select/4t,cpp,candidate,,,,395852,121352251,457603442
-jq/access/select/4t,rust,candidate,,,,324544,106620332,446663250
-jq/access/select/4t,rust,base,,,,327380,107237594,494228728
-jq/access/select/4t,zig-fast,base,,,,311725,99786696,433960597
-jq/access/select/4t,zig-fast,candidate,,,,318110,105349956,433933767
-jq/access/select/4t,zig-safe,candidate,,,,323222,127650290,625113886
-jq/access/select/4t,zig-safe,base,,,,324977,128557313,626403186
-jq/access/compact/1t,blood,base,,,,272396,135643146,726856733
-jq/access/compact/1t,blood,candidate,,,,265179,137835156,727871315
-jq/access/compact/1t,cpp,candidate,,,,281576,152819775,672795354
-jq/access/compact/1t,cpp,base,,,,267421,157391474,753694149
-jq/access/compact/1t,rust,base,,,,279254,153528873,697909662
-jq/access/compact/1t,rust,candidate,,,,287919,142145723,650363653
-jq/access/compact/1t,zig-fast,candidate,,,,301865,144016711,676999743
-jq/access/compact/1t,zig-fast,base,,,,309305,142398453,677007934
-jq/access/compact/1t,zig-safe,base,,,,272873,173587462,883837316
-jq/access/compact/1t,zig-safe,candidate,,,,299512,173769907,885599411
-jq/access/compact/4t,blood,candidate,,,,294068,138801381,728540345
-jq/access/compact/4t,blood,base,,,,298038,137652465,727518576
-jq/access/compact/4t,cpp,base,,,,323418,161576355,759044517
-jq/access/compact/4t,cpp,candidate,,,,290637,153352183,678148731
-jq/access/compact/4t,rust,candidate,,,,341008,172413397,651221549
-jq/access/compact/4t,rust,base,,,,333881,172732627,698766329
-jq/access/compact/4t,zig-fast,base,,,,356818,205612537,677466775
-jq/access/compact/4t,zig-fast,candidate,,,,361564,204017253,677433984
-jq/access/compact/4t,zig-safe,candidate,,,,344724,250426633,886058995
-jq/access/compact/4t,zig-safe,base,,,,301227,174276616,884320583
-jq/mixed/name/1t,blood,base,,,,18625,11118107,61645151
-jq/mixed/name/1t,blood,candidate,,,,18247,11295115,61764131
-jq/mixed/name/1t,cpp,candidate,,,,27079,12731462,59190853
-jq/mixed/name/1t,cpp,base,,,,25618,14377931,71434613
-jq/mixed/name/1t,rust,base,,,,19340,12683184,64678657
-jq/mixed/name/1t,rust,candidate,,,,20333,11276726,56361493
-jq/mixed/name/1t,zig-fast,candidate,,,,16827,11698160,56611573
-jq/mixed/name/1t,zig-fast,base,,,,16624,11257372,56619752
-jq/mixed/name/1t,zig-safe,base,,,,18337,16299983,83070057
-jq/mixed/name/1t,zig-safe,candidate,,,,17574,15753456,82925867
-jq/mixed/name/4t,blood,candidate,,,,33044,12838987,62432298
-jq/mixed/name/4t,blood,base,,,,33118,12115590,62306937
-jq/mixed/name/4t,cpp,base,,,,61324,17806622,76785221
-jq/mixed/name/4t,cpp,candidate,,,,61577,15515019,64546395
-jq/mixed/name/4t,rust,candidate,,,,33508,11810790,57218062
-jq/mixed/name/4t,rust,base,,,,34535,13958527,65534468
-jq/mixed/name/4t,zig-fast,base,,,,28113,12013618,57078538
-jq/mixed/name/4t,zig-fast,candidate,,,,27821,12050251,57046090
-jq/mixed/name/4t,zig-safe,candidate,,,,29608,16542113,83385557
-jq/mixed/name/4t,zig-safe,base,,,,30245,17210943,83553296
-jq/mixed/select/1t,blood,base,,,,22853,12924762,70362812
-jq/mixed/select/1t,blood,candidate,,,,22439,13279559,70483027
-jq/mixed/select/1t,cpp,candidate,,,,33510,14971910,67138912
-jq/mixed/select/1t,cpp,base,,,,29618,16919814,81709625
-jq/mixed/select/1t,rust,base,,,,24479,14695842,73432750
-jq/mixed/select/1t,rust,candidate,,,,21768,12448021,65119777
-jq/mixed/select/1t,zig-fast,candidate,,,,20128,13307307,63124154
-jq/mixed/select/1t,zig-fast,base,,,,20069,12894569,63131045
-jq/mixed/select/1t,zig-safe,base,,,,20840,18724032,96887741
-jq/mixed/select/1t,zig-safe,candidate,,,,20793,18622970,96497366
-jq/mixed/select/4t,blood,candidate,,,,39013,14381804,71154946
-jq/mixed/select/4t,blood,base,,,,37906,14355089,71024674
-jq/mixed/select/4t,cpp,base,,,,65607,20019370,87060073
-jq/mixed/select/4t,cpp,candidate,,,,67726,17672250,72500506
-jq/mixed/select/4t,rust,candidate,,,,38004,13748767,65982145
-jq/mixed/select/4t,rust,base,,,,41103,15974724,74289365
-jq/mixed/select/4t,zig-fast,base,,,,32024,13657558,63589775
-jq/mixed/select/4t,zig-fast,candidate,,,,32716,14357473,63564044
-jq/mixed/select/4t,zig-safe,candidate,,,,36266,20954902,96964151
-jq/mixed/select/4t,zig-safe,base,,,,32894,19668438,97371071
-jq/mixed/compact/1t,blood,base,,,,33702,18889877,100745726
-jq/mixed/compact/1t,blood,candidate,,,,32716,19108365,100864708
-jq/mixed/compact/1t,cpp,candidate,,,,39899,22220936,96930050
-jq/mixed/compact/1t,cpp,base,,,,38201,24162713,112309750
-jq/mixed/compact/1t,rust,base,,,,57156,22639848,98479225
-jq/mixed/compact/1t,rust,candidate,,,,54562,20275991,90161325
-jq/mixed/compact/1t,zig-fast,candidate,,,,47178,20969424,94891293
-jq/mixed/compact/1t,zig-fast,base,,,,43146,20654314,94899486
-jq/mixed/compact/1t,zig-safe,base,,,,38672,24646850,128106478
-jq/mixed/compact/1t,zig-safe,candidate,,,,41668,24838723,128334407
-jq/mixed/compact/4t,blood,candidate,,,,52179,20397572,101533699
-jq/mixed/compact/4t,blood,base,,,,51783,20080481,101407744
-jq/mixed/compact/4t,cpp,base,,,,78454,27639546,117660578
-jq/mixed/compact/4t,cpp,candidate,,,,78191,25769138,102285110
-jq/mixed/compact/4t,rust,candidate,,,,72226,21406227,91016921
-jq/mixed/compact/4t,rust,base,,,,73074,23387296,99336139
-jq/mixed/compact/4t,zig-fast,base,,,,59716,21749945,95358261
-jq/mixed/compact/4t,zig-fast,candidate,,,,61990,21646745,95325482
-jq/mixed/compact/4t,zig-safe,candidate,,,,59062,26065118,128794045
-jq/mixed/compact/4t,zig-safe,base,,,,53878,25809077,128589848
-jq/entries/compact/1t,blood,base,,,,43364,26549543,133296103
-jq/entries/compact/1t,blood,candidate,,,,45541,27197847,133448421
-jq/entries/compact/1t,cpp,candidate,,,,49084,30812068,126223519
-jq/entries/compact/1t,cpp,base,,,,48780,31684730,142398253
-jq/entries/compact/1t,rust,base,,,,44896,30233013,131360218
-jq/entries/compact/1t,rust,candidate,,,,47124,28226451,121383655
-jq/entries/compact/1t,zig-fast,candidate,,,,39748,27496690,125572367
-jq/entries/compact/1t,zig-fast,base,,,,42924,28030598,125580565
-jq/entries/compact/1t,zig-safe,base,,,,32546,35713712,166624864
-jq/entries/compact/1t,zig-safe,candidate,,,,30111,35694164,166776927
-jq/entries/entries/1t,blood,candidate,,,,46378,26694299,131268255
-jq/entries/entries/1t,blood,base,,,,46628,26118956,131115892
-jq/entries/entries/1t,cpp,base,,,,51721,31116960,138518068
-jq/entries/entries/1t,cpp,candidate,,,,49122,29687190,122943388
-jq/entries/entries/1t,rust,candidate,,,,43119,27187242,118982836
-jq/entries/entries/1t,rust,base,,,,45600,29233457,129000498
-jq/entries/entries/1t,zig-fast,base,,,,51383,33654189,121302784
-jq/entries/entries/1t,zig-fast,candidate,,,,40903,26926676,121292262
-jq/entries/entries/1t,zig-safe,candidate,,,,32446,35163311,163776931
-jq/entries/entries/1t,zig-safe,base,,,,30937,35123052,163864856
-jq/twitter/compact/1t,blood,base,,,,39077,5395442,22611573
-jq/twitter/compact/1t,blood,candidate,,,,39203,5430243,22742887
-jq/twitter/compact/1t,cpp,candidate,,,,46677,7123772,22742923
-jq/twitter/compact/1t,cpp,base,,,,46309,7240392,24489120
-jq/twitter/compact/1t,rust,base,,,,48535,6377334,21844557
-jq/twitter/compact/1t,rust,candidate,,,,43028,6196351,21231704
-jq/twitter/compact/1t,zig-fast,candidate,,,,44436,5991880,21909030
-jq/twitter/compact/1t,zig-fast,base,,,,44807,5995821,21917229
-jq/twitter/compact/1t,zig-safe,base,,,,40419,7523616,26759352
-jq/twitter/compact/1t,zig-safe,candidate,,,,45422,7648661,26764819
-jq/citm_catalog/compact/1t,blood,candidate,,,,11892,7186442,35271587
-jq/citm_catalog/compact/1t,blood,base,,,,12770,7330837,35268566
-jq/citm_catalog/compact/1t,cpp,base,,,,19595,8985345,38227215
-jq/citm_catalog/compact/1t,cpp,candidate,,,,21673,8695741,33807301
-jq/citm_catalog/compact/1t,rust,candidate,,,,13259,7604698,32235483
-jq/citm_catalog/compact/1t,rust,base,,,,14341,7935119,34174948
-jq/citm_catalog/compact/1t,zig-fast,base,,,,12336,7708558,32909276
-jq/citm_catalog/compact/1t,zig-fast,candidate,,,,11902,7985944,32901080
-jq/citm_catalog/compact/1t,zig-safe,candidate,,,,13600,11858873,41130161
-jq/citm_catalog/compact/1t,zig-safe,base,,,,13503,11655754,41112259
-jq/canada/compact/1t,blood,base,,,,23728,12163475,53736012
-jq/canada/compact/1t,blood,candidate,,,,24019,12057864,53738331
-jq/canada/compact/1t,cpp,candidate,,,,31486,14482948,52453778
-jq/canada/compact/1t,cpp,base,,,,30973,14947631,60509158
-jq/canada/compact/1t,rust,base,,,,24325,13374063,49968174
-jq/canada/compact/1t,rust,candidate,,,,23470,12563742,44497741
-jq/canada/compact/1t,zig-fast,candidate,,,,21260,12099883,46140180
-jq/canada/compact/1t,zig-fast,base,,,,21712,12083576,46148378
-jq/canada/compact/1t,zig-safe,base,,,,22910,16765354,64132138
-jq/canada/compact/1t,zig-safe,candidate,,,,22148,17420289,64124251
-http/plaintext/1w,blood,candidate,2848416,2048,88949 2000000000 1475772878,1722719,946026266,3773581932
-http/plaintext/1w,blood,base,2982400,2048,93136 2000000000 1580504398,1261936,964939162,3951092175
-http/plaintext/1w,cpp,base,3108448,2048,97075 2000000000 1648116573,901514,876352801,4300494044
-http/plaintext/1w,cpp,candidate,3117184,2048,97348 2000000000 1645366745,899759,861849991,4312580275
-http/plaintext/1w,rust,candidate,3179488,2048,99295 2000000000 1698894441,1020915,872595789,4447611244
-http/plaintext/1w,rust,base,3184800,2048,99461 2000000000 1564997866,1028522,881329138,4442304969
-http/plaintext/1w,zig-fast,base,3018848,2048,94275 2000000000 1499611567,879710,1007662052,4047287742
-http/plaintext/1w,zig-fast,candidate,3093312,2048,96602 2000000000 1547150817,898606,1032346269,4147119401
-http/plaintext/1w,zig-safe,candidate,3051520,2048,95296 2000000000 1518771926,886635,967164885,4840911535
-http/plaintext/1w,zig-safe,base,3105792,2048,96992 2000000000 1551161222,904926,990278033,4914488624
-http/json/1w,blood,base,3038336,2048,94884 2000000000 1508900312,1269504,965784469,3976567117
-http/json/1w,blood,candidate,3071424,2048,95918 2000000000 1538295793,1280613,973232022,4019874742
-http/json/1w,cpp,candidate,3143744,2048,98178 2000000000 1568161253,913040,909308407,4245581858
-http/json/1w,cpp,base,3126720,2048,97646 2000000000 1533807085,903362,905979507,4222591297
-http/json/1w,rust,base,3154400,2048,98511 2000000000 1580318162,1023945,955138267,4961382423
-http/json/1w,rust,candidate,3304608,2048,103205 2000000000 1581916737,1066705,932922993,4629242694
-http/json/1w,zig-fast,candidate,3188064,2048,99563 2000000000 1559201840,920486,1063082804,4284113652
-http/json/1w,zig-fast,base,2983104,2048,93158 2000000000 1510689813,865469,997582008,4008689534
-http/json/1w,zig-safe,base,2558016,2048,79874 2000000000 1413499338,750847,948094645,4723345981
-http/json/1w,zig-safe,candidate,2588288,2048,80820 2000000000 1430692991,755266,876445368,4310844036
-http/health/1w,blood,candidate,46229,1,46228 2000000000 653721488,700107,88915724,96389344
-http/health/1w,blood,base,46568,1,46567 2000000000 662914571,586089,89149306,97096171
-http/health/1w,cpp,base,47282,1,47281 2000000000 663886964,336998,42772806,71023642
-http/health/1w,cpp,candidate,47518,1,47517 2000000000 658362076,286236,41611707,71377985
-http/health/1w,rust,candidate,47342,1,47341 2000000000 672468910,387489,41372055,74043448
-http/health/1w,rust,base,47132,1,47131 2000000000 668218964,283486,40776247,73526445
-http/health/1w,zig-fast,base,47150,1,47149 2000000000 664478242,283911,41990531,70678174
-http/health/1w,zig-fast,candidate,46704,1,46703 2000000000 667168714,281182,43782150,70009603
-http/health/1w,zig-safe,candidate,47060,1,47059 2000000000 661892900,282931,41564366,84237733
-http/health/1w,zig-safe,base,46346,1,46345 2000000000 646606423,279433,42515801,82449845
-http/plaintext/4w,blood,base,12013280,2048,375351 2000000000 5307430635,5115886,4311573162,15921284664
-http/plaintext/4w,blood,candidate,12484864,2048,390088 2000000000 5538567086,5303547,4020034307,16546779113
-http/plaintext/4w,cpp,candidate,13135808,2048,410430 2000000000 5830550163,3849397,3598206511,18173709146
-http/plaintext/4w,cpp,base,12941824,2048,404368 2000000000 5761386661,3807113,3611191369,17905379098
-http/plaintext/4w,rust,base,12939264,2048,404288 2000000000 5717545548,4172889,3612744566,18049416721
-http/plaintext/4w,rust,candidate,13142144,2048,410628 2000000000 5813142036,4239635,3587078177,18384867167
-http/plaintext/4w,zig-fast,candidate,12615040,2048,394156 2000000000 5602374990,3687616,4231982928,16913135475
-http/plaintext/4w,zig-fast,base,12541408,2048,391855 2000000000 5580539439,3656930,4234826656,16814441906
-http/plaintext/4w,zig-safe,base,12706144,2048,397003 2000000000 5654161449,3733801,4038114685,20106428261
-http/plaintext/4w,zig-safe,candidate,12808992,2048,400217 2000000000 5661400457,3759282,4040001997,20320686734
-http/json/4w,blood,candidate,12447552,2048,388922 2000000000 5491375807,5372335,3977988826,16297776557
-http/json/4w,blood,base,12336512,2048,385452 2000000000 5542593442,5278305,3924162914,16152672419
-http/json/4w,cpp,base,12738976,2048,398029 2000000000 5682909246,3721719,3670127703,17204246018
-http/json/4w,cpp,candidate,12844608,2048,401330 2000000000 5701498423,3762997,3663395973,17346946862
-http/json/4w,rust,candidate,13214432,2048,412887 2000000000 5807699415,4269907,3700118110,18512394499
-http/json/4w,rust,base,12939648,2048,404300 2000000000 5699326539,4173465,3941856258,20353067046
-http/json/4w,zig-fast,base,12641024,2048,394968 2000000000 5550135657,3688581,4251321393,16987510790
-http/json/4w,zig-fast,candidate,12550400,2048,392136 2000000000 5604302664,3668171,4208208545,16865673630
-http/json/4w,zig-safe,candidate,12917024,2048,403593 2000000000 5616653133,3792330,4336806796,21514157127
-http/json/4w,zig-safe,base,12249152,2048,382722 2000000000 5534189671,3586161,4502796161,22618416322
-http/health/4w,blood,base,46106,1,46105 2000000000 646332319,600402,86496546,96132795
-http/health/4w,blood,candidate,46038,1,46037 2000000000 648659148,528828,85942216,95990995
-http/health/4w,cpp,candidate,46726,1,46725 2000000000 660395240,281039,39895812,70188407
-http/health/4w,cpp,base,46388,1,46387 2000000000 650787674,293582,41015805,69680801
-http/health/4w,rust,base,46384,1,46383 2000000000 653660838,386885,42511672,72359573
-http/health/4w,rust,candidate,46936,1,46935 2000000000 654522043,292206,38668080,73408416
-http/health/4w,zig-fast,candidate,46445,1,46444 2000000000 656996069,279419,43788627,69621348
-http/health/4w,zig-fast,base,46605,1,46604 2000000000 657231823,280545,42729920,69861201
-http/health/4w,zig-safe,base,46737,1,46736 2000000000 659243710,281338,42903932,83145449
-http/health/4w,zig-safe,candidate,46775,1,46774 2000000000 653194575,281883,41943948,83727562
-btree/ycsb10m-u64,blood,candidate,,,,217745984,31504376035,16280876923
-btree/ycsb10m-u64,blood,base,,,,218190260,32883821163,16531217965
-btree/ycsb10m-u64,cpp,base,,,,200215686,22871567045,9347740279
-btree/ycsb10m-u64,cpp,candidate,,,,199090262,23506179856,9347730361
-btree/ycsb10m-u64,rust,candidate,,,,70399758,31733437576,13265746657
-btree/ycsb10m-u64,rust,base,,,,30802641,33285974321,12930031326
-btree/ycsb10m-u64,zig-fast,base,,,,77303247,25485064981,10673344631
-btree/ycsb10m-u64,zig-fast,candidate,,,,77593393,25095694891,10673336549
-btree/ycsb10m-u64,zig-safe,candidate,,,,77731719,25774242681,15209319084
-btree/ycsb10m-u64,zig-safe,base,,,,77082588,26751468673,15209328897
-btree/ycsb10m-key16,blood,base,,,,217462500,35167838232,22574778978
-btree/ycsb10m-key16,blood,candidate,,,,218109287,36567999572,22324436637
-btree/ycsb10m-key16,cpp,candidate,,,,211546873,31265625404,14945776793
-btree/ycsb10m-key16,cpp,base,,,,212029276,29539287674,14945772157
-btree/ycsb10m-key16,rust,base,,,,30690635,49420972178,21114402217
-btree/ycsb10m-key16,rust,candidate,,,,209749959,34532939787,19187683565
-btree/ycsb10m-key16,zig-fast,candidate,,,,231678083,30985273646,13457169215
-btree/ycsb10m-key16,zig-fast,base,,,,231982725,30409730476,14334743999
-btree/ycsb10m-key16,zig-safe,base,,,,226892696,32424656771,19628944963
-btree/ycsb10m-key16,zig-safe,candidate,,,,232659470,32441501571,19049645529
-bfs/rmat20-1t,blood,candidate,,,,6301092,444958742,706331473
-bfs/rmat20-1t,blood,base,,,,6273477,444335618,704352290
-bfs/rmat20-1t,cpp,base,,,,6180690,489403483,547395472
-bfs/rmat20-1t,cpp,candidate,,,,6261813,406250126,497187501
-bfs/rmat20-1t,rust,candidate,,,,6351171,486872300,818957708
-bfs/rmat20-1t,rust,base,,,,6350553,480912574,820005671
-bfs/rmat20-1t,zig-fast,base,,,,6622133,453281497,425179599
-bfs/rmat20-1t,zig-fast,candidate,,,,6454168,463722346,425171360
-bfs/rmat20-1t,zig-safe,candidate,,,,6393321,563994212,699222442
-bfs/rmat20-1t,zig-safe,base,,,,6380254,564368069,699230258
-bfs/rmat20-4t,blood,base,,,,6360160,599812303,708870283
-bfs/rmat20-4t,blood,candidate,,,,6363730,625426554,710886264
-bfs/rmat20-4t,cpp,candidate,,,,6611519,531554792,499285128
-bfs/rmat20-4t,cpp,base,,,,6288945,637151786,549438615
-bfs/rmat20-4t,rust,base,,,,6465818,616693127,828814042
-bfs/rmat20-4t,rust,candidate,,,,6397809,622417254,827763442
-bfs/rmat20-4t,zig-fast,candidate,,,,6409961,568998557,427225275
-bfs/rmat20-4t,zig-fast,base,,,,6537200,554852867,427232394
-bfs/rmat20-4t,zig-safe,base,,,,6419863,766159609,701498695
-bfs/rmat20-4t,zig-safe,candidate,,,,6499990,767259550,701481203
-raster2d/tiger,blood,candidate,,,,229800,87913736,393485719
-raster2d/tiger,blood,base,,,,228889,87247397,393483225
-raster2d/tiger,cpp,base,,,,221327,86897364,284682937
-raster2d/tiger,cpp,candidate,,,,225582,62424887,233835909
-raster2d/tiger,rust,candidate,,,,209151,73134005,262693271
-raster2d/tiger,rust,base,,,,218663,100610079,340955892
-raster2d/tiger,zig-fast,base,,,,211997,63266453,248218523
-raster2d/tiger,zig-fast,candidate,,,,208916,67036581,242756948
-raster2d/tiger,zig-safe,candidate,,,,218912,92332657,433695775
-raster2d/tiger,zig-safe,base,,,,210054,101195297,476676254
-cdcl-sat/3col120_5_2,blood,base,,,,18051675,811957845,1465071402
-cdcl-sat/3col120_5_2,blood,candidate,,,,17785008,810654017,1427677279
-cdcl-sat/3col120_5_2,cpp,candidate,,,,18330363,780821201,1134704631
-cdcl-sat/3col120_5_2,cpp,base,,,,17781634,778018225,1118341087
-cdcl-sat/3col120_5_2,rust,base,,,,18400163,811767695,1452918024
-cdcl-sat/3col120_5_2,rust,candidate,,,,18430472,814924759,1452893101
-cdcl-sat/3col120_5_2,zig-fast,candidate,,,,18206924,781983267,1126355717
-cdcl-sat/3col120_5_2,zig-fast,base,,,,17591816,787048376,1141364161
-cdcl-sat/3col120_5_2,zig-safe,base,,,,17226679,832814508,1652089375
-cdcl-sat/3col120_5_2,zig-safe,candidate,,,,17016239,826991263,1652081276
-cdcl-sat/3col160_5_6,blood,candidate,,,,8912462,427798591,739779380
-cdcl-sat/3col160_5_6,blood,base,,,,9070541,419777433,758313123
-cdcl-sat/3col160_5_6,cpp,base,,,,8940969,396982959,576932904
-cdcl-sat/3col160_5_6,cpp,candidate,,,,9236967,396131709,580538790
-cdcl-sat/3col160_5_6,rust,candidate,,,,9409727,419128799,757274797
-cdcl-sat/3col160_5_6,rust,base,,,,9408970,426088421,757309935
-cdcl-sat/3col160_5_6,zig-fast,base,,,,8877335,399175890,584942805
-cdcl-sat/3col160_5_6,zig-fast,candidate,,,,9136243,404695997,578596200
-cdcl-sat/3col160_5_6,zig-safe,candidate,,,,8605105,426255184,855331793
-cdcl-sat/3col160_5_6,zig-safe,base,,,,8648929,430714145,855339885
-cdcl-sat/3col60_5_9,blood,base,,,,167332,6995241,12481965
-cdcl-sat/3col60_5_9,blood,candidate,,,,165197,6987450,12206118
-cdcl-sat/3col60_5_9,cpp,candidate,,,,174564,7792134,11314165
-cdcl-sat/3col60_5_9,cpp,base,,,,171349,7703562,11185250
-cdcl-sat/3col60_5_9,rust,base,,,,173270,7112072,12500713
-cdcl-sat/3col60_5_9,rust,candidate,,,,173725,7140828,12488028
-cdcl-sat/3col60_5_9,zig-fast,candidate,,,,164947,6757844,9767658
-cdcl-sat/3col60_5_9,zig-fast,base,,,,161403,6700711,9869739
-cdcl-sat/3col60_5_9,zig-safe,base,,,,157830,7271541,14407309
-cdcl-sat/3col60_5_9,zig-safe,candidate,,,,159075,7233596,14399221
-mini-wasm/coremark,blood,candidate,,,,367884,231304378,970176402
-mini-wasm/coremark,blood,base,,,,293780,223335937,942472982
-mini-wasm/coremark,cpp,base,,,,229036,179548494,707473698
-mini-wasm/coremark,cpp,candidate,,,,213816,176330295,689783198
-mini-wasm/coremark,rust,candidate,,,,326408,166202180,756322337
-mini-wasm/coremark,rust,base,,,,266692,176060078,786151246
-mini-wasm/coremark,zig-fast,base,,,,200787,192892052,710812439
-mini-wasm/coremark,zig-fast,candidate,,,,257009,189196140,679314136
-mini-wasm/coremark,zig-safe,candidate,,,,263989,184663932,847856194
-mini-wasm/coremark,zig-safe,base,,,,267229,191927857,870499108
-mini-sql/tpch,blood,base,,,,581675,238977917,689707861
-mini-sql/tpch,blood,candidate,,,,584195,239381928,641251272
-mini-sql/tpch,cpp,candidate,,,,472068,163624551,274325619
-mini-sql/tpch,cpp,base,,,,455830,182962750,395505374
-mini-sql/tpch,rust,base,,,,430435,217564699,477251604
-mini-sql/tpch,rust,candidate,,,,434723,211660162,453950072
-mini-sql/tpch,zig-fast,candidate,,,,436825,209053047,301434197
-mini-sql/tpch,zig-fast,base,,,,439215,221781142,361131935
-mini-sql/tpch,zig-safe,base,,,,477101,268574759,579733356
-mini-sql/tpch,zig-safe,candidate,,,,471321,247242595,523470003
-mini-uv/crates-10k,blood,candidate,,,,1240968,159168976,625095730
-mini-uv/crates-10k,blood,base,,,,1247274,158870159,625097431
-mini-uv/crates-10k,cpp,base,,,,1278447,169705768,479183108
-mini-uv/crates-10k,cpp,candidate,,,,1254958,154801646,424841751
-mini-uv/crates-10k,rust,candidate,,,,1226525,151151704,457145430
-mini-uv/crates-10k,rust,base,,,,1224737,155201203,457144998
-mini-uv/crates-10k,zig-fast,base,,,,1291813,152371951,525476426
-mini-uv/crates-10k,zig-fast,candidate,,,,1285643,153642990,525416061
-mini-uv/crates-10k,zig-safe,candidate,,,,1320825,170382366,582187526
-mini-uv/crates-10k,zig-safe,base,,,,1311971,163961420,579919502
+zlib/silesia,blood,base,,,,49615320,4402305229,8339136792
+zlib/silesia,blood,candidate,,,,49613289,4389822226,8340491043
+zlib/silesia,cpp,candidate,,,,49857491,4285471619,7190103969
+zlib/silesia,cpp,base,,,,49818347,4240917285,7208053893
+zlib/silesia,rust,base,,,,46358408,4353491017,8237833460
+zlib/silesia,rust,candidate,,,,46364853,4294991587,8191818079
+zlib/silesia,zig-fast,candidate,,,,47866804,4288609394,7197418812
+zlib/silesia,zig-fast,base,,,,47382785,4280621027,7197435688
+zlib/silesia,zig-safe,base,,,,46354500,4537013417,9048744557
+zlib/silesia,zig-safe,candidate,,,,46538787,4505582455,9048851171
+zlib/synthetic,blood,candidate,,,,110055,72744480,100230023
+zlib/synthetic,blood,base,,,,109815,71884518,100227722
+zlib/synthetic,cpp,base,,,,110642,72387130,86615204
+zlib/synthetic,cpp,candidate,,,,114212,76105703,86437781
+zlib/synthetic,rust,candidate,,,,114468,75907071,116255519
+zlib/synthetic,rust,base,,,,112302,75005453,116540200
+zlib/synthetic,zig-fast,base,,,,103567,73084403,86672784
+zlib/synthetic,zig-fast,candidate,,,,103838,73142676,86664145
+zlib/synthetic,zig-safe,candidate,,,,115821,76772309,135522935
+zlib/synthetic,zig-safe,base,,,,111155,77254587,135530961
+jq/access/name/1t,blood,base,,,,157354,75435132,416954504
+jq/access/name/1t,blood,candidate,,,,146217,76739800,417969280
+jq/access/name/1t,cpp,candidate,,,,177958,88285111,457899297
+jq/access/name/1t,cpp,base,,,,156913,92949683,455680430
+jq/access/name/1t,rust,base,,,,123963,79483142,425901481
+jq/access/name/1t,rust,candidate,,,,112785,69048703,378355575
+jq/access/name/1t,zig-fast,candidate,,,,129503,73425819,375607898
+jq/access/name/1t,zig-fast,base,,,,111286,73077759,375616091
+jq/access/name/1t,zig-safe,base,,,,159546,105584742,528251161
+jq/access/name/1t,zig-safe,candidate,,,,159915,101236536,527374498
+jq/access/name/4t,blood,candidate,,,,169753,78119254,418638149
+jq/access/name/4t,blood,base,,,,166432,75197654,417616430
+jq/access/name/4t,cpp,base,,,,206703,91631244,461031085
+jq/access/name/4t,cpp,candidate,,,,214750,91345079,463252494
+jq/access/name/4t,rust,candidate,,,,143505,71816347,379212049
+jq/access/name/4t,rust,base,,,,142098,80748114,426757488
+jq/access/name/4t,zig-fast,base,,,,138870,74841426,376074905
+jq/access/name/4t,zig-fast,candidate,,,,133321,74156935,376042113
+jq/access/name/4t,zig-safe,candidate,,,,180901,102551927,527834038
+jq/access/name/4t,zig-safe,base,,,,180899,106979521,528734638
+jq/access/select/1t,blood,base,,,,324403,92997911,488242090
+jq/access/select/1t,blood,candidate,,,,314464,95943173,489257732
+jq/access/select/1t,cpp,candidate,,,,364029,111805382,522210612
+jq/access/select/1t,cpp,base,,,,356578,109802038,528833521
+jq/access/select/1t,rust,base,,,,305563,101781985,493372542
+jq/access/select/1t,rust,candidate,,,,296887,89458801,445805488
+jq/access/select/1t,zig-fast,candidate,,,,305861,94750972,433692700
+jq/access/select/1t,zig-fast,base,,,,319918,92794073,433501870
+jq/access/select/1t,zig-safe,base,,,,288025,128076439,625919984
+jq/access/select/1t,zig-safe,candidate,,,,320099,126542989,624649222
+jq/access/select/4t,blood,candidate,,,,348892,111385700,489930868
+jq/access/select/4t,blood,base,,,,345228,95223497,488904064
+jq/access/select/4t,cpp,base,,,,391616,113597705,534184366
+jq/access/select/4t,cpp,candidate,,,,413551,117016103,527488486
+jq/access/select/4t,rust,candidate,,,,316689,90875907,446662990
+jq/access/select/4t,rust,base,,,,324575,102904027,494228108
+jq/access/select/4t,zig-fast,base,,,,311272,92483155,433960702
+jq/access/select/4t,zig-fast,candidate,,,,313114,95564280,433933769
+jq/access/select/4t,zig-safe,candidate,,,,334750,127481477,625113753
+jq/access/select/4t,zig-safe,base,,,,314598,127355974,626403138
+jq/access/compact/1t,blood,base,,,,275498,134833081,726856531
+jq/access/compact/1t,blood,candidate,,,,252029,136880282,727871309
+jq/access/compact/1t,cpp,candidate,,,,300392,171430236,763032165
+jq/access/compact/1t,cpp,base,,,,338058,167132907,753694458
+jq/access/compact/1t,rust,base,,,,291765,154231535,697909602
+jq/access/compact/1t,rust,candidate,,,,281566,143011718,650363800
+jq/access/compact/1t,zig-fast,candidate,,,,324317,144279741,676999736
+jq/access/compact/1t,zig-fast,base,,,,338154,148798873,677007953
+jq/access/compact/1t,zig-safe,base,,,,278057,173654866,883837325
+jq/access/compact/1t,zig-safe,candidate,,,,293251,173528486,885599457
+jq/access/compact/4t,blood,candidate,,,,318275,191716294,728540394
+jq/access/compact/4t,blood,base,,,,341318,152952530,727518539
+jq/access/compact/4t,cpp,base,,,,334805,164826211,759044518
+jq/access/compact/4t,cpp,candidate,,,,372923,182605974,768385557
+jq/access/compact/4t,rust,candidate,,,,319263,145223889,651220316
+jq/access/compact/4t,rust,base,,,,323279,155348989,698767211
+jq/access/compact/4t,zig-fast,base,,,,321268,144242648,677466766
+jq/access/compact/4t,zig-fast,candidate,,,,327393,144313790,677434020
+jq/access/compact/4t,zig-safe,candidate,,,,307876,174119454,886058973
+jq/access/compact/4t,zig-safe,base,,,,310021,174495997,884320512
+jq/mixed/name/1t,blood,base,,,,18632,11101440,61645109
+jq/mixed/name/1t,blood,candidate,,,,18597,11365560,61764095
+jq/mixed/name/1t,cpp,candidate,,,,25882,13804765,69518076
+jq/mixed/name/1t,cpp,base,,,,24848,14137266,71434612
+jq/mixed/name/1t,rust,base,,,,18360,12715642,64679157
+jq/mixed/name/1t,rust,candidate,,,,18075,10768449,56361744
+jq/mixed/name/1t,zig-fast,candidate,,,,16684,11506957,56611573
+jq/mixed/name/1t,zig-fast,base,,,,16710,11324267,56619755
+jq/mixed/name/1t,zig-safe,base,,,,18131,16158899,83070056
+jq/mixed/name/1t,zig-safe,candidate,,,,17593,15670883,82925867
+jq/mixed/name/4t,blood,candidate,,,,33015,12389870,62432270
+jq/mixed/name/4t,blood,base,,,,33391,12058308,62307029
+jq/mixed/name/4t,cpp,base,,,,60805,17432605,76785412
+jq/mixed/name/4t,cpp,candidate,,,,62773,17248746,74873523
+jq/mixed/name/4t,rust,candidate,,,,32555,11960723,57218384
+jq/mixed/name/4t,rust,base,,,,33923,13815905,65535009
+jq/mixed/name/4t,zig-fast,base,,,,28122,11957663,57078670
+jq/mixed/name/4t,zig-fast,candidate,,,,27743,12173300,57046104
+jq/mixed/name/4t,zig-safe,candidate,,,,30448,17554738,83385651
+jq/mixed/name/4t,zig-safe,base,,,,30482,17115369,83553341
+jq/mixed/select/1t,blood,base,,,,23790,13166122,70362770
+jq/mixed/select/1t,blood,candidate,,,,23236,13239676,70483026
+jq/mixed/select/1t,cpp,candidate,,,,30918,16153079,77775481
+jq/mixed/select/1t,cpp,base,,,,29331,16429152,81709622
+jq/mixed/select/1t,rust,base,,,,21609,14721585,73433389
+jq/mixed/select/1t,rust,candidate,,,,21292,12685133,65120618
+jq/mixed/select/1t,zig-fast,candidate,,,,20804,13237960,63124156
+jq/mixed/select/1t,zig-fast,base,,,,21310,12955672,63130996
+jq/mixed/select/1t,zig-safe,base,,,,20928,18722963,96887788
+jq/mixed/select/1t,zig-safe,candidate,,,,20881,18718222,96497366
+jq/mixed/select/4t,blood,candidate,,,,38629,14303479,71154993
+jq/mixed/select/4t,blood,base,,,,39446,14036684,71024757
+jq/mixed/select/4t,cpp,base,,,,65553,19636108,87060438
+jq/mixed/select/4t,cpp,candidate,,,,68082,19314547,83136872
+jq/mixed/select/4t,rust,candidate,,,,37632,13719478,65981975
+jq/mixed/select/4t,rust,base,,,,37993,16213957,74289681
+jq/mixed/select/4t,zig-fast,base,,,,32515,13684622,63589780
+jq/mixed/select/4t,zig-fast,candidate,,,,32205,14094309,63563999
+jq/mixed/select/4t,zig-safe,candidate,,,,33791,19456971,96964093
+jq/mixed/select/4t,zig-safe,base,,,,45254,23840776,97373630
+jq/mixed/compact/1t,blood,base,,,,32766,18977820,100745722
+jq/mixed/compact/1t,blood,candidate,,,,34292,19204170,100864781
+jq/mixed/compact/1t,cpp,candidate,,,,48543,25664602,110765170
+jq/mixed/compact/1t,cpp,base,,,,39996,24714230,112309765
+jq/mixed/compact/1t,rust,base,,,,58809,23184964,98479381
+jq/mixed/compact/1t,rust,candidate,,,,57337,20789858,90161447
+jq/mixed/compact/1t,zig-fast,candidate,,,,45298,20979982,94891292
+jq/mixed/compact/1t,zig-fast,base,,,,45875,20805652,94899486
+jq/mixed/compact/1t,zig-safe,base,,,,38242,24736517,128106479
+jq/mixed/compact/1t,zig-safe,candidate,,,,39508,24824773,128334420
+jq/mixed/compact/4t,blood,candidate,,,,51420,20572177,101533663
+jq/mixed/compact/4t,blood,base,,,,50289,19959729,101407710
+jq/mixed/compact/4t,cpp,base,,,,80226,28669407,117660915
+jq/mixed/compact/4t,cpp,candidate,,,,87458,28643963,116120770
+jq/mixed/compact/4t,rust,candidate,,,,69517,21740907,91018789
+jq/mixed/compact/4t,rust,base,,,,70418,23405747,99335761
+jq/mixed/compact/4t,zig-fast,base,,,,62682,21685833,95358258
+jq/mixed/compact/4t,zig-fast,candidate,,,,61294,21513545,95325527
+jq/mixed/compact/4t,zig-safe,candidate,,,,57793,25762129,128794089
+jq/mixed/compact/4t,zig-safe,base,,,,54471,25701218,128589789
+jq/entries/compact/1t,blood,base,,,,47101,26700818,133296099
+jq/entries/compact/1t,blood,candidate,,,,44711,27309372,133448421
+jq/entries/compact/1t,cpp,candidate,,,,52261,34835930,144081606
+jq/entries/compact/1t,cpp,base,,,,49790,31691954,142398224
+jq/entries/compact/1t,rust,base,,,,45279,30416833,131360260
+jq/entries/compact/1t,rust,candidate,,,,44059,28906258,121383339
+jq/entries/compact/1t,zig-fast,candidate,,,,46407,29058681,125572365
+jq/entries/compact/1t,zig-fast,base,,,,45383,27967914,125580562
+jq/entries/compact/1t,zig-safe,base,,,,33821,36851521,166625215
+jq/entries/compact/1t,zig-safe,candidate,,,,33538,35952039,166776930
+jq/entries/entries/1t,blood,candidate,,,,47043,26770799,131268253
+jq/entries/entries/1t,blood,base,,,,46045,26109039,131115932
+jq/entries/entries/1t,cpp,base,,,,52273,32171608,138518063
+jq/entries/entries/1t,cpp,candidate,,,,56410,33943996,140081655
+jq/entries/entries/1t,rust,candidate,,,,43195,27405861,118983251
+jq/entries/entries/1t,rust,base,,,,46159,29571381,129000067
+jq/entries/entries/1t,zig-fast,base,,,,42123,26725134,121300404
+jq/entries/entries/1t,zig-fast,candidate,,,,41608,27041953,121292259
+jq/entries/entries/1t,zig-safe,candidate,,,,30037,35224543,163776931
+jq/entries/entries/1t,zig-safe,base,,,,31659,35052301,163864900
+jq/twitter/compact/1t,blood,base,,,,42505,5538123,22611572
+jq/twitter/compact/1t,blood,candidate,,,,39842,5511840,22742879
+jq/twitter/compact/1t,cpp,candidate,,,,47485,7742777,24595770
+jq/twitter/compact/1t,cpp,base,,,,47472,6945019,24489300
+jq/twitter/compact/1t,rust,base,,,,44956,6302140,21844346
+jq/twitter/compact/1t,rust,candidate,,,,41247,6176844,21231738
+jq/twitter/compact/1t,zig-fast,candidate,,,,42581,5876381,21909030
+jq/twitter/compact/1t,zig-fast,base,,,,39282,5861164,21917223
+jq/twitter/compact/1t,zig-safe,base,,,,40208,7492071,26759351
+jq/twitter/compact/1t,zig-safe,candidate,,,,39173,7497845,26764820
+jq/citm_catalog/compact/1t,blood,candidate,,,,12048,7429147,35271544
+jq/citm_catalog/compact/1t,blood,base,,,,12647,7360022,35268524
+jq/citm_catalog/compact/1t,cpp,base,,,,19739,8918435,38227393
+jq/citm_catalog/compact/1t,cpp,candidate,,,,21705,9549570,38406213
+jq/citm_catalog/compact/1t,rust,candidate,,,,13455,7666893,32235351
+jq/citm_catalog/compact/1t,rust,base,,,,14028,7844318,34174328
+jq/citm_catalog/compact/1t,zig-fast,base,,,,12761,7690212,32909231
+jq/citm_catalog/compact/1t,zig-fast,candidate,,,,12177,7679680,32901037
+jq/citm_catalog/compact/1t,zig-safe,candidate,,,,15728,12487257,41130491
+jq/citm_catalog/compact/1t,zig-safe,base,,,,13867,11612714,41112256
+jq/canada/compact/1t,blood,base,,,,24318,12290370,53736008
+jq/canada/compact/1t,blood,candidate,,,,24136,11819084,53738369
+jq/canada/compact/1t,cpp,candidate,,,,32378,16022272,61621894
+jq/canada/compact/1t,cpp,base,,,,30541,14846018,60509157
+jq/canada/compact/1t,rust,base,,,,23513,13335060,49967982
+jq/canada/compact/1t,rust,candidate,,,,22741,11052441,44497922
+jq/canada/compact/1t,zig-fast,candidate,,,,21485,11839829,46140136
+jq/canada/compact/1t,zig-fast,base,,,,21874,12309040,46148332
+jq/canada/compact/1t,zig-safe,base,,,,22707,16246459,64132138
+jq/canada/compact/1t,zig-safe,candidate,,,,22272,17186312,64124249
+http/plaintext/1w,blood,candidate,2801216,2048,87474 2000000000 1476930628,1172280,927114341,3711052952
+http/plaintext/1w,blood,base,2796704,2048,87333 2000000000 1513735147,1166128,901315397,3705071537
+http/plaintext/1w,cpp,base,2925344,2048,91353 2000000000 1592851394,844692,820621439,4047173562
+http/plaintext/1w,cpp,candidate,2758656,2048,86144 2000000000 1508106028,814007,939501384,3816580044
+http/plaintext/1w,rust,candidate,2881344,2048,89978 2000000000 1521053576,928245,834166575,4030557370
+http/plaintext/1w,rust,base,3068544,2048,95828 2000000000 1611126231,982588,844124240,4280146286
+http/plaintext/1w,zig-fast,base,2874304,2048,89758 2000000000 1514316269,837993,962561106,3853502878
+http/plaintext/1w,zig-fast,candidate,2869568,2048,89610 2000000000 1531153505,836481,977694400,3847153415
+http/plaintext/1w,zig-safe,candidate,2917280,2048,91101 2000000000 1546895726,846595,935784871,4627954311
+http/plaintext/1w,zig-safe,base,2973152,2048,92847 2000000000 1577112466,857836,947516978,4704603746
+http/json/1w,blood,base,2877280,2048,89851 2000000000 1519717883,1202974,917747487,3765789359
+http/json/1w,blood,candidate,2919072,2048,91157 2000000000 1556474362,1217411,925464043,3820481835
+http/json/1w,cpp,candidate,3014720,2048,94146 2000000000 1603733361,868073,881677814,4071337934
+http/json/1w,cpp,base,3085504,2048,96358 2000000000 1565319867,890439,887726224,4166932065
+http/json/1w,rust,base,3122880,2048,97526 2000000000 1597477041,1000637,952408982,4911807257
+http/json/1w,rust,candidate,3166656,2048,98894 2000000000 1590218914,1006560,877968881,4435994099
+http/json/1w,zig-fast,candidate,3010592,2048,94017 2000000000 1532976842,868214,1002128953,4045628407
+http/json/1w,zig-fast,base,3014720,2048,94146 2000000000 1523162098,868583,1012150450,4051176499
+http/json/1w,zig-safe,base,2608224,2048,81443 2000000000 1411146713,766333,963226989,4816054257
+http/json/1w,zig-safe,candidate,2658048,2048,83000 2000000000 1428985156,775321,899052880,4427029531
+http/health/1w,blood,candidate,44976,1,44975 2000000000 633481632,510202,86185924,93776734
+http/health/1w,blood,base,45756,1,45755 2000000000 644757556,509341,82913246,95403088
+http/health/1w,cpp,base,46444,1,46443 2000000000 655751665,279408,40370022,69764924
+http/health/1w,cpp,candidate,46637,1,46636 2000000000 654099849,280517,39699450,70054793
+http/health/1w,rust,candidate,46779,1,46778 2000000000 658899595,281250,38942215,73162916
+http/health/1w,rust,base,46578,1,46577 2000000000 652523803,309991,40345603,72662217
+http/health/1w,zig-fast,base,46506,1,46505 2000000000 653265762,279688,41814259,69712836
+http/health/1w,zig-fast,candidate,46658,1,46657 2000000000 650716521,281478,43086443,69940660
+http/health/1w,zig-safe,candidate,46586,1,46585 2000000000 657009033,280144,41779229,83389295
+http/health/1w,zig-safe,base,46476,1,46475 2000000000 654714574,283527,42841206,82681140
+http/plaintext/4w,blood,base,13041536,2048,407484 2000000000 5535336956,5544251,4311242328,17284929086
+http/plaintext/4w,blood,candidate,12795104,2048,399783 2000000000 5558026246,5414605,4079587108,16957480119
+http/plaintext/4w,cpp,candidate,12919424,2048,403668 2000000000 5634915024,3779617,4028301812,17874281317
+http/plaintext/4w,cpp,base,13062112,2048,408127 2000000000 5797909995,3973568,3703273353,18071709417
+http/plaintext/4w,rust,base,13748128,2048,429565 2000000000 5952313000,4423756,3869287424,19177565278
+http/plaintext/4w,rust,candidate,13528736,2048,422709 2000000000 5933534676,4357548,3690734764,18925633508
+http/plaintext/4w,zig-fast,candidate,12849120,2048,401471 2000000000 5687963219,3748835,4288823958,17226969006
+http/plaintext/4w,zig-fast,base,12872512,2048,402202 2000000000 5664133840,3751921,4350893852,17258307106
+http/plaintext/4w,zig-safe,base,13042016,2048,407499 2000000000 5721263059,3823094,4137301019,20637819640
+http/plaintext/4w,zig-safe,candidate,12866208,2048,402005 2000000000 5723150765,3774637,4053144858,20411468990
+http/json/4w,blood,candidate,12441888,2048,388745 2000000000 5592118009,5275243,3936973745,16290638254
+http/json/4w,blood,base,12512512,2048,390952 2000000000 5613993316,5296114,3972824945,16382991523
+http/json/4w,cpp,base,12954304,2048,404758 2000000000 5760788676,3799494,3709969252,17495059261
+http/json/4w,cpp,candidate,12792512,2048,399702 2000000000 5729195226,3754680,3825593355,17276548588
+http/json/4w,rust,candidate,13169280,2048,411476 2000000000 5801817959,4229198,3649872498,18449106122
+http/json/4w,rust,base,12947680,2048,404551 2000000000 5665213026,4183076,3979569022,20365666276
+http/json/4w,zig-fast,base,12799712,2048,399927 2000000000 5520992536,3745608,4300692816,17200769365
+http/json/4w,zig-fast,candidate,12629280,2048,394601 2000000000 5506721364,3693336,4197830354,16971761525
+http/json/4w,zig-safe,candidate,12699936,2048,396809 2000000000 5553820989,3722507,4272756488,21152532935
+http/json/4w,zig-safe,base,12656128,2048,395440 2000000000 5489212751,3701312,4655972189,23369938630
+http/health/4w,blood,base,50880,1,50879 2000000000 571356017,626568,92213585,106086575
+http/health/4w,blood,candidate,51262,1,51261 2000000000 577662754,565353,90307204,106883060
+http/health/4w,cpp,candidate,51778,1,51777 2000000000 583828817,313053,45010942,77776523
+http/health/4w,cpp,base,46063,1,46062 2000000000 654499983,278354,40093530,69192665
+http/health/4w,rust,base,49634,1,49633 2000000000 618481254,299217,41198507,77429572
+http/health/4w,rust,candidate,47164,1,47163 2000000000 649812136,283736,38272680,73765022
+http/health/4w,zig-fast,candidate,47223,1,47222 2000000000 661517387,284568,43923582,70787568
+http/health/4w,zig-fast,base,51727,1,51726 2000000000 580081193,311112,45994244,77539077
+http/health/4w,zig-safe,base,51970,1,51969 2000000000 581863037,315030,47743011,92454930
+http/health/4w,zig-safe,candidate,51719,1,51718 2000000000 579728268,310932,46817642,92577346
+btree/ycsb10m-u64,blood,candidate,,,,217229595,26993446334,16280018045
+btree/ycsb10m-u64,blood,base,,,,217825601,27074490909,16531221163
+btree/ycsb10m-u64,cpp,base,,,,200235900,20034759717,9347732253
+btree/ycsb10m-u64,cpp,candidate,,,,199516344,20167809528,9347742349
+btree/ycsb10m-u64,rust,candidate,,,,69389832,26314847008,13265746221
+btree/ycsb10m-u64,rust,base,,,,30969632,28989068078,12930034550
+btree/ycsb10m-u64,zig-fast,base,,,,77534787,21446853807,10673342918
+btree/ycsb10m-u64,zig-fast,candidate,,,,77571935,21673461990,10673333806
+btree/ycsb10m-u64,zig-safe,candidate,,,,77634099,23834733498,15209318617
+btree/ycsb10m-u64,zig-safe,base,,,,77312840,23580015535,15209337403
+btree/ycsb10m-key16,blood,base,,,,218255861,32437970842,22574805452
+btree/ycsb10m-key16,blood,candidate,,,,218266307,32421841953,22323826386
+btree/ycsb10m-key16,cpp,candidate,,,,208840762,27098693929,14945804855
+btree/ycsb10m-key16,cpp,base,,,,211330198,26699114329,14945835406
+btree/ycsb10m-key16,rust,base,,,,30861125,42150404477,21114472388
+btree/ycsb10m-key16,rust,candidate,,,,209044093,31367048319,19187714115
+btree/ycsb10m-key16,zig-fast,candidate,,,,232462990,27289498694,13457171607
+btree/ycsb10m-key16,zig-fast,base,,,,231313954,27080734542,14334842308
+btree/ycsb10m-key16,zig-safe,base,,,,226738031,28813168753,19628962254
+btree/ycsb10m-key16,zig-safe,candidate,,,,231613065,28230130423,19049693632
+bfs/rmat20-1t,blood,candidate,,,,6280552,419561558,706333376
+bfs/rmat20-1t,blood,base,,,,6277882,421619998,704353283
+bfs/rmat20-1t,cpp,base,,,,6184562,481378608,547396742
+bfs/rmat20-1t,cpp,candidate,,,,6705806,500237134,547705999
+bfs/rmat20-1t,rust,candidate,,,,6282830,471744899,818958193
+bfs/rmat20-1t,rust,base,,,,6361743,454094614,820006968
+bfs/rmat20-1t,zig-fast,base,,,,6630149,443272172,425180106
+bfs/rmat20-1t,zig-fast,candidate,,,,6473636,443656243,425171971
+bfs/rmat20-1t,zig-safe,candidate,,,,6357094,537665941,699222547
+bfs/rmat20-1t,zig-safe,base,,,,6406276,546492840,699230687
+bfs/rmat20-4t,blood,base,,,,6363138,599223710,708796722
+bfs/rmat20-4t,blood,candidate,,,,6376027,552284536,710791647
+bfs/rmat20-4t,cpp,candidate,,,,6695588,597105055,549795292
+bfs/rmat20-4t,cpp,base,,,,6310936,889031706,550599469
+bfs/rmat20-4t,rust,base,,,,6481664,558925552,828813739
+bfs/rmat20-4t,rust,candidate,,,,6402441,579577506,827765844
+bfs/rmat20-4t,zig-fast,candidate,,,,6417466,532675195,427224360
+bfs/rmat20-4t,zig-fast,base,,,,6545190,531241839,427233308
+bfs/rmat20-4t,zig-safe,base,,,,6379829,664373227,701490920
+bfs/rmat20-4t,zig-safe,candidate,,,,6565455,733313933,701422616
+raster2d/tiger,blood,candidate,,,,226488,87860356,389376404
+raster2d/tiger,blood,base,,,,227168,86808003,393483218
+raster2d/tiger,cpp,base,,,,222012,85653964,284682932
+raster2d/tiger,cpp,candidate,,,,222972,62791788,233835911
+raster2d/tiger,rust,candidate,,,,207531,73493205,262693308
+raster2d/tiger,rust,base,,,,218784,99904933,340956063
+raster2d/tiger,zig-fast,base,,,,211457,62616243,248218568
+raster2d/tiger,zig-fast,candidate,,,,208376,66729978,242756952
+raster2d/tiger,zig-safe,candidate,,,,219722,92441945,433695737
+raster2d/tiger,zig-safe,base,,,,215044,99998140,476676298
+cdcl-sat/3col120_5_2,blood,base,,,,18103030,818409928,1465073023
+cdcl-sat/3col120_5_2,blood,candidate,,,,17804711,808065755,1427677228
+cdcl-sat/3col120_5_2,cpp,candidate,,,,17877294,781622294,1114792657
+cdcl-sat/3col120_5_2,cpp,base,,,,17758247,775222346,1118341117
+cdcl-sat/3col120_5_2,rust,base,,,,18836450,827901095,1452918164
+cdcl-sat/3col120_5_2,rust,candidate,,,,18722754,834141200,1452891097
+cdcl-sat/3col120_5_2,zig-fast,candidate,,,,18188078,782532468,1126356293
+cdcl-sat/3col120_5_2,zig-fast,base,,,,17590868,780250543,1141364074
+cdcl-sat/3col120_5_2,zig-safe,base,,,,17263445,835555946,1652089326
+cdcl-sat/3col120_5_2,zig-safe,candidate,,,,17201364,835978918,1652082871
+cdcl-sat/3col160_5_6,blood,candidate,,,,8887642,411947029,739779338
+cdcl-sat/3col160_5_6,blood,base,,,,9075870,415168822,758313167
+cdcl-sat/3col160_5_6,cpp,base,,,,8939228,393000570,576932901
+cdcl-sat/3col160_5_6,cpp,candidate,,,,9073991,407600240,572154370
+cdcl-sat/3col160_5_6,rust,candidate,,,,9439924,421755346,757275408
+cdcl-sat/3col160_5_6,rust,base,,,,9382139,419634087,757310260
+cdcl-sat/3col160_5_6,zig-fast,base,,,,8880202,397427024,584942837
+cdcl-sat/3col160_5_6,zig-fast,candidate,,,,9157676,404057708,578595788
+cdcl-sat/3col160_5_6,zig-safe,candidate,,,,8619441,426016601,855331837
+cdcl-sat/3col160_5_6,zig-safe,base,,,,8620566,428965043,855340694
+cdcl-sat/3col60_5_9,blood,base,,,,167850,6956980,12481967
+cdcl-sat/3col60_5_9,blood,candidate,,,,165390,6953188,12206117
+cdcl-sat/3col60_5_9,cpp,candidate,,,,171782,7424812,11189917
+cdcl-sat/3col60_5_9,cpp,base,,,,171880,7414329,11185040
+cdcl-sat/3col60_5_9,rust,base,,,,173962,7102199,12500557
+cdcl-sat/3col60_5_9,rust,candidate,,,,176111,7150796,12488570
+cdcl-sat/3col60_5_9,zig-fast,candidate,,,,165027,6744196,9767613
+cdcl-sat/3col60_5_9,zig-fast,base,,,,161456,6708192,9869737
+cdcl-sat/3col60_5_9,zig-safe,base,,,,158273,7195072,14407265
+cdcl-sat/3col60_5_9,zig-safe,candidate,,,,158053,7205425,14399217
+mini-wasm/coremark,blood,candidate,,,,378565,226462848,927604738
+mini-wasm/coremark,blood,base,,,,320909,225824972,942472975
+mini-wasm/coremark,cpp,base,,,,229465,180864197,707473768
+mini-wasm/coremark,cpp,candidate,,,,229482,174441820,690423181
+mini-wasm/coremark,rust,candidate,,,,309438,183861607,756322617
+mini-wasm/coremark,rust,base,,,,256613,176221400,786151498
+mini-wasm/coremark,zig-fast,base,,,,199923,191150235,710812460
+mini-wasm/coremark,zig-fast,candidate,,,,260254,186718385,679314098
+mini-wasm/coremark,zig-safe,candidate,,,,256634,181128225,847856160
+mini-wasm/coremark,zig-safe,base,,,,286020,200364650,870500455
+mini-sql/tpch,blood,base,,,,582691,241573000,689707869
+mini-sql/tpch,blood,candidate,,,,579429,229173440,641251292
+mini-sql/tpch,cpp,candidate,,,,437082,176193002,363756995
+mini-sql/tpch,cpp,base,,,,450653,180005875,395505845
+mini-sql/tpch,rust,base,,,,428660,208948867,477249961
+mini-sql/tpch,rust,candidate,,,,437902,217981047,453950607
+mini-sql/tpch,zig-fast,candidate,,,,437488,186009899,301434698
+mini-sql/tpch,zig-fast,base,,,,437091,201806009,361130877
+mini-sql/tpch,zig-safe,base,,,,477246,240464736,579733378
+mini-sql/tpch,zig-safe,candidate,,,,475610,230552303,523473521
+mini-uv/crates-10k,blood,candidate,,,,1241002,156418661,625095725
+mini-uv/crates-10k,blood,base,,,,1242060,156201834,625097432
+mini-uv/crates-10k,cpp,base,,,,1276023,167327853,479183109
+mini-uv/crates-10k,cpp,candidate,,,,1267099,169181307,479187993
+mini-uv/crates-10k,rust,candidate,,,,1237483,154146958,457145793
+mini-uv/crates-10k,rust,base,,,,1217304,150516090,457144913
+mini-uv/crates-10k,zig-fast,base,,,,1287239,156803853,525476431
+mini-uv/crates-10k,zig-fast,candidate,,,,1285519,152716245,525416040
+mini-uv/crates-10k,zig-safe,candidate,,,,1317749,168528140,582187478
+mini-uv/crates-10k,zig-safe,base,,,,1308299,163639816,579919531
