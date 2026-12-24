@@ -85,15 +85,19 @@ def resources():
         if cpu != "max":
             quota = min(nproc, int(cpu) / int(period))
     disk = shutil.disk_usage(".")
-    flags = set.intersection(*(set(line.split(":")[1].split()) for line in
-                               Path("/proc/cpuinfo").read_text().splitlines()
+    cpuinfo = Path("/proc/cpuinfo").read_text().splitlines()
+    flags = set.intersection(*(set(line.split(":")[1].split()) for line in cpuinfo
                                if line.startswith("flags")))
+    models = sorted({line.split(":", 1)[1].strip() for line in cpuinfo
+                     if line.startswith("model name")})
     required = set("cx16 lahf_lm popcnt sse4_1 sse4_2 ssse3 avx avx2 bmi1 bmi2 f16c fma movbe xsave".split())
     if not (flags & {"abm", "lzcnt"}):
         required.add("lzcnt")
     if missing := required - flags:
         raise RuntimeError(f"x86-64-v3 features missing: {sorted(missing)}")
     result = dict(os=release["PRETTY_NAME"], machine=platform.machine(), nproc=nproc,
+                  kernel=platform.release().split("-")[0], cpu_models=models,
+                  common_features=sorted(flags), page_bytes=os.sysconf("SC_PAGE_SIZE"),
                   affinity=affinity, cpu_quota=quota, memory_bytes=mem,
                   disk_bytes=disk.total, free_bytes=disk.free, x86_64_v3=True)
     # Allow kernel-reserved memory and filesystem metadata on a 16/64 GiB guest.

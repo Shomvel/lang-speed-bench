@@ -42,6 +42,28 @@ Keep profiling separate from timing. Never present a count of static instruction
 as dynamic hardware events. Include both a clean release build and the rebuild
 after the same observable, single-source driver change.
 
+## What a sample includes
+
+For the full suite, a small [Linux launcher](../harness/account.c) starts
+the monotonic clock immediately before the first fork and stops it after
+reaping the final worker. This includes process startup, input reads,
+parsing, execution, output to /dev/null and teardown. Affinity, argument
+order and per-process thread budgets match the byte checks. The launcher
+itself runs on 4–7. Linux wait4 includes the short pre-exec footprint, so
+fork from this launcher instead of the much larger Python driver. Record
+worker peaks and their sum in KiB. A sum of peaks is not the simultaneous
+RSS of a process group. HTTP server peaks come from VmHWM before shutdown;
+the HTTP client is excluded. Earlier pilot receipts used a polling sampler
+and are not comparable for memory or short-command launch costs.
+
+Profiles of file workloads count one additional invocation per build and
+case, with affinity set before starting perf. Sum the events from concurrent
+JSON shards. HTTP profiles attach to server PIDs and save the matching
+request count in `env.json` under `profile_loads`. Never divide those counts
+by a different run's requests. Hardware events depend on the host; a missing
+counter is unavailable, not zero. Static extracts cover matching emitted
+symbols; function inlining and outlining affect which code they include.
+
 PR authors should list:
 
 - workload and frozen contract affected, equivalent changes in all languages,

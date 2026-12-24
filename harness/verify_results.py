@@ -34,6 +34,9 @@ def verify(directory, revision=None, rounds=None):
                 raise ValueError("invalid oracle receipt")
     samples = [json.loads(line) for line in data["samples.jsonl"].splitlines()]
     for row in samples:
+        if "accounting" in env:
+            if not row["worker_peaks_kib"] or sum(row["worker_peaks_kib"]) != row["peak_rss_kib"]:
+                raise ValueError("inconsistent memory accounting")
         if row["case"].startswith("http/"):
             if percentile(row["latency_100ns"]) != row["p99_us"]:
                 raise ValueError("HTTP latency differs from histogram")

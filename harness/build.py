@@ -52,8 +52,12 @@ def inspect(binary):
     text = int(next(line.split()[1] for line in size.splitlines() if line.startswith(".text ")))
     stripped = binary.with_suffix(".stripped")
     subprocess.run(["strip", "-o", stripped, binary], check=True)
+    imports = subprocess.check_output(["nm", "-D", "--undefined-only", binary], text=True)
+    allocator = sorted({line.split()[-1] for line in imports.splitlines() if line.strip()
+                        and re.search(r"\b(malloc|calloc|free|realloc|posix_memalign|aligned_alloc|"
+                                      r"mmap(?:64)?|munmap|malloc_usable_size|_Znwm|_ZdlPv)(?:@|$)", line)})
     return dict(bytes=binary.stat().st_size, stripped_bytes=stripped.stat().st_size, text_bytes=text,
-                sha256=digest(binary), ldd=deps.splitlines())
+                sha256=digest(binary), ldd=deps.splitlines(), allocator_imports=allocator)
 
 
 def disassembly(binary, workloads):

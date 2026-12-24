@@ -124,14 +124,21 @@ def execute(args):
         if not cases or len({c["name"] for c in cases}) != len(cases):
             raise ValueError("no benchmark cases or duplicate labels")
         env["case_order"] = [case["name"] for case in cases]
+        env["accounting"] = measure.prepare(scratch, cases)
         if {c["slug"] for c in cases} != set(src):
             raise ValueError("workload has no timed cases")
         events = env["perf"]["supported"]
         for case in cases:
-            print("Profiling", case["name"], flush=True)
-            env["profiles"][case["name"]] = {
-                n: (http.sample(binary, case, events) if events and case["slug"] == "http"
-                    else measure.profile(binary, case, events)) for n, binary in bins.items()}
+            name = case["name"]
+            print("Profiling", name, flush=True)
+            profiles = env["profiles"][name] = {}
+            if events and case["slug"] == "http":
+                loads = env.setdefault("profile_loads", {}).setdefault(name, {})
+                for variant, binary in bins.items():
+                    profiles[variant], loads[variant] = http.sample(binary, case, events)
+            else:
+                for variant, binary in bins.items():
+                    profiles[variant] = measure.profile(binary, case, events)
         write(out / "env.json", env)
         samples = []
         with (out / "samples.jsonl").open("x") as f:
@@ -146,7 +153,7 @@ def execute(args):
                         row = dict(case=case["name"], variant=name, round=i, position=pos,
                                    **sample(bins[name], case))
                         samples.append(row)
-                        f.write(json.dumps(row, allow_nan=False) + "\n")
+                        f.write(json.dumps(row, allow_nan=False, separators=(",", ":")) + "\n")
                     f.flush()
                     print(f"{case['name']} round {i + 1}/{args.rounds}", flush=True)
     summary = report.summarize(samples, env["case_order"], names, args.rounds)
