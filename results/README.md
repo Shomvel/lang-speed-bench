@@ -8,6 +8,7 @@ and the [host requirements](../env/README.md).
 |---|---|---:|---:|---:|---:|---:|
 | [M1 pilot](20261224-linux-x86_64-v3-m1/report.md) | Inflate | 15 | 2 | 5 | 150 | 26 |
 | [M2 pilot](20261224-linux-x86_64-v3-m2/report.md) | Inflate, JSON and HTTP | 15 | 25 | 5 | 1,875 | 56 |
+| [M3 · v0.9 baseline](20261224-linux-x86_64-v3-m3/report.md) | All seven atomic workloads | 15 | 33 | 5 | 2,475 | 69 |
 | [M4 pilot](20261224-linux-x86_64-v3-m4/report.md) | Three subsystems | 15 | 3 | 5 | 225 | 7 |
 
 From a full Git clone, run this from the repository root. No Linux guest,
