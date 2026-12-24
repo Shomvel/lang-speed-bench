@@ -6,6 +6,7 @@ and the [host requirements](../env/README.md).
 
 | Run | Measured workloads | Rounds | Cases | Builds | Samples | Checks/build |
 |---|---|---:|---:|---:|---:|---:|
+| [Full run](20261224-linux-x86_64-v3/report.md) | All ten workloads | 25 | 36 | 5 | 4,500 | 76 |
 | [M1 pilot](20261224-linux-x86_64-v3-m1/report.md) | Inflate | 15 | 2 | 5 | 150 | 26 |
 | [M2 pilot](20261224-linux-x86_64-v3-m2/report.md) | Inflate, JSON and HTTP | 15 | 25 | 5 | 1,875 | 56 |
 | [M3 · v0.9 baseline](20261224-linux-x86_64-v3-m3/report.md) | All seven atomic workloads | 15 | 33 | 5 | 2,475 | 69 |
@@ -15,7 +16,7 @@ From a full Git clone, run this from the repository root. No Linux guest,
 compiler, network or additional Python package is needed to replay receipts.
 
 ```sh
-python3 -B harness/verify_results.py --git results/20261224-linux-x86_64-v3-m2
+python3 -B harness/verify_results.py --git results/20261224-linux-x86_64-v3
 ```
 
 The verifier reads four files covered by `SHA256SUMS`:
@@ -41,7 +42,37 @@ original commits in the clone; omit the flag for offline statistics replay
 from a standalone directory. These checks establish consistency, not
 independent attestation of a host.
 
-### Static disassembly supplements
+## Variation in the full run
+
+Across the 180 primary distributions, the median ratio of MAD to median
+was 1.15%. These 27 cells exceeded 5%. The cutoff is descriptive: no
+observation or case was removed. To inspect the exact values, divide
+`mad` by `median` in the [cases export](#export-for-analysis).
+
+| Case | Builds with MAD above 5% of median |
+|---|---|
+| zlib/silesia | Rust, Zig Fast |
+| jq/access/name/1t | All five |
+| jq/access/select/1t | Blood, Rust, Zig Fast |
+| jq/mixed/select/1t | Zig Safe |
+| jq/twitter/compact/1t | Blood, C++, Rust, Zig Safe |
+| jq/citm_catalog/compact/1t | C++, Rust, Zig Fast, Zig Safe |
+| http/json/1w | All five |
+| http/health/1w | Rust, Zig Fast, Zig Safe |
+
+The largest relative MAD was 20.60% for Blood on `jq/access/select/1t`.
+In 31 of the 144 non-reference comparisons the five complete cycles included
+both a speed ratio below 1 and a ratio above 1: 18 for HTTP, 11 for JSON
+queries and two for Inflate. For instance, four-worker plaintext had a narrow
+spread of full-run throughput medians, but no build consistently led C++ or
+trailed it in every cycle. Use the unrounded `rotations` CSV to see this.
+Neither metric estimates a confidence interval.
+
+The 750 HTTP samples contain 12,288,000 measured latency batches covering
+135,168,000 responses. These counts exclude the separate wrk throughput runs.
+The [raw file](20261224-linux-x86_64-v3/samples.jsonl) retains every histogram.
+
+## Static disassembly supplements
 
 The first inspector keyed code blocks by demangled symbol name. If
 two ranges had the same label, it kept only the last. This can affect
@@ -66,12 +97,14 @@ binary digests, the omitted ranges, totals and reported changes to symbol
 selection. It does not need to download or execute any binary. The CSV
 export uses the recounted selections and reports their addresses.
 
-All 20 pilot builds matched byte-for-byte. Only Rust's executable totals
-and global top-twelve symbols changed. All 243 selected workload entries
-matched with no ambiguous names.
+All five full-run builds and all 20 pilot builds matched byte-for-byte.
+Only Rust's executable totals and global top-twelve symbols changed.
+All 423 selected workload entries (180 full, 243 pilot) matched with
+no ambiguous names.
 
-| Pilot | Rust rows before | Rust rows by address | Omitted ranges | Checked workload entries, all builds |
+| Run | Rust rows before | Rust rows by address | Omitted ranges | Checked workload entries, all builds |
 |---|---:|---:|---:|---:|
+| [Full](20261224-linux-x86_64-v3/disassembly.json) | 90,483 | 103,231 | 130 | 180 |
 | [M1](20261224-linux-x86_64-v3-m1/disassembly.json) | 58,215 | 69,618 | 98 | 14 |
 | [M2](20261224-linux-x86_64-v3-m2/disassembly.json) | 62,274 | 73,794 | 101 | 49 |
 | [M3](20261224-linux-x86_64-v3-m3/disassembly.json) | 71,205 | 83,367 | 116 | 131 |
@@ -83,7 +116,7 @@ On the native Linux host described in the [environment guide](../env/README.md),
 choose one of the published directories and a new output path. For example:
 
 ```sh
-python3 -B harness/reproduce.py results/20261224-linux-x86_64-v3-m4 ./out
+python3 -B harness/reproduce.py results/20261224-linux-x86_64-v3 ./out
 ```
 
 This executes code from the recorded Git revision. It checks the baseline
@@ -106,7 +139,7 @@ Use one directory at a time. The exporter checks the original receipts
 before printing anything to stdout; diagnostic messages go to stderr.
 
 ```sh
-run=results/20261224-linux-x86_64-v3-m4
+run=results/20261224-linux-x86_64-v3
 python3 -B harness/export.py --git "$run" > cases.csv
 python3 -B harness/export.py --table builds "$run" > builds.csv
 python3 -B harness/export.py --table symbols "$run" > symbols.csv
