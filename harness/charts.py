@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 from harness import report
 from harness.verify_results import verify
 
-DEFAULT_RUN = ROOT / "results" / "20261224-linux-x86_64-v3-paired-v2"
+DEFAULT_RUN = ROOT / "results" / "20261225-linux-x86_64-v3-paired-v3"
 DEFAULT_OUT = ROOT / "charts"
 
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif"
@@ -59,14 +59,14 @@ WORKLOAD_META = {
     "zlib": ("zlib", "Bit-level decode · 2 cases"),
     "bfs": ("bfs", "Graph traversal · RMAT-20"),
     "mini-uv": ("mini-uv", "Pkg resolver · 10K crates"),
-    "jq": ("jq", "Streaming JSON · 11 cases"),
-    "http": ("http", "6 epoll HTTP/1.1 routes"),
+    "jq": ("jq", "Streaming JSON · 17 cases"),
+    "http": ("http", "Loopback HTTP/1.1 · 6 routes"),
     "btree": ("btree", "10M keys · u64 & key16"),
 }
 
 SPEED_ORDER = [
     "mini-wasm", "raster2d", "mini-sql", "cdcl-sat",
-    "zlib", "bfs", "mini-uv", "jq",
+    "btree", "zlib", "bfs", "http", "mini-uv", "jq",
 ]
 
 PRIMARY_CASE = {

@@ -17,8 +17,11 @@ jobs:
       - name: Run harness unit tests
         run: python3 -m unittest discover -s tests -v
 
-      - name: Replay and verify paired-v2 published receipt
+      - name: Replay and verify paired-v3 published receipt
+        run: python3 -B harness/verify_results.py --git results/20261225-linux-x86_64-v3-paired-v3
+
+      - name: Replay and verify paired-v2 historical receipt
         run: python3 -B harness/verify_results.py --git results/20261224-linux-x86_64-v3-paired-v2
 
-      - name: Verify committed SVG charts match verified paired-v2 receipt
+      - name: Verify committed SVG charts match verified paired-v3 receipt
         run: python3 -B harness/charts.py --check

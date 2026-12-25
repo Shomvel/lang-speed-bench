@@ -19,7 +19,7 @@ from harness import report
 from harness.run_all import DEFAULT as WORKLOADS
 from harness.verify_results import verify as verify_receipt
 
-LATEST_RUN = ROOT / "results" / "20261224-linux-x86_64-v3-paired-v2"
+LATEST_RUN = ROOT / "results" / "20261225-linux-x86_64-v3-paired-v3"
 GHCR_REPO = "ghcr.io/shomvel/lang-speed-bench"
 LOCAL_FULL = "lang-speed-bench:full"
 LOCAL_BASE = "lang-speed-bench:base"
