@@ -218,10 +218,10 @@ const Canvas = struct {
         while (px < px1) {
             const tile: usize = px / 16;
             const tx: usize = px % 16;
-            const run: usize = @min(px1 - px, 16 - tx);
+            const span_len: usize = @min(px1 - px, 16 - tx);
             const base = tile * 256 + ty_off + tx;
-            for (s.coverage[base .. base + run]) |*c| c.* += 4;
-            px += @intCast(run);
+            for (s.coverage[base .. base + span_len]) |*c| c.* += 4;
+            px += @intCast(span_len);
         }
         if (rem1 != 0) {
             const idx = (px1 / 16) * 256 + ty_off + (px1 % 16);

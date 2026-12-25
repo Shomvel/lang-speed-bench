@@ -186,7 +186,6 @@ fn bfs_walk(comptime parallel: bool, a: Allocator, g: Graph, root: u32, workers:
             }
             if (oom) return error.OutOfMemory;
         } else {
-            _ = workers;
             try level.bfs_step(false, 0, &batches[0]);
         }
         frontier.clearRetainingCapacity();

@@ -178,7 +178,7 @@ const distances_table = [_]Spec{
     .{ .base = 12289, .extra = 12 }, .{ .base = 16385, .extra = 13 }, .{ .base = 24577, .extra = 13 },
 };
 
-const crc_table: [256]u32 = comptime blk: {
+const crc_table: [256]u32 = blk: {
     @setEvalBranchQuota(4000);
     var table: [256]u32 = undefined;
     for (&table, 0..) |*slot, i| {

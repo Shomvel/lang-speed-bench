@@ -6,7 +6,7 @@ const Kind = enum(u32) { atom, str, esc, object, array, end_object, end_array, k
 const Mode = enum { compact, name, select, entries };
 const Token = struct { kind: Kind, off: u32, len: u32, next: u32 };
 
-const ws_lut: [256]u8 = comptime blk: {
+const ws_lut: [256]u8 = blk: {
     var t = [_]u8{0} ** 256;
     t[' '] = 1;
     t['\t'] = 1;
@@ -16,7 +16,7 @@ const ws_lut: [256]u8 = comptime blk: {
 };
 
 // 0 = safe ASCII, 1 = '"', 2 = '\\', 3 = control (< 32), 4 = non-ASCII (>= 128)
-const str_lut: [256]u8 = comptime blk: {
+const str_lut: [256]u8 = blk: {
     var t = [_]u8{0} ** 256;
     for (0..32) |i| t[i] = 3;
     t['"'] = 1;
@@ -26,7 +26,7 @@ const str_lut: [256]u8 = comptime blk: {
 };
 
 // 0 = safe, 1 = \u00xx (remaining C0 + DEL), else short escape second byte
-const esc_lut: [256]u8 = comptime blk: {
+const esc_lut: [256]u8 = blk: {
     var t = [_]u8{0} ** 256;
     for (0..32) |i| t[i] = 1;
     t[127] = 1;
