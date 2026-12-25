@@ -46,6 +46,33 @@ the number of comparisons made inside binary search.
 
 ## Java on GraalVM Native Image
 
+[36-case report](graalvm/report.md) · [Raw data](graalvm/) ·
+[Measured source](https://github.com/Shomvel/lang-speed-bench/tree/6cadc61eb7eacba318e70ad83c0512a2b00990f9)
+
+In a separate offline Linux x86-64-v3 guest, both builds passed 98 checks
+(26 expected rejections). They ran 1,080 pairs across ten workloads. The
+median time to launch, print the build ID and exit fell from **33.808 ms**
+to **3.593 ms**. Generating the 15.44 MiB Native Image took an additional
+28.123 s after the 1.280 s JAR build. The JAR is 87,346 bytes without the
+JVM; the ELF includes the native runtime and uses system libc and libz.
+The Inflate workload still implements its own decoder and CRC.
+
+Native Image had lower median peak RSS on all 36 cases. Of the 23 cases
+that passed the stability filters, it was faster on 20, including 12 JSON
+cases and mini-SQL (3.78×). HotSpot was faster on Silesia Inflate and both
+ten-million-key trees. The other 13 cases retain their measurements but
+no ratio. Five of six HTTP cases had unstable batch p99. These counts give
+more weight to workloads with many cases and do not rank the two systems
+overall or predict steady-state JVM performance.
+
+Replay the collected results without a JVM, compiler or network:
+
+```sh
+python3 -B results/diagnostics/runtime-v1/graalvm.py --verify --out results/diagnostics/runtime-v1/graalvm
+```
+
+### Repeating the experiment
+
 [`graalvm.py`](graalvm.py) is a separate, two-way diagnostic. It builds the
 standard Java driver once with the [locked Temurin JDK](../../../env/runtimes.lock.json).
 One side launches that JAR on HotSpot; the other passes the same file to

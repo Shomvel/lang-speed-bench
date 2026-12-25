@@ -18,10 +18,13 @@ from env import extras
 from env.verify import DATA, verify
 from harness import build, measure, report, run_all
 from harness.oracles import http, inflate, queries
+from harness.runtime_contract import plan_for
 from harness.verify_results import checked_cases, verify_sample
 
 NAMES = ["java", "native-image"]
 ROUNDS, WARMUPS = 30, 2
+COMMAND = ["native-image", "--no-fallback", "-O2", "-march=x86-64-v3", "--parallelism=8",
+           "-J-Xmx8g", "-jar", "java.jar", "bench-native"]
 GRAAL = {
     "bin/native-image": "76d3fce45ee0a88c96e357463906bdac39fcd22182621149d2c1a9f5cce7bd8f",
     "lib/modules": "186ca075064e16b160c386bd583c1e2a06223b36a0933edccd1694f308553663",
@@ -45,8 +48,7 @@ def compile_image(scratch, sources, env):
     version = subprocess.check_output([compiler, "--version"], text=True, env=tools)
     env.update(temurin=lock, graalvm=version, graal_files=GRAAL)
     image = jar.with_name("bench-native")
-    cmd = ["native-image", "--no-fallback", "-O2", "-march=x86-64-v3", "--parallelism=8",
-           "-J-Xmx8g", "-jar", jar.name, image.name]
+    cmd = COMMAND
     print(version, shlex.join(cmd), flush=True)
     start = time.monotonic_ns()
     with subprocess.Popen(cmd, cwd=jar.parent, env=tools) as proc:
@@ -222,6 +224,38 @@ def manifest(out):
     return "".join(f"{build.digest(out / f)}  {f}\n" for f in run_all.ARTIFACTS)
 
 
+def check_run(out, env):
+    if (env["network_policy"] != "offline" or env["mode"] != "diagnostic"
+            or env["rounds"] != ROUNDS or env["warmups"] != WARMUPS
+            or env["workloads"] != list(run_all.DEFAULT) or set(env["builds"]) != set(NAMES)
+            or set(env["startup_ns"]) != set(NAMES)):
+        raise ValueError("wrong experiment or schedule")
+    for times in env["startup_ns"].values():
+        if len(times) != ROUNDS or any(type(ns) is not int or ns <= 0 for ns in times):
+            raise ValueError("incomplete startup data")
+    jar, native = (env["builds"][n] for n in NAMES)
+    if (env["temurin"] != json.loads((ROOT / "env/runtimes.lock.json").read_bytes())["jdk"]
+            or env["graal_files"] != GRAAL or jar["plan"] != plan_for("java", run_all.DEFAULT)
+            or native["command"] != COMMAND or native["jar_sha256"] != jar["sha256"]
+            or "ELF 64-bit" not in native["file"] or any("libjvm" in dep for dep in native["ldd"])):
+        raise ValueError("mismatched toolchain, build plan or JAR")
+    for check in env["checks"]:
+        if set(check["variants"]) != set(NAMES):
+            raise ValueError("incomplete correctness check")
+        workers = check["cores"] if check["workload"] in ("http", "jq") else 1
+        for result in check["variants"].values():
+            if (result["sha256"] != check["sha256"] or len(result["exit"]) != workers
+                    or any(type(rc) is not int or (rc <= 0 if check["reject"] else rc != 0)
+                           for rc in result["exit"])):
+                raise ValueError("wrong output or exit code")
+    if (out / "collection.json").exists():
+        record = json.loads((out / "collection.json").read_bytes())
+        if (any(record[k] != env[k] for k in ("revision", "script_sha256", "image_recipe_sha256"))
+                or record["receipt_sha256"] != build.digest(out / "SHA256SUMS")
+                or record["command_exit"] != 0 or record["guest_removed"] is not True):
+            raise ValueError("inconsistent collection record")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     action = p.add_mutually_exclusive_group(required=True)
@@ -232,6 +266,7 @@ def main():
     out = args.out.resolve()
     if args.verify:
         env = json.loads((out / "env.json").read_bytes())
+        check_run(out, env)
         summary = summarize(out, env)
         if (manifest(out) != (out / "SHA256SUMS").read_text()
                 or summary != json.loads((out / "summary.json").read_bytes())

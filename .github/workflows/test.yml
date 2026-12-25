@@ -22,3 +22,6 @@ jobs:
 
       - name: Verify committed SVG charts match verified paired-v2 receipt
         run: python3 -B harness/charts.py --check
+
+      - name: Replay the separate Java Native Image diagnostic
+        run: python3 -B results/diagnostics/runtime-v1/graalvm.py --verify --out results/diagnostics/runtime-v1/graalvm

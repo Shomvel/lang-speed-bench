@@ -33,6 +33,9 @@ runtime startup on every invocation.
 `--runtimes` runs all ten configurations together, with two warmups and
 30 measured rounds (or `--rounds 50`). The [runtime rules](SPEC/runtimes.md)
 explain which cases count in the shared summary and how to read build sizes.
+The [GraalVM Native Image diagnostic](results/diagnostics/runtime-v1/#java-on-graalvm-native-image)
+compares the same JAR on HotSpot and as a native executable in a separate
+guest. It does not enter the ten-build comparison.
 The paired-v2 results below belong to the original five configurations.
 
 ## Results · paired v2
