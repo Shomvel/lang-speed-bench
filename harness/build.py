@@ -106,7 +106,7 @@ def instruction_counts(lines):
     return total, names
 
 
-def disassembly(binary, workloads):
+def disassembly(binary, workloads, *, go=False):
     """Count instructions per *emitted symbol*. Never present these as dynamic counts."""
     with subprocess.Popen(["objdump", "-dC", "--no-show-raw-insn", binary],
                           text=True, errors="replace", stdout=subprocess.PIPE) as p:
@@ -116,6 +116,9 @@ def disassembly(binary, workloads):
     ranked = sorted(names, key=names.get, reverse=True)
     matches = {}
     for slug, hints in workloads.items():
+        if go:
+            # Filter on the Go package, including methods and generic instantiations.
+            hints = [f"bench/{slug}."]
         selected = [s for s in ranked
                     if not any(x in s for x in ("miniz_oxide", "std.compress", "compress.flate",
                                                "compress.zlib.", "std::io", "core::ptr::drop_in_place",
@@ -155,6 +158,7 @@ def payload(name, product):
 
 def build_all(out, workloads, hot, *, selected=None, dev=False):
     bins, receipts = {}, {}
+    js_inputs = None
     out.mkdir()
     available = plugins(runtimes=bool(set(selected or ()) & RUNTIMES.keys()))
     if selected is not None:
@@ -169,6 +173,12 @@ def build_all(out, workloads, hot, *, selected=None, dev=False):
         work = out / name
         work.mkdir()
         plan = plugin.prepare(work, workloads, name)
+        if name in ("js", "js-bun", "js-bun-aot"):
+            # Include the standalone compiler's input before bundling, outside the build clock.
+            staged = {p.relative_to(work): digest(p) for p in work.rglob("*.cjs")}
+            if js_inputs is not None and js_inputs != staged:
+                raise ValueError(f"JavaScript inputs differ for {name}")
+            js_inputs = staged
         env = {**os.environ, **plan.get("env", {}), "LC_ALL": "C"}
         if name == "go":
             env["GOCACHE"] = str(work / "cache")
@@ -194,7 +204,7 @@ def build_all(out, workloads, hot, *, selected=None, dev=False):
                 edit.write_bytes(original)
         metadata = payload(name, saved)
         if not dev and metadata["text_bytes"] is not None:
-            metadata["static"] = disassembly(saved, hot)
+            metadata["static"] = disassembly(saved, hot, go=name == "go")
         receipts[name] = dict(safety=safety, clean_s=clean, incremental_s=incremental, plan=plan,
                               **metadata)
         bins[name] = binary

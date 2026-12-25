@@ -57,7 +57,7 @@ def checked_host(env):
             raise ValueError("expected x86-64-v3 Ubuntu 24.04")
         cpus = r["affinity"]
         if env.get("comparison") in MODERN and cpus != list(range(8)):
-            raise ValueError("paired-v2 builds require affinity limited to CPUs 0-7")
+            raise ValueError("builds require affinity limited to CPUs 0-7")
         if (any(type(n) is not int or n < 0 for n in cpus) or cpus != sorted(set(cpus))
                 or not set(range(8)) <= set(cpus) or type(r["nproc"]) is not int
                 or type(r["cpu_quota"]) not in (int, float) or not 8 <= r["cpu_quota"] <= r["nproc"]):
@@ -191,7 +191,9 @@ def checked_runtimes(env):
                 raise ValueError("source launches do not have a build time")
         result[name] = dict(plan=plan, safety=safety)
         if name == "go":
-            if (row["ldd"] or row["allocator_imports"] or row["debug_bytes"] != 0
+            if (row["ldd"] != [] or row["allocator_imports"] != []
+                    or type(row["debug_bytes"]) is not int or row["debug_bytes"] != 0
+                    or any(type(row[key]) is not int for key in ("text_bytes", "stripped_bytes"))
                     or not 0 < row["text_bytes"] <= min(row["stripped_bytes"], row["bytes"])):
                 raise ValueError("expected a static Go ELF without DWARF")
         elif row["stripped_bytes"] is not None or row["text_bytes"] is not None:
@@ -203,6 +205,7 @@ def checked_runtimes(env):
                        for path, sha in env["sources"].items()
                        if path.startswith("workloads/") and "/js/" in path and path.endswith(".cjs")}
             if (row["modules"] != modules or not all(s + "/main.cjs" in modules for s in env["workloads"])
+                    or row["bytes"] != env["builds"]["js"]["bytes"]
                     or row["sha256"] != env["builds"]["js"]["sha256"]):
                 raise ValueError("JavaScript sources differ across engines")
     return result

@@ -12,7 +12,8 @@ from unittest.mock import patch
 
 from harness import build
 from harness.build_contract import ALLOCATOR, checked_host, checked_plans
-from harness.report import POLICY
+from harness.report import POLICY, RUNTIME
+from harness.runtime_contract import RUNTIMES
 
 RUN = build.ROOT / "results/20261224-linux-x86_64-v3/env.json"
 
@@ -33,6 +34,36 @@ def receipt(workloads):
     return json.loads(json.dumps(dict(builds=builds, workloads=workloads, sources=sources, comparison=POLICY)))
 
 
+def runtime_receipt(workloads):
+    """Use the real staging paths and lock, with sample build times and ELF metadata."""
+    env = receipt(workloads)
+    lock = build.ROOT / "env/runtimes.lock.json"
+    env["sources"]["env/runtimes.lock.json"] = build.digest(lock)
+    env.update(comparison=RUNTIME, runtime_lock_sha256=build.digest(lock),
+               runtimes={k: dict(sha256=v, version="test")
+                         for package in json.loads(lock.read_text()).values()
+                         for k, v in package["binaries"].items()})
+    paths = {slug: next((build.ROOT / "workloads").glob("*/" + slug)) for slug in workloads}
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, (plugin, safety) in build.plugins(runtimes=True).items():
+            if name not in RUNTIMES:
+                continue
+            work = Path(tmp) / name
+            work.mkdir()
+            plan = plugin.prepare(work, paths, name)
+            duration = 1 if plan["clean"] else None
+            row = dict(clean_s=duration, incremental_s=duration, safety=safety, plan=plan,
+                       bytes=1024, sha256="f" * 64, text_bytes=None, stripped_bytes=None)
+            if name in ("js", "js-bun"):
+                row.update(build.payload(name, work / plan["binary"]))
+            elif name == "js-bun-aot":
+                row.update(ldd=["libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6"])
+            elif name == "go":
+                row.update(ldd=[], allocator_imports=[], debug_bytes=0, stripped_bytes=512, text_bytes=256)
+            env["builds"][name] = row
+    return env
+
+
 class BuildContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -43,6 +74,33 @@ class BuildContract(unittest.TestCase):
         for selected in [[slug] for slug in workloads] + [workloads]:
             with self.subTest(workloads=selected):
                 checked_plans(receipt(selected))
+
+    def test_runtime_contract_rejects_engine_source_and_compiler_drift(self):
+        original = runtime_receipt(json.loads(RUN.read_bytes())["workloads"])
+        checked_plans(original)
+        for name, change in [
+            ("go", lambda r: r["plan"]["env"].update(GOAMD64="v1")),
+            ("go", lambda r: r.update(ldd=["libc.so.6"])),
+            ("go", lambda r: r.update(text_bytes=True)),
+            ("java", lambda r: r["plan"]["runner"].append("-Xint")),
+            ("java", lambda r: r.update(text_bytes=100)),
+            ("js", lambda r: r.update(clean_s=0)),
+            ("js", lambda r: r["modules"].pop("bfs/worker.cjs")),
+            ("js-bun", lambda r: r.update(sha256="0" * 64)),
+            ("js-bun", lambda r: r["plan"].update(runner=["node"])),
+            ("js-bun-aot", lambda r: r["plan"]["clean"][0].remove("--bytecode")),
+            ("js-bun-aot", lambda r: r["plan"]["clean"][0].remove("bfs/worker.cjs")),
+            ("js-bun-aot", lambda r: r["ldd"].append("libz.so.1 => /lib/x86_64-linux-gnu/libz.so.1")),
+        ]:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                env = copy.deepcopy(original)
+                change(env["builds"][name])
+                checked_plans(env)
+        for key in ("jdk/lib/server/libjvm.so", "bun/bin/bun"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "runtime identities"):
+                env = copy.deepcopy(original)
+                del env["runtimes"][key]
+                checked_plans(env)
 
     def test_parallel_compile_barrier_and_failure(self):
         for fail in (True, False):
