@@ -106,6 +106,7 @@ by zero on evaluated rows, bad bindings and nonunique build keys.
 
 For additional offline tests run
 `python3 workloads/subsystems/mini-sql/check.py PATH_TO_BENCH [OTHER_BINARIES ...]`.
-It checks 144 generated queries against SQLite at leaf and vector boundaries
-and requires clean rejection of 16 malformed inputs. Supply `--seed N` for
+It checks 144 generated queries at leaf and vector boundaries and three
+large-integer queries against SQLite, including distinct group keys with
+the same low 32 bits. It requires clean rejection of 16 malformed inputs. Supply `--seed N` for
 another deterministic dataset. These checks never contribute a timing sample.

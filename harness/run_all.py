@@ -19,6 +19,7 @@ from harness import build, measure, report
 from harness.oracles import inflate, queries, http
 from harness.verify_results import checked_cases
 from harness.build_contract import checked_host, checked_plans
+from harness.runtime_contract import RUNTIMES
 
 ARTIFACTS = ("env.json", "samples.jsonl", "summary.json", "report.md")
 DEFAULT = ("zlib", "jq", "http", "btree", "bfs", "raster2d", "cdcl-sat",
@@ -78,17 +79,18 @@ def execute(args):
         raise ValueError("warmups must be non-negative")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    env = verify(dev=dev)
+    extended = args.runtimes or bool(set(args.variants or ()) & RUNTIMES.keys())
+    env = verify(dev=dev, runtimes=extended)
     if not dev and env["resources"]["affinity"] != list(range(8)):
         raise ValueError("limit the build and measurement guest to CPUs 0-7")
     env.update(revision=args.revision, started_utc=time.strftime("%FT%TZ", time.gmtime()),
                warmups=warmups, rounds=args.rounds, checks=[], profiles={}, workloads=list(args.workloads),
-               comparison="dev" if dev else report.POLICY)
+               comparison="dev" if dev else report.RUNTIME if extended else report.POLICY)
     if dev:
         env["mode"] = "dev"
         if args.skip_checks:
             env["checks_skipped"] = True
-    available = sorted(build.plugins())
+    available = sorted(build.plugins(runtimes=extended))
     if args.variants:
         unknown = [v for v in args.variants if v not in available]
         if unknown:
@@ -122,7 +124,7 @@ def execute(args):
     with tempfile.TemporaryDirectory(prefix="aligned-") as tmp:
         scratch = Path(tmp)
         bins, env["builds"] = build.build_all(scratch / "build", src, hot,
-                                              selected=names if dev else None, dev=dev)
+                                              selected=names, dev=dev)
         env["columns"] = list(bins)
         print("Skipping independent oracles (--dev --skip-checks)" if (dev and args.skip_checks)
               else "Running independent oracles", flush=True)
@@ -184,7 +186,7 @@ def execute(args):
                     profiles[variant], loads[variant] = http.sample(binary, case, events, dev=dev)
             elif events:
                 for variant, binary in bins.items():
-                    profiles[variant] = measure.profile(binary, case, events)
+                    profiles[variant] = measure.profile(binary, case, events, dev=dev)
             else:
                 for variant in bins:
                     profiles[variant] = None
@@ -199,7 +201,7 @@ def execute(args):
                     diagnostics = []
                 print("Timing", case["name"], flush=True)
                 if case["slug"] == "http":
-                    sample_fn = lambda b, c: http.sample(b, c, dev=dev)
+                    sample_fn = lambda b, c: http.sample(b, c, dev=dev, window_cpu=extended)
                 else:
                     sample_fn = lambda b, c: measure.sample(b, c, dev=dev)
                 warmup_orders = (list(report.dev_orders(names, warmups)) if dev
@@ -223,7 +225,7 @@ def execute(args):
         summary = report.summarize_dev(samples, env["case_order"], names, args.rounds)
         report_text = report.markdown_dev(summary, env)
     else:
-        summary = report.summarize(samples, env["case_order"], names, args.rounds, policy=report.POLICY)
+        summary = report.summarize(samples, env["case_order"], names, args.rounds, policy=env["comparison"])
         if "bfs_diagnostics" in env:
             summary["bfs_diagnostics"] = report.bfs_summary(env["bfs_diagnostics"], names, summary)
         report_text = report.markdown(summary, env)
@@ -236,7 +238,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("out"))
     parser.add_argument("--revision", required=True)
-    parser.add_argument("--rounds", type=int, default=25)
+    parser.add_argument("--rounds", type=int)
+    parser.add_argument("--runtimes", action="store_true", help="include Go, Java, Node.js and both Bun modes")
     parser.add_argument("--workloads", nargs="+", choices=DEFAULT, default=DEFAULT)
     parser.add_argument("--dev", action="store_true",
                         help="fast local iteration mode (unscored, relaxed host limits)")
@@ -250,4 +253,7 @@ if __name__ == "__main__":
                         help="skip independent oracle verification for rapid iteration (requires --dev)")
     parser.add_argument("--with-perf", action="store_true",
                         help="enable perf counter profiling in --dev mode")
-    execute(parser.parse_args())
+    args = parser.parse_args()
+    if args.rounds is None:
+        args.rounds = 1 if args.dev else 30 if args.runtimes else 25
+    execute(args)

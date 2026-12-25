@@ -10,8 +10,8 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workloads/subsystems/mini-wasm"))
 import rebuild as mw
 
-INPUT_SHA256 = "019ba14a3ef747ad69a71572adcb16379c9cf116edfb2df0054ef401981f76aa"
-OUTPUT_SHA256 = "0fd4bcbbb3849c81094f34b7b341baf2a4a42e094fa8217ffdc0c02d4ca4a3f1"
+INPUT_SHA256 = "8cafeb5baacab06268d0d910de16fe10af54f7d45b2c34d41ce3c28e7792d264"
+OUTPUT_SHA256 = "9e76c95d4e4c6e79eb5f34894c6b60e935b52f4fa6d6746d587fe60465e45c4a"
 PAGE = 65536
 MAX_U32 = 0xffffffff
 TRAP = mw.STATUS["assert_trap"]
@@ -33,6 +33,8 @@ MODULE = """(module
     local.get 0 memory.grow)
   (func (export "div") (param i32) (result i32)
     i32.const -2147483648 local.get 0 i32.div_s)
+  (func (export "round") (param i64) (result i32)
+    local.get 0 f32.convert_i64_u i32.reinterpret_f32)
   (func (export "jump") (param i32) (result i32)
     block $outer (result i32)
       block $inner (result i32)
@@ -83,9 +85,9 @@ def fixture(tmp):
     memories = [bytearray(PAGE), bytearray(PAGE)]
     counts = Counter()
 
-    def invoke(fn, arg, value=None, *, ty="i32", instance=0, expect=None, status=0):
+    def invoke(fn, arg, value=None, *, ty="i32", arg_ty="i32", instance=0, expect=None, status=0):
         data.extend(b"\x03" + mw.word(instance) + mw.name(fn) + mw.word(1 if value is None else 2))
-        data.extend(struct.pack("<BQ", mw.TYPES["i32"], arg))
+        data.extend(struct.pack("<BQ", mw.TYPES[arg_ty], arg))
         if value is not None:
             data.extend(struct.pack("<BQ", mw.TYPES[ty], value))
         output.extend(mw.result(status, [] if expect is None else [{"type": ty, "value": expect}]))
@@ -134,7 +136,13 @@ def fixture(tmp):
     invoke("frames", 1024, status=EXHAUSTED)
     invoke("frames", 3, expect=81)
 
-    if counts != {0: 156, TRAP: 92, EXHAUSTED: 1}:
+    # Narrowing via binary64 rounds the first value up to the midpoint.
+    # The exact tie goes to the even significand, as does its upper neighbor.
+    for delta in (-1, 0, 1):
+        invoke("round", 0x8000018000000000 + delta, arg_ty="i64",
+               expect=0x5f000001 if delta < 0 else 0x5f000002)
+
+    if counts != {0: 159, TRAP: 92, EXHAUSTED: 1}:
         raise ValueError(f"unexpected invocation counts: {counts}")
     for label, payload, lock in (("input", data, INPUT_SHA256), ("output", output, OUTPUT_SHA256)):
         if mw.digest(payload) != lock:
@@ -165,7 +173,7 @@ def main():
                     raise SystemExit(f"{exe} failed mini-wasm {mode}: status {p.returncode}, "
                                      f"stderr {p.stderr[:180]!r}, output {len(p.stdout)} bytes, "
                                      f"sha256 {mw.digest(p.stdout)}")
-    print(f"{len(binaries)} binaries: 249 mini-wasm invocations and strict rejection passed per binary")
+    print(f"{len(binaries)} binaries: 252 mini-wasm invocations and strict rejection passed per binary")
 
 
 if __name__ == "__main__":

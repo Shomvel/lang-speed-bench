@@ -42,6 +42,13 @@ def check(env, record=None):
     lock = tree["env/tools.lock.json"]
     if env["tools"] != json.loads(lock) or env["tool_lock_sha256"] != digest(lock):
         raise ValueError("tool versions or digests differ from Git")
+    if "runtimes" in env:
+        runtime_lock = tree["env/runtimes.lock.json"]
+        binaries = {k: sha for entry in json.loads(runtime_lock).values()
+                    for k, sha in entry["binaries"].items()}
+        if env["runtime_lock_sha256"] != digest(runtime_lock) or binaries != {
+                k: v["sha256"] for k, v in env["runtimes"].items()}:
+            raise ValueError("runtime binaries differ from Git lock")
     recipe = {k: digest(tree[k]) for k in (
         "env/Dockerfile", "env/install-tools.sh", "env/tools.lock.json",
         "harness/datasets.lock.json", "workloads/atomic/http/rust/Cargo.lock")}

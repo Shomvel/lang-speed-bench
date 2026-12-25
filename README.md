@@ -1,14 +1,42 @@
 # lang-speed-bench
 
-**Aligned Native** compares four languages across ten workloads on Linux
-x86-64-v3. The algorithm, inputs, operations and required output are fixed.
-Each language can use its own types, standard containers and control flow.
-C++ is the reference. Rust and Blood each have one release configuration;
-Zig runs the same source with safety checks both on and off.
+Compare seven languages across ten workloads on Linux x86-64-v3.
+The algorithm, inputs, operations and required output are fixed. Each
+language can use its own types, standard containers and control flow.
+The default **Aligned Native** suite compares C++ (reference), Rust, Blood,
+Zig Safe and Zig Fast. **Runtime v1** adds Go, Java, Node.js, Bun and a Bun
+standalone build to that same run.
 
 [Paired v2 report](results/20261224-linux-x86_64-v3-paired-v2/report.md) · [Raw data](results/20261224-linux-x86_64-v3-paired-v2/) · [Reproduce](#reproduce) ·
 [Rules](SPEC/rules.md) · [Fairness](SPEC/fairness.md) ·
 [Implementation notes](SPEC/alignment.md) · [All runs](results/README.md)
+
+## Go, Java and JavaScript
+
+On the [Linux benchmark host](env/README.md), build the full image from
+this checkout. An older image may have only the native toolchains.
+
+```sh
+./bench image build
+./bench dev mini-wasm --variants go java js js-bun js-bun-aot
+./bench run --runtimes --out ./out-runtime
+./bench summary ./out-runtime --git
+./bench charts ./out-runtime --out ./out-runtime/charts --git
+```
+
+`js` runs Node.js, `js-bun` runs Bun directly, and `js-bun-aot` uses
+`bun build --compile --bytecode`. The three share source files. Bun's
+standalone executable includes precompiled bytecode and the engine;
+it can still JIT at run time. File timings include a fresh process and
+runtime startup on every invocation.
+
+`--runtimes` runs all ten configurations together, with two warmups and
+30 measured rounds (or `--rounds 50`). The [runtime rules](SPEC/runtimes.md)
+explain which cases count in the shared summary and how to read build sizes.
+The [GraalVM Native Image diagnostic](results/diagnostics/runtime-v1/#java-on-graalvm-native-image)
+compares the same JAR on HotSpot and as a native executable in a separate
+guest. It does not enter the ten-build comparison.
+The paired-v2 results below belong to the original five configurations.
 
 ## Results · paired v2
 
@@ -306,7 +334,8 @@ an executable accepting `REPO REVISION OUTPUT ROUNDS [WORKLOAD ...]`. It must
 start one fresh, network-disabled guest from the locked image, upload the exact
 Git archive, set `LANGBENCH_NETWORK=offline`, and run
 `python3 -Bu harness/run_all.py --revision REVISION --rounds ROUNDS` with optional
-`--workloads ...`. Copy the four receipts and SHA256SUMS from `out/`, check
+`--workloads ...`. When `LANGBENCH_RUNTIMES=1`, use the full image and add
+`--runtimes` to that command. Copy the four receipts and SHA256SUMS from `out/`, check
 the guest command status and hashes, destroy the instance even on error, and
 return nonzero if any step fails. The launcher replays the summary and report
 from the returned samples and verifies all five file roles.

@@ -1,0 +1,43 @@
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+final class Driver {
+    static void require(boolean valid) {
+        if (!valid) throw new IllegalArgumentException();
+    }
+
+    static void write(byte[] bytes) {
+        System.out.write(bytes, 0, bytes.length);
+    }
+
+    static void write(ByteBuffer bytes) {
+        System.out.write(bytes.array(), bytes.arrayOffset() + bytes.position(), bytes.remaining());
+    }
+
+    static void runFile(String slug, String mode, byte[] input) {
+        switch (slug) {
+@cases@
+            default -> throw new IllegalArgumentException();
+        }
+    }
+
+    public static void main(String[] args) {
+        if (args.length == 1 && args[0].equals("--build-id")) {
+            System.out.println("driver-v1");
+            return;
+        }
+        try {
+            require(args.length >= 3);
+@http@
+            for (int i = 2; i < args.length; ++i) {
+                byte[] input = Files.readAllBytes(Path.of(args[i]));
+                runFile(args[0], args[1], input);
+                if (System.out.checkError()) System.exit(2);
+            }
+        } catch (IOException | IllegalArgumentException e) {
+            System.exit(2);
+        }
+    }
+}

@@ -1,19 +1,39 @@
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from harness import cli, measure, report, run_all, verify_results
+from harness import cli, measure, report, reproduce, run_all, verify_results
 
 ROOT = Path(__file__).resolve().parents[1]
 PAIRED_V2 = ROOT / "results" / "20261224-linux-x86_64-v3-paired-v2"
 
 
 class DevModeAndCli(unittest.TestCase):
+    def test_run_selects_the_matching_schedule_and_forwards_the_matrix(self):
+        for flags, rounds, extended in [([], "25", "0"), (["--runtimes"], "30", "1"),
+                                        (["--runtimes", "--rounds", "50"], "50", "1")]:
+            with self.subTest(flags=flags), patch.object(cli.subprocess, "run") as run:
+                cli.main(["run", "mini-wasm", *flags])
+                self.assertEqual(run.call_args.args[0][-2:], [rounds, "mini-wasm"])
+                self.assertEqual(run.call_args.kwargs["env"]["LANGBENCH_RUNTIMES"], extended)
+        with self.assertRaisesRegex(SystemExit, "30 or 50"):
+            cli.main(["run", "--runtimes", "--rounds", "25"])
+
+    def test_runtime_reproduction_never_falls_back_to_a_native_only_tag(self):
+        baseline = dict(runtimes={"bun/bin/bun": {}}, runtime_lock_sha256="a" * 64,
+                        image_recipe_sha256="b" * 64)
+        with patch.object(reproduce.subprocess, "run", return_value=SimpleNamespace(returncode=1)) as pull:
+            with self.assertRaisesRegex(RuntimeError, "failed to pull"):
+                reproduce.pull_image(baseline, ["http"])
+        self.assertEqual(pull.call_count, 1)
+        self.assertTrue(pull.call_args.args[0][-1].endswith(":full-recipe-bbbbbbbbbbbb-rt-aaaaaaaaaaaa"))
+
     def test_dev_receipt_is_rejected_by_published_verifier(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
@@ -89,6 +109,22 @@ class DevModeAndCli(unittest.TestCase):
         self.assertEqual(jq["variants"]["rust"]["flagged"], 6)
         http = next(r for r in rows if r["workload"] == "http")
         self.assertIsNone(http["variants"]["cpp"]["geomean"])
+
+    def test_dev_perf_profiles_use_the_same_sparse_cpuset_as_the_oracle(self):
+        observed = []
+
+        def perf(cmd, **kw):
+            observed.append(cmd[:3])
+            os.write(kw["pass_fds"][0], b"12,,cycles\n")
+            return SimpleNamespace(returncode=0, stderr=b"")
+
+        with patch.object(measure, "available_cpus", return_value=[3, 7]), \
+                patch.object(measure.subprocess, "run", perf):
+            case = dict(slug="jq", mode="compact", cores=4,
+                        shards=[Path(f"/tmp/{i}.ndjson") for i in range(4)])
+            self.assertEqual(measure.profile(Path("/tmp/bench"), case, ["cycles"], dev=True),
+                             {"cycles": 48})
+        self.assertCountEqual(observed, [["taskset", "-c", n] for n in ("3", "7", "3", "7")])
 
     def test_cli_summary_json_and_recipe_digest(self):
         self.assertEqual(len(cli.recipe_sha256()), 64)

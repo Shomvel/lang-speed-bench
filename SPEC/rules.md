@@ -6,6 +6,11 @@ from different guests. All published contenders run in one isolated, offline
 Linux x86-64-v3 environment. Expose implementation differences, including
 overflow checks; the safety tags are not formal guarantees.
 
+These are the five native configurations. The opt-in
+[runtime-v1 matrix](runtimes.md) keeps them and adds Go, Java and three
+JavaScript configurations. It specifies the host JIT and allocator exceptions
+to rules 1 and 4, the ten-build schedule, and windowed HTTP server CPU use.
+
 | ID | User code | Release build |
 |---|---|---|
 | cpp | unchecked, baseline | clang++ -O3 -march=x86-64-v3 -flto=thin -fno-exceptions -fno-rtti -ffp-contract=off -fno-math-errno |
@@ -123,7 +128,9 @@ Zig and Blood choose their own job schedules within the same CPU budget.
 Measure staging and inspection outside both clocks.
 
 Do not request DWARF. Zig uses `.strip = true`, Blood omits `--symbols`,
-and C++ and Rust use their release defaults. Reject measured ELFs with
+and C++ and Cargo use their release defaults. Direct Rust builds without
+HTTP also pass `-Cstrip=debuginfo` to remove standard-library DWARF.
+Reject native application ELFs with
 nonzero `.debug_*` or `.zdebug_*` bytes. Ordinary linker symbol tables may
 remain. Disassemble the actual measured ELF; missing symbols are unavailable,
 not zero-sized functions. Never attribute code from a different symbols-on

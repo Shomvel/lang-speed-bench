@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from harness import provenance, recount
-from harness.report import POLICY
+from harness.report import POLICY, RUNTIME
 from harness.verify_results import checked_cases, verify_profiles, verify_sample
 
 
@@ -51,6 +51,18 @@ class Receipts(unittest.TestCase):
         for elapsed in (1.9, 1.999999999):
             with self.subTest(elapsed=elapsed), self.assertRaisesRegex(ValueError, "throughput window"):
                 verify_sample(dict(sample, wall_s=elapsed, server_cores=7.4 / elapsed), 4)
+
+    def test_runtime_load_excludes_server_setup_and_teardown(self):
+        row = dict(case="http/json/1w", worker_peaks_kib=[123], wall_s=2.01, user_s=1.9,
+                   system_s=.3, worker_cpu_s=[2.2], server_cores=.85, server_window_ns=1_700_000_000,
+                   probe_ns=1000, probe_cpus_ns={"2": 1000},
+                   minor_faults=1, major_faults=0, voluntary_switches=1, involuntary_switches=1)
+        verify_sample(row, 1, RUNTIME)
+        for change in [dict(server_cores=2.2 / 2.01), dict(server_window_ns=None),
+                       dict(server_window_ns=2_200_000_000, server_cores=1.1),
+                       dict(worker_cpu_s=[1.3], user_s=1.0)]:
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "server CPU"):
+                verify_sample(dict(row, **change), 1, RUNTIME)
 
     def test_v1_only_serial_file_samples_have_a_speed_sentinel(self):
         sample = dict(worker_peaks_kib=[123], wall_s=2, user_s=1, system_s=1,

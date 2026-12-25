@@ -28,6 +28,9 @@ def prepare(work: Path, workloads, variant):
         commands = [["cargo", "build", "--frozen", "--release"]]
         binary = "target/release/bench-http"
     else:
-        commands = [["rustc", "--edition=2021", *flags, "-Clto=thin", "main.rs", "-o", "bench"]]
+        # As in Cargo release builds, strip DWARF from the prebuilt standard
+        # library but retain symbols for disassembly.
+        commands = [["rustc", "--edition=2021", *flags, "-Clto=thin",
+                     "-Cstrip=debuginfo", "main.rs", "-o", "bench"]]
         binary = "bench"
     return dict(clean=commands, incremental=commands, binary=binary, edit="main.rs", env=env)

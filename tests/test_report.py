@@ -4,11 +4,25 @@ from pathlib import Path
 import unittest
 
 from harness.export import rotations
+from harness.runtime_contract import RUNTIMES
 from harness.report import (BFS_ROUNDS, POLICY, V1, bfs_costs, bfs_schedule, bfs_summary,
-                            compare, markdown, orders, summarize, variable)
+                            compare, markdown, orders, summarize, variable, workload_summary)
 
 
 class Replay(unittest.TestCase):
+    def test_runtime_summary_uses_identical_case_sets_or_withholds(self):
+        def case(go, js):
+            return {"variants": {"cpp": {"speedup": 1}, "go": {"speedup": go},
+                                 "js": {"speedup": js}}}
+
+        data = {"results": {"jq/a": case(None, 2), "jq/b": case(3, None),
+                            "bfs/1t": case(2, 1), "bfs/4t": case(4, None)}}
+        jq, bfs = workload_summary(data, ["cpp", "go", "js"], common=True)
+        self.assertEqual(jq["common_cases"], [])
+        self.assertTrue(all(v["geomean"] is None for v in jq["variants"].values()))
+        self.assertEqual(bfs["common_cases"], ["bfs/1t"])
+        self.assertEqual(bfs["variants"]["go"]["geomean"], 2)
+
     def setUp(self):
         self.names = ["cpp", "zig-fast", "zig-safe"]
         self.samples = [dict(case="inflate", round=i, position=pos, variant=name, wall_s=t)
@@ -32,6 +46,18 @@ class Replay(unittest.TestCase):
 
 class PairedMeasurements(unittest.TestCase):
     names = ["blood", "cpp", "rust", "zig-fast", "zig-safe"]
+
+    def test_ten_build_positions_neighbors_and_bfs_modes_are_balanced(self):
+        names = sorted([*self.names, *RUNTIMES])
+        for cycles in (3, 5):
+            schedule = list(orders(names, cycles * len(names), paired=True))
+            positions = Counter((name, i) for row in schedule for i, name in enumerate(row))
+            neighbors = Counter(pair for row in schedule for pair in zip(row, row[1:]))
+            self.assertEqual((len(positions), set(positions.values())), (100, {cycles}))
+            self.assertEqual((len(neighbors), set(neighbors.values())), (90, {cycles}))
+        modes = Counter((name, i, mode) for _, name, row in bfs_schedule(names, 30)
+                        for i, mode in enumerate(row))
+        self.assertEqual((len(modes), set(modes.values())), (250, {6}))
 
     def test_positions_and_predecessors_are_balanced(self):
         schedule = list(orders(self.names, 10, paired=True))

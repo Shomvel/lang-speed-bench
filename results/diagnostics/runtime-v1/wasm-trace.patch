@@ -1,0 +1,126 @@
+--- a/go/loader.go
++++ b/go/loader.go
+@@ -26,2 +26,3 @@
+ type function struct {
++	traceStart int
+ 	sig    *signature
+--- a/go/validate.go
++++ b/go/validate.go
+@@ -193,2 +193,3 @@
+ 		op := r.next()
++		traceSeen[op] = 1
+ 		ins := instruction{op: op}
+@@ -290,2 +291,4 @@
+ 	check(len(r.data) == 0)
+-}
++	f.traceStart = traceNext
++	traceNext += len(f.code)
++}
+--- a/go/machine.go
++++ b/go/machine.go
+@@ -108,2 +108,10 @@
+ 		fr.pc++
++		if events != nil {
++			pc := f.traceStart + fr.pc
++			if pc >= 1<<24 || sp >= 1<<20 || depth >= 1<<12 {
++				panic("trace field overflow")
++			}
++			event := uint64(ins.op) | uint64(pc)<<8 | uint64(sp)<<32 | uint64(depth)<<52
++			events = binary.LittleEndian.AppendUint64(events, event)
++		}
+ 		op, arg := ins.op, int(ins.arg)
+--- a/go/main.go
++++ b/go/main.go
+@@ -29,3 +29,10 @@
+ }
++var traceNext int
++var traceSeen [256]byte
++var events []byte
++
+ func Run(mode string, data []byte) []byte {
++	if mode == "run" {
++		events = make([]byte, 0, 1<<27)
++	}
+ 	defer func() {
+@@ -97,3 +104,4 @@
+ 	}
+-	return out
++	out = append(out, traceSeen[:]...)
++	return append(out, events...)
+ }
+--- a/java/MiniWasm.java
++++ b/java/MiniWasm.java
+@@ -11,2 +11,5 @@
+ final class MiniWasm {
++  static int traceNext;
++  static final byte[] traceSeen = new byte[256];
++  static ByteBuffer events;
+   static final int I32 = 127, I64 = 126, F32 = 125, F64 = 124;
+@@ -224,3 +227,3 @@
+     final Module owner;
+-    int locals;
++    int locals, traceStart;
+     Instruction[] code;
+@@ -587,2 +590,3 @@
+         int op = r.next();
++        traceSeen[op] = 1;
+         Instruction ins = new Instruction(op);
+@@ -690,2 +694,4 @@
+       f.code = code.toArray(Instruction[]::new);
++      f.traceStart = traceNext;
++      traceNext += f.code.length;
+       f.labels = labels.toArray(Label[]::new);
+@@ -772,2 +778,7 @@
+       Instruction ins = f.code[frame.pc++];
++      if (events != null) {
++        int pc = f.traceStart + frame.pc;
++        if (pc >= 1 << 24 || sp >= 1 << 20 || depth >= 1 << 12) throw new AssertionError();
++        events.putLong(ins.op | ((long) pc << 8) | ((long) sp << 32) | ((long) depth << 52));
++      }
+       int op = ins.op, arg = (int) ins.arg;
+@@ -1035,2 +1046,3 @@
+   byte[] script(Reader r, boolean strict) {
++    if (strict) events = ByteBuffer.allocate(1 << 27).order(ByteOrder.LITTLE_ENDIAN);
+     check(r.word() == 0x31574d);
+@@ -1095,2 +1107,4 @@
+     }
++    out.writeBytes(traceSeen);
++    if (events != null) out.write(events.array(), 0, events.position());
+     return out.toByteArray();
+--- a/js/main.cjs
++++ b/js/main.cjs
+@@ -19,2 +19,4 @@
+ function script(mode, data) {
++  globalThis.audit = { next: 0, seen: Buffer.alloc(256), length: 0,
++    events: mode === "run" ? Buffer.alloc(1 << 27) : Buffer.alloc(0) };
+   const r = new Reader(data),
+@@ -99,3 +101,4 @@
+   }
+-  return output.subarray(0, length);
++  const { seen, events, length: used } = globalThis.audit;
++  return Buffer.concat([output.subarray(0, length), seen, events.subarray(0, used)]);
+ }
+--- a/js/validate.cjs
++++ b/js/validate.cjs
+@@ -205,2 +205,3 @@
+       const op = r.next();
++      globalThis.audit.seen[op] = 1;
+       const ins = { op, arg: 0, aux: 0 };
+@@ -267,2 +268,4 @@
+     check(!r.remaining);
++    f.traceStart = globalThis.audit.next;
++    globalThis.audit.next += f.code.length;
+   }
+--- a/js/machine.cjs
++++ b/js/machine.cjs
+@@ -117,2 +117,10 @@
+       const { op, arg, aux } = fn.code[fr.pc++];
++      const audit = globalThis.audit;
++      if (audit.events.length) {
++        const pc = fn.traceStart + fr.pc;
++        if (pc >= 1 << 24 || sp >= 1 << 20 || depth >= 1 << 12) throw Error("trace field overflow");
++        audit.events.writeUInt32LE(op + pc * 256, audit.length);
++        audit.events.writeUInt32LE(sp + depth * 1048576, audit.length + 4);
++        audit.length += 8;
++      }
+       switch (op) {

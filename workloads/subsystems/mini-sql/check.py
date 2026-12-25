@@ -63,6 +63,24 @@ def queries(rng):
                   group by unit, city order by margin desc, unit, city limit {limit}"""
 
 
+def precision_cases():
+    # A single row permits the largest signed sum under the conservative bound.
+    yield "signed limit", [("amounts", [("u", 0, [4294967295])])], [
+        """SELECT SUM(u * 2147483648 + 2147483647) AS total,
+                  SUM((0 - (u * 2147483648 + 2147483647)) / 3) AS quotient
+           FROM amounts""",
+    ]
+    # Distinct group keys share all low 32 bits; both keys and the total exceed 2**53.
+    yield "wide keys", [("sales", [
+        ("gid", 0, [2097152, 2097153, 2097152]),
+        ("stamp", 2, [4294967295, 4294967294, 4294967293]),
+    ])], [
+        """SELECT gid * (4294967295 + 1) + 7 AS k, COUNT(*) AS n
+           FROM sales WHERE stamp <= 4294967295 GROUP BY k ORDER BY k""",
+        "SELECT SUM(stamp * 2097153) AS total FROM sales",
+    ]
+
+
 def invalid(path, tables):
     count = "SELECT COUNT(*) AS n FROM sales"
     bench.write_database(path, tables, [count])
@@ -117,6 +135,11 @@ def main():
             bench.write_database(path, database(n, rng), statements)
             case = {"file": path.name, "sha256": bench.file_hash(path)}
             check(binaries, path, f"n={n}", bench.oracle(path.parent, case))
+            total += len(statements)
+        for label, tables, statements in precision_cases():
+            bench.write_database(path, tables, statements)
+            case = {"file": path.name, "sha256": bench.file_hash(path)}
+            check(binaries, path, label, bench.oracle(path.parent, case))
             total += len(statements)
         for name, data in invalid(path, database(97, rng)):
             path.write_bytes(data)

@@ -2,7 +2,8 @@
 
 Each implementation reads the same binary script. It decodes and validates
 modules, lowers function bodies to instructions, links imports and interprets
-the result. No engine, assembler, JIT or host function runs in the benchmark.
+the result. No engine, assembler, JIT or host function may execute guest Wasm.
+In [runtime-v1](runtimes.md), a host VM may compile the interpreter itself.
 The decoder checks section order and lengths, LEB widths, UTF-8 names and
 indices. The validator tracks operand and control stacks, including unreachable
 code and branch result types. It resolves labels, jump tables, function and
@@ -76,9 +77,10 @@ For a separate, untimed regression, install WABT 1.0.41 and run
 [`python3 -B tests/wasm_edges.py BIN [BIN ...]`](../tests/wasm_edges.py)
 from the repository root. This generates two live instances locally. It
 checks all 23 scalar loads and stores, unaligned and end-of-page accesses,
-growth with a neighboring memory, branch tables, indirect calls, traps
-and the 1,024-frame boundary. The Python reference constructs the expected
-249 calls and four whole-memory snapshots independently. The test checks
+growth with a neighboring memory, branch tables, indirect calls, traps,
+the 1,024-frame boundary and direct unsigned i64-to-f32 rounding around an
+exact midpoint. The Python reference constructs the expected 252 calls and
+four whole-memory snapshots independently. The test checks
 the locked fixture digests, compares every output byte in `spec` mode and
 requires an empty output and exit status 2 on the first trap in `run` mode.
 It is separate from the two checks per build in the measured suite.

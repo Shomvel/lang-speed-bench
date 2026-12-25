@@ -14,10 +14,13 @@ on:
       - env/Dockerfile
       - env/extras.Dockerfile
       - env/install-tools.sh
+      - env/install-runtimes.py
+      - env/runtimes.lock.json
       - env/tools.lock.json
       - env/extras.py
       - harness/datasets.py
       - harness/datasets.lock.json
+      - harness/runtime_contract.py
       - workloads/atomic/http/rust/Cargo.toml
       - workloads/atomic/http/rust/Cargo.lock
       - workloads/**/bench.py
@@ -47,6 +50,7 @@ jobs:
           python3 - <<'EOF' >> "$GITHUB_OUTPUT"
           import hashlib, json, os
           from pathlib import Path
+          from harness.runtime_contract import image_tag
           sources = [
               "env/Dockerfile",
               "env/install-tools.sh",
@@ -60,6 +64,9 @@ jobs:
           repo = os.environ["GITHUB_REPOSITORY"].lower()
           print(f"recipe={recipe}")
           print(f"recipe_short={recipe[:12]}")
+          runtime_lock = hashlib.sha256(Path("env/runtimes.lock.json").read_bytes()).hexdigest()
+          print(f"runtime_tag={image_tag(recipe, runtime_lock)}")
+          print(f"runtime_lock={runtime_lock}")
           print(f"image=ghcr.io/{repo}")
           print(f"owner={owner}")
           EOF
@@ -88,6 +95,8 @@ jobs:
             -f env/extras.Dockerfile \
             -t "${{ steps.meta.outputs.image }}:full" \
             -t "${{ steps.meta.outputs.image }}:full-recipe-${{ steps.meta.outputs.recipe_short }}" \
+            -t "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.runtime_tag }}" \
+            --label "dev.langbench.runtime-lock-sha256=${{ steps.meta.outputs.runtime_lock }}" \
             -t "${{ steps.meta.outputs.image }}:latest" \
             --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
             --label "org.opencontainers.image.revision=${{ github.sha }}" \
@@ -100,7 +109,7 @@ jobs:
           docker run --rm --network=none \
             -v "$PWD:/src:ro" -w /src \
             "${{ steps.meta.outputs.image }}:full" \
-            python3 -B env/verify.py --dev
+            python3 -B env/verify.py --dev --runtimes
           docker run --rm --network=none \
             -v "$PWD:/src:ro" -w /src \
             "${{ steps.meta.outputs.image }}:full" \
@@ -122,6 +131,7 @@ jobs:
             "base-recipe-${{ steps.meta.outputs.recipe_short }}" \
             full \
             "full-recipe-${{ steps.meta.outputs.recipe_short }}" \
+            "${{ steps.meta.outputs.runtime_tag }}" \
             latest; do
             docker push "${{ steps.meta.outputs.image }}:${tag}"
           done

@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 from harness import report
 from harness.run_all import DEFAULT as WORKLOADS
+from harness.runtime_contract import RUNTIMES, image_tag
 from harness.verify_results import verify as verify_receipt
 
 LATEST_RUN = ROOT / "results" / "20261224-linux-x86_64-v3-paired-v2"
@@ -46,25 +47,31 @@ def docker_has_image(tag):
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
-def resolve_image(explicit=None, *, pull=False):
+def resolve_image(explicit=None, *, pull=False, runtimes=False):
     if explicit:
         return explicit
+    if pull and runtimes and not os.environ.get("LANGBENCH_IMAGE"):
+        return pull_image("full", runtimes=True)
     for candidate in (os.environ.get("LANGBENCH_IMAGE"), LOCAL_FULL, f"{GHCR_REPO}:full"):
         if candidate and docker_has_image(candidate):
             return candidate
     if pull:
-        return pull_image("full")
+        return pull_image("full", runtimes=runtimes)
     raise SystemExit(
         "No benchmark image found locally.\n"
         "Run './bench image pull' (prebuilt GHCR image) or './bench image build' (local build)."
     )
 
 
-def pull_image(layer="full"):
+def pull_image(layer="full", *, runtimes=False):
     if not shutil.which("docker"):
         raise SystemExit("docker is not installed or not in PATH")
     recipe = recipe_sha256()[:12]
     candidates = [f"{GHCR_REPO}:{layer}-recipe-{recipe}", f"{GHCR_REPO}:{layer}"]
+    if layer == "full":
+        lock = hashlib.sha256((ROOT / "env/runtimes.lock.json").read_bytes()).hexdigest()
+        tag = f"{GHCR_REPO}:{image_tag(recipe, lock)}"
+        candidates = [tag] if runtimes else [tag, *candidates]
     for tag in candidates:
         print(f"Pulling {tag} ...", flush=True)
         res = subprocess.run(["docker", "pull", "--platform", "linux/amd64", tag])
@@ -144,13 +151,15 @@ def cmd_summary(args):
     else:
         env, summary = verify_receipt(run_dir, git=args.git)
     names = env.get("columns", sorted(env["builds"]))
-    rows = report.workload_summary(summary, names)
+    common = env.get("comparison") == report.RUNTIME
+    rows = report.workload_summary(summary, names, common=common)
     if args.json:
         print(json.dumps(rows, indent=2))
         return
-    print(f"Balanced 10-workload summary — {run_dir.name} ({env['revision'][:7]}, {summary['rounds']} rounds)")
-    print("Each workload has equal weight (geometric mean of unflagged speedups vs C++ 1.00x; s/t = scored/total cases).\n")
-    header = f"| {'Workload':<10} | {'Cases':>5} | " + " | ".join(f"{n:>13}" for n in names) + " |"
+    print(f"Balanced {len(rows)}-workload summary — {run_dir.name} ({env['revision'][:7]}, {summary['rounds']} rounds)")
+    coverage = "cases unflagged for every build" if common else "each build's unflagged cases"
+    print(f"Geometric mean vs C++ 1.00x over {coverage}; s/t = scored/total cases.\n")
+    header = f"| {'Workload':<10} | {'s/t' if common else 'Cases':>5} | " + " | ".join(f"{n:>13}" for n in names) + " |"
     sep = "|" + "-" * 12 + "|" + "-" * 7 + "|" + "|".join("-" * 15 for _ in names) + "|"
     print(header)
     print(sep)
@@ -160,12 +169,13 @@ def cmd_summary(args):
             v = row["variants"][n]
             if v["geomean"] is None:
                 cells.append(f"{'withheld':>13}")
-            elif v["flagged"] == 0:
+            elif common or v["flagged"] == 0:
                 cells.append(f"{v['geomean']:>12.2f}×")
             else:
                 label = f"{v['geomean']:.2f}× ({v['scored']}/{v['total']})"
                 cells.append(f"{label:>13}")
-        print(f"| {row['workload']:<10} | {row['total_cases']:>5} | " + " | ".join(cells) + " |")
+        count = f"{len(row['common_cases'])}/{row['total_cases']}" if common else row["total_cases"]
+        print(f"| {row['workload']:<10} | {count:>5} | " + " | ".join(cells) + " |")
 
 
 def cmd_image(args):
@@ -201,6 +211,8 @@ def cmd_dev(args):
     ]
     if args.variants:
         run_args.extend(["--variants", *args.variants])
+    if args.runtimes:
+        run_args.append("--runtimes")
     for pat in args.cases:
         run_args.extend(["--case", pat])
     if args.skip_checks:
@@ -211,7 +223,8 @@ def cmd_dev(args):
     if args.native:
         subprocess.run([*run_args, "--out", str(out)], cwd=ROOT, check=True)
     else:
-        image = resolve_image(args.image, pull=args.pull)
+        extended = args.runtimes or bool(set(args.variants or ()) & RUNTIMES.keys())
+        image = resolve_image(args.image, pull=args.pull, runtimes=extended)
         container = None
         try:
             create_cmd = [
@@ -248,10 +261,16 @@ def cmd_dev(args):
 def cmd_run(args):
     out = (args.out or Path(f"out-{time.strftime('%Y%m%d-%H%M%S')}")).resolve()
     env = dict(os.environ)
+    allowed = (30, 50) if args.runtimes else (15, 25)
+    if args.rounds is None:
+        args.rounds = 30 if args.runtimes else 25
+    if args.rounds not in allowed:
+        raise SystemExit(f"expected {allowed[0]} or {allowed[1]} rounds for the selected matrix")
+    env["LANGBENCH_RUNTIMES"] = "1" if args.runtimes else "0"
     if args.image:
         env["LANGBENCH_IMAGE"] = args.image
     elif args.pull:
-        env["LANGBENCH_IMAGE"] = pull_image("full")
+        env["LANGBENCH_IMAGE"] = pull_image("full", runtimes=args.runtimes)
     cmd = [str(ROOT / "harness" / "sandbox_run.sh"), str(out), str(args.rounds), *args.workloads]
     subprocess.run(cmd, cwd=ROOT, env=env, check=True)
 
@@ -302,7 +321,7 @@ def build_parser():
     p_ver.add_argument("--no-git", action="store_true", help="skip Git commit provenance verification")
     p_ver.set_defaults(func=cmd_verify)
 
-    p_sum = sub.add_parser("summary", help="print a balanced 10-workload summary table")
+    p_sum = sub.add_parser("summary", help="print a verified summary by workload")
     p_sum.add_argument("run", nargs="?", type=Path, help=f"receipt dir (default: {LATEST_RUN.relative_to(ROOT)})")
     p_sum.add_argument("--git", action="store_true", help="also verify Git provenance")
     p_sum.add_argument("--json", action="store_true", help="emit JSON instead of Markdown table")
@@ -319,21 +338,23 @@ def build_parser():
                        help="workload(s) to run (default: mini-wasm)")
     p_dev.add_argument("--rounds", type=int, default=1, help="measured rounds per case (default: 1)")
     p_dev.add_argument("--warmups", type=int, default=0, help="discarded warmup rounds (default: 0)")
-    p_dev.add_argument("--variants", nargs="+", help="subset of variants, e.g. --variants cpp rust")
+    p_dev.add_argument("--variants", nargs="+", help="e.g. --variants cpp go java js js-bun js-bun-aot")
+    p_dev.add_argument("--runtimes", action="store_true", help="include all five runtime variants")
     p_dev.add_argument("--case", dest="cases", action="append", default=[],
                        help="substring filter for case names (repeatable)")
     p_dev.add_argument("--skip-checks", action="store_true", help="skip oracle checks for fast inner loop")
     p_dev.add_argument("--with-perf", action="store_true", help="collect perf counters in dev mode")
     p_dev.add_argument("--out", type=Path, help="output directory")
     p_dev.add_argument("--image", help="explicit Docker image tag/ID")
-    p_dev.add_argument("--pull", action="store_true", help="auto-pull GHCR image if missing locally")
+    p_dev.add_argument("--pull", action="store_true", help="pull the matching runtime image or a missing native image")
     p_dev.add_argument("--native", action="store_true", help="run directly on host without Docker")
     p_dev.set_defaults(func=cmd_dev)
 
     p_run = sub.add_parser("run", help="strict offline benchmark of committed HEAD (published contract)")
     p_run.add_argument("workloads", nargs="*", choices=[*WORKLOADS, []], default=[],
                        help="optional subset of workloads (default: all 10)")
-    p_run.add_argument("--rounds", type=int, default=25, choices=(15, 25), help="15 or 25 rounds (default: 25)")
+    p_run.add_argument("--runtimes", action="store_true", help="compare all ten builds with runtime-v1")
+    p_run.add_argument("--rounds", type=int, help="15 or 25 (default); with --runtimes: 30 (default) or 50")
     p_run.add_argument("--out", type=Path, help="output directory")
     p_run.add_argument("--image", help="explicit Docker image tag/ID")
     p_run.add_argument("--pull", action="store_true", help="pull GHCR image before running")
