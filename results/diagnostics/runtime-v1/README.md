@@ -43,3 +43,52 @@ including 3,605 splits, 1,283 merges and 2,279,206 values folded by scans
 across the 18 inputs. These tests cover up to 12,000 initial keys, not the
 timed ten-million-key data. They compare returned search slots, not
 the number of comparisons made inside binary search.
+
+## Java on GraalVM Native Image
+
+[`graalvm.py`](graalvm.py) is a separate, two-way diagnostic. It builds the
+standard Java driver once with the [locked Temurin JDK](../../../env/runtimes.lock.json).
+One side launches that JAR on HotSpot; the other passes the same file to
+GraalVM Community Native Image, with no fallback and no profile training:
+
+```sh
+native-image --no-fallback -O2 -march=x86-64-v3 --parallelism=8 -J-Xmx8g -jar java.jar bench-native
+java -Xmx6g -jar java.jar --build-id
+./bench-native -Xmx6g --build-id
+```
+
+Both use a single shell `exec` wrapper, the same 6 GiB maximum heap and
+the workload's usual CPU mask. The build's 8 GiB limit is for the image
+builder. The ELF includes its own runtime and does not require a JVM.
+The guest checks its dynamic dependencies and verifies that the JAR did
+not change during compilation.
+
+Provision the [full Linux environment](../../../env/README.md) with the
+[Community 25.0.1 Linux x64 archive](https://github.com/graalvm/graalvm-ce-builds/releases/download/jdk-25.0.1/graalvm-community-jdk-25.0.1_linux-x64_bin.tar.gz)
+(SHA-256 `01e39fe1a87f28b842a3e4e3b77be9b544dca3a58fa6e93b924a6106c8bac7fb`)
+unpacked under `/opt/langbench/runtimes/graalvm`. Install Ubuntu Noble's
+`zlib1g-dev` matching the locked `zlib1g` (`1:1.3.dfsg-3.1ubuntu2.3`).
+Run from the measured source tree in a fresh, offline guest, as the
+unprivileged benchmark user. The launcher sets `LANGBENCH_NETWORK=offline`
+and provides the full source commit as `REVISION`.
+
+```sh
+export JAVA_HOME=/opt/langbench/runtimes/jdk
+export GRAALVM_HOME=/opt/langbench/runtimes/graalvm
+export PATH="$JAVA_HOME/bin:$PATH"
+python3 -Bu results/diagnostics/runtime-v1/graalvm.py --revision "$REVISION" --out out
+python3 -B results/diagnostics/runtime-v1/graalvm.py --verify --out out
+```
+
+The last command only needs Python and the checkout. It checks file
+hashes, the oracle manifest and the round schedule, and recomputes the
+summary and report from the raw observations. The startup test measures
+a fresh process through exit for `--build-id` on CPU 2 with warm file
+caches. It includes Python launch and capture overhead. It is separate
+from all 36 workload cases.
+
+For each case the diagnostic discards two warmups and records 30 pairs
+with balanced positions. It uses the [runtime-v1](../../../SPEC/runtimes.md)
+CPU probes, HTTP windows and stability filters. It omits hardware profiles
+and the additional BFS timing block. Compare only within this guest; the
+diagnostic contributes no samples to the ten-build comparison.
