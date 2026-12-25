@@ -186,7 +186,7 @@ def execute(args):
                     profiles[variant], loads[variant] = http.sample(binary, case, events, dev=dev)
             elif events:
                 for variant, binary in bins.items():
-                    profiles[variant] = measure.profile(binary, case, events)
+                    profiles[variant] = measure.profile(binary, case, events, dev=dev)
             else:
                 for variant in bins:
                     profiles[variant] = None

@@ -141,7 +141,7 @@ def bfs_diagnostics(bins, cases):
     return rows
 
 
-def profile(binary, case, events):
+def profile(binary, case, events, *, dev=False):
     """Count whole invocations separately; never profile a timed sample."""
     if not events:
         return None
@@ -165,4 +165,4 @@ def profile(binary, case, events):
                 raise RuntimeError(f"PMU counters unavailable in profile: {raw}")
             return {event: got[event] for event in events}
 
-    return totals(parallel(count, processes_for(binary, case)))
+    return totals(parallel(count, processes_for(binary, case, dev=dev)))

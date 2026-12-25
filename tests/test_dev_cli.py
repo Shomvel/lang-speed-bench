@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -89,6 +90,22 @@ class DevModeAndCli(unittest.TestCase):
         self.assertEqual(jq["variants"]["rust"]["flagged"], 6)
         http = next(r for r in rows if r["workload"] == "http")
         self.assertIsNone(http["variants"]["cpp"]["geomean"])
+
+    def test_dev_perf_profiles_use_the_same_sparse_cpuset_as_the_oracle(self):
+        observed = []
+
+        def perf(cmd, **kw):
+            observed.append(cmd[:3])
+            os.write(kw["pass_fds"][0], b"12,,cycles\n")
+            return SimpleNamespace(returncode=0, stderr=b"")
+
+        with patch.object(measure, "available_cpus", return_value=[3, 7]), \
+                patch.object(measure.subprocess, "run", perf):
+            case = dict(slug="jq", mode="compact", cores=4,
+                        shards=[Path(f"/tmp/{i}.ndjson") for i in range(4)])
+            self.assertEqual(measure.profile(Path("/tmp/bench"), case, ["cycles"], dev=True),
+                             {"cycles": 48})
+        self.assertCountEqual(observed, [["taskset", "-c", n] for n in ("3", "7", "3", "7")])
 
     def test_cli_summary_json_and_recipe_digest(self):
         self.assertEqual(len(cli.recipe_sha256()), 64)
