@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT))
 from harness.verify_results import verify
 from harness.build_contract import checked_plans
 from harness.report import PAIRED, RUNTIME
+from harness.runtime_contract import image_tag
 
 
 def image_for(revision, workloads, *, runtimes=False):
@@ -56,6 +57,8 @@ def pull_image(baseline, workloads):
     candidates = ([f"{DEFAULT_GHCR}:{layer}-recipe-{recipe[:12]}"] if recipe else []) + [
         f"{DEFAULT_GHCR}:{layer}"
     ]
+    if baseline.get("runtimes"):
+        candidates = [f"{DEFAULT_GHCR}:{image_tag(recipe, baseline['runtime_lock_sha256'])}"]
     for tag in candidates:
         if subprocess.run(["docker", "pull", "--platform", "linux/amd64", tag]).returncode == 0:
             return subprocess.check_output(

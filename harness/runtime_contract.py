@@ -2,6 +2,11 @@
 RUNTIMES = {"go": "safe", "java": "safe", "js": "safe", "js-bun": "safe", "js-bun-aot": "safe"}
 
 
+def image_tag(recipe, runtime_lock):
+    """The native recipe alone also identifies older images without the runtimes."""
+    return f"full-recipe-{recipe[:12]}-rt-{runtime_lock[:12]}"
+
+
 def plan_for(name, workloads):
     if name == "go":
         build = ["go", "build", "-trimpath", "-buildvcs=false", "-pgo=off",

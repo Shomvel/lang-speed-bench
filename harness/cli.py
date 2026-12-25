@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 from harness import report
 from harness.run_all import DEFAULT as WORKLOADS
+from harness.runtime_contract import RUNTIMES, image_tag
 from harness.verify_results import verify as verify_receipt
 
 LATEST_RUN = ROOT / "results" / "20261224-linux-x86_64-v3-paired-v2"
@@ -46,25 +47,31 @@ def docker_has_image(tag):
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
-def resolve_image(explicit=None, *, pull=False):
+def resolve_image(explicit=None, *, pull=False, runtimes=False):
     if explicit:
         return explicit
+    if pull and runtimes and not os.environ.get("LANGBENCH_IMAGE"):
+        return pull_image("full", runtimes=True)
     for candidate in (os.environ.get("LANGBENCH_IMAGE"), LOCAL_FULL, f"{GHCR_REPO}:full"):
         if candidate and docker_has_image(candidate):
             return candidate
     if pull:
-        return pull_image("full")
+        return pull_image("full", runtimes=runtimes)
     raise SystemExit(
         "No benchmark image found locally.\n"
         "Run './bench image pull' (prebuilt GHCR image) or './bench image build' (local build)."
     )
 
 
-def pull_image(layer="full"):
+def pull_image(layer="full", *, runtimes=False):
     if not shutil.which("docker"):
         raise SystemExit("docker is not installed or not in PATH")
     recipe = recipe_sha256()[:12]
     candidates = [f"{GHCR_REPO}:{layer}-recipe-{recipe}", f"{GHCR_REPO}:{layer}"]
+    if layer == "full":
+        lock = hashlib.sha256((ROOT / "env/runtimes.lock.json").read_bytes()).hexdigest()
+        tag = f"{GHCR_REPO}:{image_tag(recipe, lock)}"
+        candidates = [tag] if runtimes else [tag, *candidates]
     for tag in candidates:
         print(f"Pulling {tag} ...", flush=True)
         res = subprocess.run(["docker", "pull", "--platform", "linux/amd64", tag])
@@ -216,7 +223,8 @@ def cmd_dev(args):
     if args.native:
         subprocess.run([*run_args, "--out", str(out)], cwd=ROOT, check=True)
     else:
-        image = resolve_image(args.image, pull=args.pull)
+        extended = args.runtimes or bool(set(args.variants or ()) & RUNTIMES.keys())
+        image = resolve_image(args.image, pull=args.pull, runtimes=extended)
         container = None
         try:
             create_cmd = [
@@ -262,7 +270,7 @@ def cmd_run(args):
     if args.image:
         env["LANGBENCH_IMAGE"] = args.image
     elif args.pull:
-        env["LANGBENCH_IMAGE"] = pull_image("full")
+        env["LANGBENCH_IMAGE"] = pull_image("full", runtimes=args.runtimes)
     cmd = [str(ROOT / "harness" / "sandbox_run.sh"), str(out), str(args.rounds), *args.workloads]
     subprocess.run(cmd, cwd=ROOT, env=env, check=True)
 
@@ -338,7 +346,7 @@ def build_parser():
     p_dev.add_argument("--with-perf", action="store_true", help="collect perf counters in dev mode")
     p_dev.add_argument("--out", type=Path, help="output directory")
     p_dev.add_argument("--image", help="explicit Docker image tag/ID")
-    p_dev.add_argument("--pull", action="store_true", help="auto-pull GHCR image if missing locally")
+    p_dev.add_argument("--pull", action="store_true", help="pull the matching runtime image or a missing native image")
     p_dev.add_argument("--native", action="store_true", help="run directly on host without Docker")
     p_dev.set_defaults(func=cmd_dev)
 
