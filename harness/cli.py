@@ -144,13 +144,15 @@ def cmd_summary(args):
     else:
         env, summary = verify_receipt(run_dir, git=args.git)
     names = env.get("columns", sorted(env["builds"]))
-    rows = report.workload_summary(summary, names)
+    common = env.get("comparison") == report.RUNTIME
+    rows = report.workload_summary(summary, names, common=common)
     if args.json:
         print(json.dumps(rows, indent=2))
         return
-    print(f"Balanced 10-workload summary — {run_dir.name} ({env['revision'][:7]}, {summary['rounds']} rounds)")
-    print("Each workload has equal weight (geometric mean of unflagged speedups vs C++ 1.00x; s/t = scored/total cases).\n")
-    header = f"| {'Workload':<10} | {'Cases':>5} | " + " | ".join(f"{n:>13}" for n in names) + " |"
+    print(f"Balanced {len(rows)}-workload summary — {run_dir.name} ({env['revision'][:7]}, {summary['rounds']} rounds)")
+    coverage = "cases unflagged for every build" if common else "each build's unflagged cases"
+    print(f"Geometric mean vs C++ 1.00x over {coverage}; s/t = scored/total cases.\n")
+    header = f"| {'Workload':<10} | {'s/t' if common else 'Cases':>5} | " + " | ".join(f"{n:>13}" for n in names) + " |"
     sep = "|" + "-" * 12 + "|" + "-" * 7 + "|" + "|".join("-" * 15 for _ in names) + "|"
     print(header)
     print(sep)
@@ -160,12 +162,13 @@ def cmd_summary(args):
             v = row["variants"][n]
             if v["geomean"] is None:
                 cells.append(f"{'withheld':>13}")
-            elif v["flagged"] == 0:
+            elif common or v["flagged"] == 0:
                 cells.append(f"{v['geomean']:>12.2f}×")
             else:
                 label = f"{v['geomean']:.2f}× ({v['scored']}/{v['total']})"
                 cells.append(f"{label:>13}")
-        print(f"| {row['workload']:<10} | {row['total_cases']:>5} | " + " | ".join(cells) + " |")
+        count = f"{len(row['common_cases'])}/{row['total_cases']}" if common else row["total_cases"]
+        print(f"| {row['workload']:<10} | {count:>5} | " + " | ".join(cells) + " |")
 
 
 def cmd_image(args):
@@ -310,7 +313,7 @@ def build_parser():
     p_ver.add_argument("--no-git", action="store_true", help="skip Git commit provenance verification")
     p_ver.set_defaults(func=cmd_verify)
 
-    p_sum = sub.add_parser("summary", help="print a balanced 10-workload summary table")
+    p_sum = sub.add_parser("summary", help="print a verified summary by workload")
     p_sum.add_argument("run", nargs="?", type=Path, help=f"receipt dir (default: {LATEST_RUN.relative_to(ROOT)})")
     p_sum.add_argument("--git", action="store_true", help="also verify Git provenance")
     p_sum.add_argument("--json", action="store_true", help="emit JSON instead of Markdown table")

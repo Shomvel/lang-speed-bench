@@ -25,6 +25,11 @@ PALETTE = {
     "rust": "#DE5B2B",      # Rust Terracotta Orange
     "blood": "#991B1B",     # Deep Blood Crimson
     "zig-safe": "#92400E",  # Deep Zig Amber-Bronze
+    "go": "#087F99",
+    "java": "#7C3AED",
+    "js": "#237643",
+    "js-bun": "#B34673",
+    "js-bun-aot": "#783B62",
 }
 BAR_TEXT = {
     "cpp": "#FFFFFF",
@@ -39,8 +44,13 @@ LABELS = {
     "rust": "Rust",
     "blood": "Blood",
     "zig-safe": "Zig Safe",
+    "go": "Go",
+    "java": "Java",
+    "js": "Node.js",
+    "js-bun": "Bun",
+    "js-bun-aot": "Bun pkg",
 }
-ORDER = ["cpp", "zig-fast", "rust", "blood", "zig-safe"]
+ORDER = ["cpp", "zig-fast", "rust", "blood", "zig-safe", "go", "java", "js", "js-bun", "js-bun-aot"]
 
 INK = "#0F172A"
 SUB = "#475569"
@@ -149,10 +159,13 @@ def draw_lang_icon(parent, name, x, y, size=16):
         el(g, "rect", x="1", y="1", width="18", height="18", rx="4", fill=c)
         el(g, "path", d="M5.2 6.2 H14.8 L7.4 13.8 H14.8", fill="none",
            stroke="#0F172A", stroke_width="2.4", stroke_linecap="round", stroke_linejoin="round")
-    else:
+    elif name == "zig-safe":
         el(g, "path", d="M10 1.5 L17.5 4.2 V10.2 C17.5 14.5 14.2 17.6 10 19 C5.8 17.6 2.5 14.5 2.5 10.2 V4.2 Z", fill=c)
         el(g, "path", d="M6.4 7.2 H13.6 L7.8 13.0 H13.6", fill="none",
            stroke="#FFFFFF", stroke_width="2", stroke_linecap="round", stroke_linejoin="round")
+    else:
+        rect(g, 1, 1, 18, 18, c, rx=4)
+        txt(g, 10, 13.5, LABELS[name][0], size=11, color=BG, anchor="middle", weight=800)
 
 
 def make_svg(width, height, title, desc):
@@ -340,8 +353,83 @@ def builds_chart(env, summary, names):
     return svg
 
 
+def runtime_speed_chart(env, summary, names):
+    rows = report.workload_summary(summary, names, common=True)
+    width, top, step = 1360, 128, 52
+    title = "Speed relative to C++ · runtime-v1"
+    subtitle = ("Geometric mean over cases unflagged for every build · higher is faster · "
+                "bars relative to the fastest build in each row")
+    badge = f"{env['revision'][:7]} · {summary['rounds']} rounds · {summary['count']:,} samples"
+    svg = make_svg(width, top + len(rows) * step + 52, title, subtitle)
+    draw_header(svg, width, title, subtitle, badge)
+    txt(svg, 32, top - 14, "Workload", weight=700)
+    txt(svg, 208, top - 14, "Shared", anchor="end", weight=700)
+    cell = (width - 32 - 224) / len(names)
+    for i, name in enumerate(names):
+        txt(svg, 224 + (i + .5) * cell, top - 14, LABELS[name], anchor="middle", weight=700)
+    for idx, row in enumerate(rows):
+        y = top + idx * step
+        line(svg, 32, y, width - 32, y)
+        txt(svg, 32, y + 30, row["workload"], weight=700, family=MONO)
+        count = len(row["common_cases"])
+        txt(svg, 208, y + 30, f"{count}/{row['total_cases']}", color=SUB, anchor="end", family=MONO)
+        if not count:
+            txt(svg, 236, y + 30, "Withheld · no case passed the stability checks for every build", color=SUB)
+            continue
+        ratios = [row["variants"][name]["geomean"] for name in names]
+        peak = max(ratios)
+        for i, (name, value) in enumerate(zip(names, ratios)):
+            x = 224 + i * cell + 6
+            rect(svg, x, y + 37, cell - 12, 4, GRID, rx=2)
+            rect(svg, x, y + 37, (cell - 12) * value / peak, 4, PALETTE[name], rx=2)
+            txt(svg, x + (cell - 12) / 2, y + 26, f"{value:.3g}×", family=MONO, anchor="middle",
+                weight=700 if value == peak else 500)
+    txt(svg, 32, top + len(rows) * step + 25,
+        "Bun pkg includes precompiled bytecode and the engine. JIT remains enabled. See report.md for per-case measurements and flags.",
+        size=12, color=SUB)
+    return svg
+
+
+def workload_badge(env):
+    count = len(env["workloads"])
+    return f"{env['revision'][:7]} · {count} workload{'s' if count != 1 else ''}"
+
+
+def runtime_builds_chart(env, summary, names):
+    width, top, step = 1160, 128, 42
+    title = "Build time and artifact size · runtime-v1"
+    subtitle = "One build and one rebuild per compiled artifact · same scale in seconds · a dash means no compilation step"
+    svg = make_svg(width, top + step * len(names) + 54, title, subtitle)
+    draw_header(svg, width, title, subtitle, workload_badge(env))
+    builds = env["builds"]
+    txt(svg, 32, top - 14, "Configuration", weight=700)
+    txt(svg, 810, top - 14, "Format", weight=700)
+    txt(svg, width - 32, top - 14, "Size (bytes)", weight=700, anchor="end")
+    for idx, name in enumerate(names):
+        y = top + idx * step
+        line(svg, 32, y, width - 32, y)
+        txt(svg, 32, y + 26, name, weight=700, family=MONO)
+        txt(svg, 810, y + 26, report.ARTIFACT_FORMATS.get(name, "ELF"))
+        txt(svg, width - 32, y + 26, f"{builds[name]['bytes']:,}", anchor="end", family=MONO)
+    peak = max(max(row["clean_s"] or 0, row["incremental_s"] or 0) for row in builds.values())
+    for key, label, x in [("clean_s", "Clean build", 180), ("incremental_s", "Driver rebuild", 490)]:
+        txt(svg, x, top - 14, label, weight=700)
+        for idx, name in enumerate(names):
+            y = top + idx * step
+            value = builds[name][key]
+            if value is not None:
+                rect(svg, x, y + 14, 200, 14, TRACK, rx=3)
+                rect(svg, x, y + 14, 200 * value / peak, 14, PALETTE[name], rx=3)
+            txt(svg, x + 280, y + 26, "—" if value is None else f"{value:.3f} s",
+                anchor="end", family=MONO)
+    txt(svg, 32, top + step * len(names) + 26,
+        "Source and JAR sizes exclude the runtime. Bun standalone includes the engine. The formats have different contents.",
+        size=12, color=SUB)
+    return svg
+
+
 def memory_chart(env, summary, names):
-    width = 1120
+    width = 1460 if env.get("comparison") == report.RUNTIME else 1120
     cases = summary["results"]
     rows = [(wl, PRIMARY_CASE[wl]) for wl in PRIMARY_CASE if PRIMARY_CASE[wl] in cases]
 
@@ -350,7 +438,7 @@ def memory_chart(env, summary, names):
     height = y_top + len(rows) * row_h + 36
     title = "Median Peak Memory (RSS, MiB) — Primary Case per Workload"
     subtitle = "Each row is scaled to its own row maximum · worker peaks summed per sample before taking the median"
-    badge = f"{env['revision'][:7]} · 10 workloads"
+    badge = workload_badge(env) if env.get("comparison") == report.RUNTIME else f"{env['revision'][:7]} · 10 workloads"
     svg = make_svg(width, height, title, subtitle)
     draw_header(svg, width, title, subtitle, badge)
 
@@ -395,9 +483,10 @@ def render_all(run_dir, out_dir, *, git=False, check=False):
         raise ValueError("choose a run with native peak memory accounting")
     available = set(env["builds"])
     names = [n for n in ORDER if n in available] + [n for n in sorted(available) if n not in ORDER]
+    runtime = env.get("comparison") == report.RUNTIME
     figures = {
-        "speed": speed_chart(env, summary, names),
-        "builds": builds_chart(env, summary, names),
+        "speed": (runtime_speed_chart if runtime else speed_chart)(env, summary, names),
+        "builds": (runtime_builds_chart if runtime else builds_chart)(env, summary, names),
         "memory": memory_chart(env, summary, names),
     }
     if not check:

@@ -8,7 +8,7 @@ from statistics import quantiles
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from harness.report import PAIRED, POLICY, center_gap, distribution, variable
+from harness.report import MODERN, PAIRED, center_gap, distribution, variable
 from harness.verify_results import verify
 
 
@@ -63,7 +63,7 @@ def main():
                 continue
             rows = list(breakdown(grouped[case, "cpp"], grouped[case, name]))
             flags = {r["observed_flag"] for r in rows if r["observed_flag"]}
-            if env["comparison"] == POLICY and flags != set(scores["flags"]) & {"probe", "tail", "startup"}:
+            if env["comparison"] in MODERN and flags != set(scores["flags"]) & {"probe", "tail", "startup"}:
                 raise ValueError(f"flags differ for {case} {name}")
             counts.update(sorted(flags))
             total += 1

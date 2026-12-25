@@ -1,4 +1,4 @@
-"""Describe sensitivity to the last cycle and to each five-round block; no rescoring."""
+"""Describe sensitivity to the last cycle and to each complete cycle; no rescoring."""
 import argparse
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -24,12 +24,12 @@ def sensitivity(summary, samples):
             pairs = zip(baseline, by_cell[case, name], strict=True)
             ratios = [b / a if group["metric"] == "rps" else a / b for a, b in pairs]
             full = median(ratios)
-            # A full forward/reverse pair spans ten rounds. Drop the final
-            # unpaired cycle to compare 15 with 10, or 25 with 20 rounds.
-            balanced = median(ratios[:-5])
-            starts = range(0, len(ratios), 5)
-            blocks = [median(ratios[i:i + 5]) for i in starts]
-            reduced = [median(ratios[:i] + ratios[i + 5:]) for i in starts]
+            # Leave out a full cycle so all positions remain equally represented.
+            width = len(group["variants"])
+            balanced = median(ratios[:-width])
+            starts = range(0, len(ratios), width)
+            blocks = [median(ratios[i:i + width]) for i in starts]
+            reduced = [median(ratios[:i] + ratios[i + width:]) for i in starts]
             yield case, name, result["flags"], {
                 "balanced_flip": min(full, balanced) < 1 < max(full, balanced),
                 "blocks_straddle": min(blocks) < 1 < max(blocks),

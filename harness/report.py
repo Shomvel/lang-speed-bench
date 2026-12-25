@@ -311,6 +311,10 @@ def markdown(summary, env):
     return "\n".join(rows) + "\n"
 
 
+ARTIFACT_FORMATS = {"js": "Node.js source", "js-bun": "Bun source",
+                    "js-bun-aot": "Bun standalone", "java": "JAR", "go": "Go ELF"}
+
+
 def runtime_build_table(builds, *, dev=False):
     def seconds(value):
         return "—" if value is None else f"{value:.3f}"
@@ -320,11 +324,9 @@ def runtime_build_table(builds, *, dev=False):
             "Source runs have no compilation step.", ""]
     rows += ["| Build | Format | Clean s | " + ("" if dev else "Rebuild s | ") + "Artifact B |",
              "|---|---|---:|" + ("" if dev else "---:|") + "---:|"]
-    formats = {"js": "Node.js source", "js-bun": "Bun source", "js-bun-aot": "Bun standalone",
-               "java": "JAR", "go": "Go ELF"}
     for name, row in builds.items():
         rebuild = "" if dev else seconds(row["incremental_s"]) + " | "
-        rows.append(f"| {name} | {formats.get(name, 'ELF')} | {seconds(row['clean_s'])} | "
+        rows.append(f"| {name} | {ARTIFACT_FORMATS.get(name, 'ELF')} | {seconds(row['clean_s'])} | "
                     f"{rebuild}{row['bytes']} |")
     return rows
 
@@ -409,24 +411,24 @@ def markdown_dev(summary, env):
     return "\n".join(rows) + "\n"
 
 
-def workload_summary(summary, names):
-    """Group per-case results into one balanced row per workload (equal weight per workload)."""
+def workload_summary(summary, names, *, common=False):
+    """Use the same cases across runtime columns; preserve legacy per-column summaries."""
     grouped = defaultdict(list)
     for case, group in summary["results"].items():
         grouped[case.split("/", 1)[0]].append((case, group))
     rows = []
     for slug, items in grouped.items():
         entry = dict(workload=slug, total_cases=len(items), variants={})
+        valid = {case: {n: v["speedup"] for n, v in group["variants"].items()
+                        if v.get("speedup") is not None and not v.get("flags")}
+                 for case, group in items}
+        if common:
+            valid = {case: ratios for case, ratios in valid.items() if ratios.keys() >= set(names)}
+            entry["common_cases"] = list(valid)
         for name in names:
-            scored, flagged = [], 0
-            for _, group in items:
-                v = group["variants"][name]
-                if v.get("speedup") is not None and not v.get("flags"):
-                    scored.append(v["speedup"])
-                else:
-                    flagged += 1
+            scored = [ratios[name] for ratios in valid.values() if name in ratios]
             geomean = math.exp(sum(math.log(x) for x in scored) / len(scored)) if scored else None
             entry["variants"][name] = dict(geomean=geomean, scored=len(scored),
-                                           flagged=flagged, total=len(items))
+                                           flagged=len(items) - len(scored), total=len(items))
         rows.append(entry)
     return rows
