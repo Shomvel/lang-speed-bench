@@ -23,7 +23,7 @@ inline bool write_lock(const Index &db, string_view input, const Project &projec
     for (auto p : plan.order) {
         const auto &r = db.releases[plan.selected[p]];
         label(db.packages[p].name, r.text);
-        for (size_t i = r.edges.start; i < r.edges.end; ++i) {
+        for (uint32_t i = r.edges.start; i < r.edges.end; ++i) {
             out.push_back(' ');
             auto q = db.edges[i].pkg;
             label(db.packages[q].name, db.releases[plan.selected[q]].text);

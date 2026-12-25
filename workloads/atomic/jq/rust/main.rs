@@ -14,6 +14,60 @@ enum Kind {
     EscKey,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Compact,
+    Name,
+    Select,
+    Entries,
+}
+
+const WS_LUT: [u8; 256] = {
+    let mut t = [0u8; 256];
+    t[b' ' as usize] = 1;
+    t[b'\t' as usize] = 1;
+    t[b'\n' as usize] = 1;
+    t[b'\r' as usize] = 1;
+    t
+};
+
+// 0 = safe ASCII, 1 = '"', 2 = '\\', 3 = control (< 32), 4 = non-ASCII (>= 128)
+const STR_LUT: [u8; 256] = {
+    let mut t = [0u8; 256];
+    let mut i = 0;
+    while i < 32 {
+        t[i] = 3;
+        i += 1;
+    }
+    t[b'"' as usize] = 1;
+    t[b'\\' as usize] = 2;
+    let mut j = 128;
+    while j < 256 {
+        t[j] = 4;
+        j += 1;
+    }
+    t
+};
+
+// 0 = safe, 1 = \u00xx (remaining C0 + DEL), else short escape second byte
+const ESC_LUT: [u8; 256] = {
+    let mut t = [0u8; 256];
+    let mut i = 0;
+    while i < 32 {
+        t[i] = 1;
+        i += 1;
+    }
+    t[127] = 1;
+    t[b'"' as usize] = b'"';
+    t[b'\\' as usize] = b'\\';
+    t[8] = b'b';
+    t[9] = b't';
+    t[10] = b'n';
+    t[12] = b'f';
+    t[13] = b'r';
+    t
+};
+
 struct Token {
     kind: Kind,
     off: u32,
@@ -30,19 +84,27 @@ struct Parser<'a> {
 }
 
 impl Parser<'_> {
+    #[inline]
     fn at(&self) -> u8 {
         self.src.get(self.p).copied().unwrap_or(0)
     }
+
+    #[inline]
     fn ws(&mut self) {
-        while matches!(self.at(), b' ' | 9 | 10 | 13) {
-            self.p += 1;
+        let src = self.src;
+        let mut p = self.p;
+        while p < src.len() && WS_LUT[src[p] as usize] != 0 {
+            p += 1;
         }
+        self.p = p;
     }
+
     #[cold]
     fn reserve_document(&mut self) {
         let slots = self.src.len().div_ceil(4).clamp(8192, 1 << 20);
         self.tape.reserve_exact(slots - self.tape.len());
     }
+
     #[inline]
     fn push(&mut self, kind: Kind, off: usize, len: usize) {
         if self.tape.len() == 4096 {
@@ -55,6 +117,7 @@ impl Parser<'_> {
             next: (self.tape.len() + 1) as u32,
         });
     }
+
     fn hex4(&mut self) -> Result<u32, ()> {
         let mut u = 0;
         for _ in 0..4 {
@@ -69,6 +132,7 @@ impl Parser<'_> {
         }
         Ok(u)
     }
+
     fn escape(&mut self) -> Result<(), ()> {
         let c = self.at();
         self.p += 1;
@@ -102,6 +166,7 @@ impl Parser<'_> {
         self.arena.push(val);
         Ok(())
     }
+
     fn string_token(&mut self, key: bool) -> Result<(), ()> {
         if self.at() != b'"' {
             return Err(());
@@ -110,57 +175,83 @@ impl Parser<'_> {
         let from = self.p;
         let mut segment = from;
         let base = self.arena.len();
-        while self.p < self.src.len() {
-            let c = self.src[self.p];
-            self.p += 1;
-            if c < 32 {
+        let src = self.src;
+        let mut p = self.p;
+        while p < src.len() {
+            while p < src.len() && STR_LUT[src[p] as usize] == 0 {
+                p += 1;
+            }
+            if p >= src.len() {
+                self.p = p;
                 return Err(());
             }
-            if c == b'"' || c == b'\\' {
-                if c == b'"' && segment == from {
-                    self.push(if key { Key } else { Str }, from, self.p - 1 - from);
+            let c = src[p];
+            p += 1;
+            match STR_LUT[c as usize] {
+                1 => {
+                    self.p = p;
+                    if segment == from {
+                        self.push(if key { Key } else { Str }, from, p - 1 - from);
+                    } else {
+                        self.arena.extend_from_slice(&src[segment..p - 1]);
+                        self.push(
+                            if key { EscKey } else { Esc },
+                            base,
+                            self.arena.len() - base,
+                        );
+                    }
                     return Ok(());
                 }
-                self.arena.extend_from_slice(&self.src[segment..self.p - 1]);
-                if c == b'"' {
-                    self.push(
-                        if key { EscKey } else { Esc },
-                        base,
-                        self.arena.len() - base,
-                    );
-                    return Ok(());
+                2 => {
+                    self.arena.extend_from_slice(&src[segment..p - 1]);
+                    self.p = p;
+                    self.escape()?;
+                    p = self.p;
+                    segment = p;
                 }
-                self.escape()?;
-                segment = self.p;
-            } else if c >= 128 {
-                if !(194..=244).contains(&c) {
-                    return Err(());
-                }
-                let first = self.at();
-                if (c == 224 && first < 160)
-                    || (c == 237 && first >= 160)
-                    || (c == 240 && first < 144)
-                    || (c == 244 && first >= 144)
-                {
-                    return Err(());
-                }
-                let extra = if c < 224 {
-                    1
-                } else if c < 240 {
-                    2
-                } else {
-                    3
-                };
-                for _ in 0..extra {
-                    if self.at() & 192 != 128 {
+                4 => {
+                    if !(194..=244).contains(&c) {
+                        self.p = p;
                         return Err(());
                     }
-                    self.p += 1;
+                    let first = src.get(p).copied().unwrap_or(0);
+                    if (c == 224 && first < 160)
+                        || (c == 237 && first >= 160)
+                        || (c == 240 && first < 144)
+                        || (c == 244 && first >= 144)
+                    {
+                        self.p = p;
+                        return Err(());
+                    }
+                    let extra = if c < 224 {
+                        1
+                    } else if c < 240 {
+                        2
+                    } else {
+                        3
+                    };
+                    if src.len() - p < extra {
+                        self.p = p;
+                        return Err(());
+                    }
+                    for _ in 0..extra {
+                        if src[p] & 192 != 128 {
+                            self.p = p;
+                            return Err(());
+                        }
+                        p += 1;
+                    }
+                }
+                _ => {
+                    self.p = p;
+                    return Err(());
                 }
             }
         }
+        self.p = p;
         Err(())
     }
+
     fn digits(&mut self) -> Result<(), ()> {
         if !self.at().is_ascii_digit() {
             return Err(());
@@ -170,45 +261,57 @@ impl Parser<'_> {
         }
         Ok(())
     }
+
     fn atom(&mut self) -> Result<(), ()> {
         let start = self.p;
-        let literal: &[u8] = match self.at() {
-            b't' => b"true",
-            b'f' => b"false",
-            b'n' => b"null",
-            _ => b"",
-        };
-        if !literal.is_empty() {
-            for c in literal {
-                if *c != self.at() {
+        let mut c = self.at();
+        match c {
+            b't' => {
+                if !self.src[self.p..].starts_with(b"true") {
                     return Err(());
                 }
-                self.p += 1;
+                self.p += 4;
             }
-        } else {
-            if self.at() == b'-' {
-                self.p += 1;
-            }
-            if self.at() == b'0' {
-                self.p += 1;
-            } else {
-                self.digits()?;
-            }
-            if self.at() == b'.' {
-                self.p += 1;
-                self.digits()?;
-            }
-            if matches!(self.at(), b'e' | b'E') {
-                self.p += 1;
-                if matches!(self.at(), b'+' | b'-') {
-                    self.p += 1;
+            b'f' => {
+                if !self.src[self.p..].starts_with(b"false") {
+                    return Err(());
                 }
-                self.digits()?;
+                self.p += 5;
+            }
+            b'n' => {
+                if !self.src[self.p..].starts_with(b"null") {
+                    return Err(());
+                }
+                self.p += 4;
+            }
+            _ => {
+                if c == b'-' {
+                    self.p += 1;
+                    c = self.at();
+                }
+                if c == b'0' {
+                    self.p += 1;
+                } else {
+                    self.digits()?;
+                }
+                if self.at() == b'.' {
+                    self.p += 1;
+                    self.digits()?;
+                }
+                c = self.at();
+                if matches!(c, b'e' | b'E') {
+                    self.p += 1;
+                    if matches!(self.at(), b'+' | b'-') {
+                        self.p += 1;
+                    }
+                    self.digits()?;
+                }
             }
         }
         self.push(Atom, start, self.p - start);
         Ok(())
     }
+
     fn parse_value(&mut self) -> Result<(), ()> {
         let mut depth = 0;
         self.tape.clear();
@@ -223,23 +326,24 @@ impl Parser<'_> {
                 self.p += 1;
                 self.ws();
             }
-            if matches!(self.at(), b'{' | b'[') {
-                let object = self.at() == b'{';
-                if depth == self.stack.len() {
-                    return Err(());
+            let c = self.at();
+            match c {
+                b'{' | b'[' => {
+                    let object = c == b'{';
+                    if depth == self.stack.len() {
+                        return Err(());
+                    }
+                    self.stack[depth] = self.tape.len() as u32;
+                    depth += 1;
+                    self.push(if object { Object } else { Array }, 0, 0);
+                    self.p += 1;
+                    self.ws();
+                    if self.at() != if object { b'}' } else { b']' } {
+                        continue;
+                    }
                 }
-                self.stack[depth] = self.tape.len() as u32;
-                depth += 1;
-                self.push(if object { Object } else { Array }, 0, 0);
-                self.p += 1;
-                self.ws();
-                if self.at() != if object { b'}' } else { b']' } {
-                    continue;
-                }
-            } else if self.at() == b'"' {
-                self.string_token(false)?;
-            } else {
-                self.atom()?;
+                b'"' => self.string_token(false)?,
+                _ => self.atom()?,
             }
             loop {
                 if depth == 0 {
@@ -263,6 +367,7 @@ impl Parser<'_> {
             }
         }
     }
+
     fn text(&self, i: usize) -> &[u8] {
         let t = &self.tape[i];
         let data = if matches!(t.kind, Esc | EscKey) {
@@ -270,13 +375,15 @@ impl Parser<'_> {
         } else {
             self.src
         };
-        &data[t.off as usize..(t.off + t.len) as usize]
+        let off = t.off as usize;
+        &data[off..off + t.len as usize]
     }
+
     fn field(&self, i: usize, name: &[u8]) -> usize {
         if i < self.tape.len() && self.tape[i].kind == Object {
             let mut j = i + 1;
             while j + 1 < self.tape[i].next as usize {
-                if self.text(j) == name {
+                if self.tape[j].len as usize == name.len() && self.text(j) == name {
                     return j + 1;
                 }
                 j = self.tape[j + 1].next as usize;
@@ -284,30 +391,39 @@ impl Parser<'_> {
         }
         self.tape.len()
     }
+
     fn quote(out: &mut Vec<u8>, v: &[u8]) {
-        const HEX: &[u8] = b"0123456789abcdef";
+        const HEX: &[u8; 16] = b"0123456789abcdef";
         out.push(b'"');
-        for &c in v {
-            match c {
-                b'"' | b'\\' => {
-                    out.push(b'\\');
-                    out.push(c);
-                }
-                8 => out.extend_from_slice(b"\\b"),
-                9 => out.extend_from_slice(b"\\t"),
-                10 => out.extend_from_slice(b"\\n"),
-                12 => out.extend_from_slice(b"\\f"),
-                13 => out.extend_from_slice(b"\\r"),
-                0..=31 | 127 => {
-                    out.extend_from_slice(b"\\u00");
-                    out.push(HEX[(c / 16) as usize]);
-                    out.push(HEX[(c % 16) as usize]);
-                }
-                _ => out.push(c),
+        let mut start = 0;
+        for (i, &c) in v.iter().enumerate() {
+            let esc = ESC_LUT[c as usize];
+            if esc == 0 {
+                continue;
             }
+            if i > start {
+                out.extend_from_slice(&v[start..i]);
+            }
+            if esc == 1 {
+                out.extend_from_slice(&[
+                    b'\\',
+                    b'u',
+                    b'0',
+                    b'0',
+                    HEX[(c >> 4) as usize],
+                    HEX[(c & 15) as usize],
+                ]);
+            } else {
+                out.extend_from_slice(&[b'\\', esc]);
+            }
+            start = i + 1;
+        }
+        if start < v.len() {
+            out.extend_from_slice(&v[start..]);
         }
         out.push(b'"');
     }
+
     fn emit(&self, out: &mut Vec<u8>, i: usize) {
         if i >= self.tape.len() {
             out.extend_from_slice(b"null");
@@ -335,60 +451,95 @@ impl Parser<'_> {
             }
         }
     }
-    fn query(&self, mode: &str, out: &mut Vec<u8>) -> Result<(), ()> {
-        match mode {
-            "compact" => self.emit(out, 0),
-            "name" => {
-                let i = self.field(self.field(0, b"user"), b"name");
-                if i < self.tape.len() && matches!(self.tape[i].kind, Str | Esc) {
-                    out.extend_from_slice(self.text(i));
-                } else {
-                    self.emit(out, i);
-                }
-            }
-            "select" => {
-                let i = self.field(0, b"status");
-                if i >= self.tape.len() {
-                    return Ok(());
-                }
-                let v = self.text(i);
-                if v.len() < 3 || (v.len() == 3 && v[0] < b'4') {
-                    return Ok(());
-                }
-                out.extend_from_slice(b"{\"id\":");
-                self.emit(out, self.field(self.field(0, b"user"), b"id"));
-                out.extend_from_slice(b",\"path\":");
-                self.emit(out, self.field(0, b"path"));
-                out.extend_from_slice(b",\"ms\":");
-                self.emit(out, self.field(0, b"ms"));
-                out.push(b'}');
-            }
-            "entries" if self.tape[0].kind == Array => {
-                out.push(b'{');
-                let mut i = 1;
-                while i + 1 < self.tape.len() {
-                    if i != 1 {
-                        out.push(b',');
-                    }
-                    let key = self.field(i, b"key");
-                    if key >= self.tape.len() || !matches!(self.tape[key].kind, Str | Esc) {
-                        return Err(());
-                    }
-                    self.emit(out, key);
-                    out.push(b':');
-                    self.emit(out, self.field(i, b"value"));
-                    i = self.tape[i].next as usize;
-                }
-                out.push(b'}');
-            }
-            _ => return Err(()),
+
+    fn query_compact(&self, out: &mut Vec<u8>) -> Result<(), ()> {
+        self.emit(out, 0);
+        out.push(b'\n');
+        Ok(())
+    }
+
+    fn query_name(&self, out: &mut Vec<u8>) -> Result<(), ()> {
+        let i = self.field(self.field(0, b"user"), b"name");
+        if i < self.tape.len() && matches!(self.tape[i].kind, Str | Esc) {
+            out.extend_from_slice(self.text(i));
+        } else {
+            self.emit(out, i);
         }
-        out.push(10);
+        out.push(b'\n');
+        Ok(())
+    }
+
+    fn query_select(&self, out: &mut Vec<u8>) -> Result<(), ()> {
+        let i = self.field(0, b"status");
+        if i >= self.tape.len() {
+            return Ok(());
+        }
+        let v = self.text(i);
+        if v.len() < 3 || (v.len() == 3 && v[0] < b'4') {
+            return Ok(());
+        }
+        out.extend_from_slice(b"{\"id\":");
+        self.emit(out, self.field(self.field(0, b"user"), b"id"));
+        out.extend_from_slice(b",\"path\":");
+        self.emit(out, self.field(0, b"path"));
+        out.extend_from_slice(b",\"ms\":");
+        self.emit(out, self.field(0, b"ms"));
+        out.push(b'}');
+        out.push(b'\n');
+        Ok(())
+    }
+
+    fn query_entries(&self, out: &mut Vec<u8>) -> Result<(), ()> {
+        if self.tape[0].kind != Array {
+            return Err(());
+        }
+        out.push(b'{');
+        let mut i = 1;
+        while i + 1 < self.tape.len() {
+            if i != 1 {
+                out.push(b',');
+            }
+            let key = self.field(i, b"key");
+            if key >= self.tape.len() || !matches!(self.tape[key].kind, Str | Esc) {
+                return Err(());
+            }
+            self.emit(out, key);
+            out.push(b':');
+            self.emit(out, self.field(i, b"value"));
+            i = self.tape[i].next as usize;
+        }
+        out.push(b'}');
+        out.push(b'\n');
+        Ok(())
+    }
+
+    fn run_loop(
+        &mut self,
+        out: &mut Vec<u8>,
+        mut query: impl FnMut(&Self, &mut Vec<u8>) -> Result<(), ()>,
+    ) -> Result<(), ()> {
+        self.ws();
+        while self.p < self.src.len() {
+            self.parse_value()?;
+            query(self, out)?;
+            let end = self.p;
+            self.ws();
+            if self.p == end && end < self.src.len() {
+                return Err(());
+            }
+        }
         Ok(())
     }
 }
 
 pub fn run(mode: &str, input: &[u8]) -> Result<Vec<u8>, ()> {
+    let parsed = match mode {
+        "compact" => Mode::Compact,
+        "name" => Mode::Name,
+        "select" => Mode::Select,
+        "entries" => Mode::Entries,
+        _ => return Err(()),
+    };
     if input.len() > 0x7fffffff {
         return Err(());
     }
@@ -399,17 +550,17 @@ pub fn run(mode: &str, input: &[u8]) -> Result<Vec<u8>, ()> {
         arena: Vec::with_capacity(4096),
         stack: [0; 512],
     };
-    let capacity = if matches!(mode, "name" | "select") { input.len() / 8 } else { input.len() };
+    let capacity = if matches!(parsed, Mode::Name | Mode::Select) {
+        input.len() / 8
+    } else {
+        input.len()
+    };
     let mut out = Vec::with_capacity(capacity);
-    p.ws();
-    while p.p < input.len() {
-        p.parse_value()?;
-        p.query(mode, &mut out)?;
-        let end = p.p;
-        p.ws();
-        if p.p == end && end < input.len() {
-            return Err(());
-        }
+    match parsed {
+        Mode::Compact => p.run_loop(&mut out, Parser::query_compact)?,
+        Mode::Name => p.run_loop(&mut out, Parser::query_name)?,
+        Mode::Select => p.run_loop(&mut out, Parser::query_select)?,
+        Mode::Entries => p.run_loop(&mut out, Parser::query_entries)?,
     }
     Ok(out)
 }

@@ -50,7 +50,7 @@ fn script_run(src: [u8], mut s: Store, mut c: Checker, mut vm: Machine, mut outp
             let item: Export = s.exports[idx]
             if ((tag == 3 || tag == 6) && item.kind == 0) {
                 let argc: u64 = fixed(src, mut rd, 4)
-                let sig: Signature = s.signatures[s.funcs[item.address].signature]
+                let sig: Signature = s.signatures[s.funcs[item.address].signature.to_u64()]
                 if argc != sig.argc {
                     return false
                 }
@@ -75,9 +75,12 @@ fn script_run(src: [u8], mut s: Store, mut c: Checker, mut vm: Machine, mut outp
                 value = Value { ty: glob.ty, bits: glob.bits }
             } else if (tag == 5 && item.kind == 2) {
                 let mem: Region = s.memories[(item.address - 1)]
-                emit_word(mut output, (mem.size * 0x10000), 4)
-                for i in 0u64 .. (mem.size * 0x10000) {
-                    output.push(s.bytes[(mem.offset + i)])
+                let n = mem.size * 0x10000
+                emit_word(mut output, n, 4)
+                if n > 0 {
+                    let start = output.len()
+                    output.resize_u8(start + n, 0)
+                    let _ = std.slice.copy_from(mut output[start..start + n], s.bytes[mem.offset..mem.offset + n])
                 }
                 continue
             } else {

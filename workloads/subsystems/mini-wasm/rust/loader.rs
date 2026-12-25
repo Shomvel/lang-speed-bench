@@ -47,7 +47,7 @@ pub(super) fn initializer(src: &[u8], rd: &mut Reader, s: &Store, m: &Module, ty
         if glob.ty != ty || glob.writable != 0 {
             rd.bad = true;
         }
-        bits = glob.bits;
+        bits = glob.bits as usize;
     } else if opcode == (192 - ty) {
         bits = literal(src, rd, opcode);
     } else {
@@ -167,11 +167,11 @@ pub(super) fn read_import(src: &[u8], rd: &mut Reader, s: &mut Store, m: &mut Mo
         if signature >= s.signatures.len() {
             return 1;
         }
-        if !found || !same_type(s, signature, s.funcs[address].signature) {
+        if !found || !same_type(s, signature, s.funcs[address].signature as usize) {
             m.unlinked = true;
             address = s.funcs.len();
             s.funcs.push(Function {
-                signature,
+                signature: signature as u32,
                 entry: 0,
                 nlocals: 0,
                 mem: 0,
@@ -302,7 +302,7 @@ pub(super) fn read_section(
             return 1;
         }
         let fid: usize = s.fnmap[idx];
-        let sig: Signature = s.signatures[s.funcs[fid].signature];
+        let sig: Signature = s.signatures[s.funcs[fid].signature as usize];
         if sig.argc != 0 || sig.result != 0 {
             return 1;
         }
@@ -330,7 +330,7 @@ pub(super) fn read_section(
             }
             s.fnmap.push(s.funcs.len());
             s.funcs.push(Function {
-                signature,
+                signature: signature as u32,
                 entry: 0,
                 nlocals: 0,
                 mem: 0,
@@ -350,7 +350,11 @@ pub(super) fn read_section(
             }
             let bits: usize = initializer(src, rd, s, m, ty);
             s.glmap.push(s.globals.len());
-            s.globals.push(GlobalSlot { ty, writable, bits });
+            s.globals.push(GlobalSlot {
+                ty,
+                writable,
+                bits: bits as u64,
+            });
         } else if kind == 7 {
             if !read_export(src, rd, s, m) {
                 return 1;
@@ -364,8 +368,8 @@ pub(super) fn read_section(
             let size: usize = index32(src, rd);
             let mut body: Reader = section(rd, size);
             let fid: usize = s.fnmap[(m.first_func + m.imported_funcs) + m.bodies];
-            s.funcs[fid].mem = m.mem;
-            s.funcs[fid].table = m.table;
+            s.funcs[fid].mem = m.mem as u32;
+            s.funcs[fid].table = m.table as u32;
             if !lower_body(src, &mut body, s, c, m, fid) {
                 return 1;
             }

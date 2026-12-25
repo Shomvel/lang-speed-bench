@@ -31,6 +31,9 @@ fn sql_execute(db: &Catalog, p: &mut Plan, b: &mut Batch, out: &mut Vec<u8>) -> 
     for i in (scan.first..scan.after).step_by(WIDTH) {
         b.sql_scan(db, scan, i);
         for j in &p.joins {
+            if b.n == 0 {
+                break;
+            }
             j.sql_probe(db, b);
         }
         if b.n == 0 {

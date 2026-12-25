@@ -135,7 +135,7 @@ uint64_t read_import(std::span<const uint8_t> src, Reader &rd, Store &s, Module 
         if ((!found || !same_type(s, signature, s.funcs[address].signature))) {
             m.unlinked = true;
             address = s.funcs.size();
-            s.funcs.push_back(Function{signature, 0, 0, 0, 0});
+            s.funcs.push_back(Function{static_cast<uint32_t>(signature), 0, 0, 0, 0});
         }
         s.fnmap.push_back(address);
         m.imported_funcs += 1;
@@ -257,7 +257,7 @@ uint64_t read_section(std::span<const uint8_t> src, Reader &rd, Store &s, Checke
                 return 1;
             }
             s.fnmap.push_back(s.funcs.size());
-            s.funcs.push_back(Function{signature, 0, 0, 0, 0});
+            s.funcs.push_back(Function{static_cast<uint32_t>(signature), 0, 0, 0, 0});
             m.defined += 1;
         } else if ((kind == 4 || kind == 5)) {
             uint64_t status = read_region(src, rd, s, m, (kind - 3), false, 0);
@@ -286,8 +286,8 @@ uint64_t read_section(std::span<const uint8_t> src, Reader &rd, Store &s, Checke
             uint64_t size = index32(src, rd);
             Reader body = section(rd, size);
             uint64_t fid = s.fnmap[((m.first_func + m.imported_funcs) + m.bodies)];
-            s.funcs[fid].mem = m.mem;
-            s.funcs[fid].table = m.table;
+            s.funcs[fid].mem = static_cast<uint32_t>(m.mem);
+            s.funcs[fid].table = static_cast<uint32_t>(m.table);
             if (!lower_body(src, body, s, c, m, fid)) {
                 return 1;
             }

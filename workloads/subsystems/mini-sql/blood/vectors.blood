@@ -8,39 +8,80 @@ struct Batch {
     results: [i64; 16384] = [0i64; 16384],
 }
 
-fn matches_filter(f: Filter, x: u64, db: Catalog, src: [u8]) -> bool {
-    match f.op {
-        .Lt => x < f.value,
-        .Le => x <= f.value,
-        .Gt => x > f.value,
-        .Ge => x >= f.value,
-        .Eq => x == f.value,
-        .Contains => {
-            let item = db.dict[x].data(src)
-            f.part.size == 0 || std.bytes.find(item, 0, item.len(), f.part.data(src)) < item.len()
-        },
-    }
-}
-
 fn sql_scan(db: Catalog, src: [u8], s: Scan, start: u64, mut b: Batch) {
-    b.n = std.num.min(WIDTH, s.after-start)
+    let n = std.num.min(WIDTH, s.after-start)
+    b.n = n
     let row_base = s.table * WIDTH
-    for i in 0..b.n {
-        b.active[i] = i.to_u32()
-        b.rows[row_base+i] = if s.index == NONE { (start+i).to_u32() }
-            else { db.columns[s.index].index.rows[start+i] }
+    for i in 0..n { b.active[i] = i.to_u32() }
+    if s.index == NONE {
+        for i in 0..n { b.rows[row_base+i] = (start+i).to_u32() }
+    } else {
+        let idx_rows = db.columns[s.index].index.rows.view_of()
+        let _ = std.slice.copy_from(mut b.rows[row_base..row_base+n], idx_rows[start..start+n])
     }
     for k in 0..s.filters.len() {
+        if b.n == 0 { break }
         let f = s.filters[k]
-        let col = db.columns[f.column]
+        let cells = db.columns[f.column].cells.view_of()
+        let val = f.value
         let keep = 0u64
-        for i in 0..b.n {
-            let lane = b.active[i].to_u64()
-            let row = b.rows[row_base+lane].to_u64()
-            if matches_filter(f, col.cells[row].to_u64(), db, src) {
-                b.active[keep] = lane.to_u32()
-                keep += 1
-            }
+        match f.op {
+            .Lt => {
+                for i in 0..b.n {
+                    let lane = b.active[i].to_u64()
+                    if cells[b.rows[row_base+lane].to_u64()] < val {
+                        b.active[keep] = lane.to_u32()
+                        keep += 1
+                    }
+                }
+            },
+            .Le => {
+                for i in 0..b.n {
+                    let lane = b.active[i].to_u64()
+                    if cells[b.rows[row_base+lane].to_u64()] <= val {
+                        b.active[keep] = lane.to_u32()
+                        keep += 1
+                    }
+                }
+            },
+            .Gt => {
+                for i in 0..b.n {
+                    let lane = b.active[i].to_u64()
+                    if cells[b.rows[row_base+lane].to_u64()] > val {
+                        b.active[keep] = lane.to_u32()
+                        keep += 1
+                    }
+                }
+            },
+            .Ge => {
+                for i in 0..b.n {
+                    let lane = b.active[i].to_u64()
+                    if cells[b.rows[row_base+lane].to_u64()] >= val {
+                        b.active[keep] = lane.to_u32()
+                        keep += 1
+                    }
+                }
+            },
+            .Eq => {
+                for i in 0..b.n {
+                    let lane = b.active[i].to_u64()
+                    if cells[b.rows[row_base+lane].to_u64()] == val {
+                        b.active[keep] = lane.to_u32()
+                        keep += 1
+                    }
+                }
+            },
+            .Contains => {
+                let needle = f.part.data(src)
+                for i in 0..b.n {
+                    let lane = b.active[i].to_u64()
+                    let item = db.dict[cells[b.rows[row_base+lane].to_u64()].to_u64()].data(src)
+                    if f.part.size == 0 || std.bytes.find(item, 0, item.len(), needle) < item.len() {
+                        b.active[keep] = lane.to_u32()
+                        keep += 1
+                    }
+                }
+            },
         }
         b.n = keep
     }
@@ -53,52 +94,100 @@ fn bucket(hash: u32, mask: u64) -> u64 {
     (h ^ (h >> 16)).to_u64() & mask
 }
 
-fn locate(db: Catalog, j: Join, a: u32, z: u32) -> u64 {
-    let hash = if j.keys == 1 { a } else { hash_next(a, z) }
-    let mask = j.slots.len()-1
-    let pos = bucket(hash, mask)
-    while j.slots[pos] != 0 {
-        let row = j.slots[pos].to_u64()-1
-        if db.columns[j.build[0]].cells[row] == a &&
-            (j.keys == 1 || db.columns[j.build[1]].cells[row] == z) { break }
-        pos = (pos+1) & mask
-    }
-    pos
-}
-
 fn sql_build(db: Catalog, src: [u8], s: Scan, mut j: Join, mut b: Batch) -> bool {
     let capacity = 2u64
     while capacity < 2u64*db.tables[s.table].count { capacity *= 2 }
     j.slots = Vec.filled(capacity, 0u32)
+    let mask = capacity - 1
+    let row_base = s.table * WIDTH
+    let b0 = db.columns[j.build[0]].cells.view_of()
     let start = s.first
-    while start < s.after {
-        sql_scan(db, src, s, start, mut b)
-        for i in 0..b.n {
-            let row = b.rows[s.table*WIDTH+b.active[i].to_u64()].to_u64()
-            let a = db.columns[j.build[0]].cells[row]
-            let z = if j.keys == 1 { 0u32 } else { db.columns[j.build[1]].cells[row] }
-            let pos = locate(db, j, a, z)
-            if j.slots[pos] != 0 { return false }
-            j.slots[pos] = row.to_u32()+1
+    if j.keys == 1 {
+        while start < s.after {
+            sql_scan(db, src, s, start, mut b)
+            for i in 0..b.n {
+                let row = b.rows[row_base+b.active[i].to_u64()].to_u64()
+                let a = b0[row]
+                let pos = bucket(a, mask)
+                while j.slots[pos] != 0 {
+                    if b0[j.slots[pos].to_u64()-1] == a { return false }
+                    pos = (pos+1) & mask
+                }
+                j.slots[pos] = row.to_u32()+1
+            }
+            start += WIDTH
         }
-        start += WIDTH
+    } else {
+        let b1 = db.columns[j.build[1]].cells.view_of()
+        while start < s.after {
+            sql_scan(db, src, s, start, mut b)
+            for i in 0..b.n {
+                let row = b.rows[row_base+b.active[i].to_u64()].to_u64()
+                let a = b0[row]
+                let z = b1[row]
+                let pos = bucket(hash_next(a, z), mask)
+                while j.slots[pos] != 0 {
+                    let prev = j.slots[pos].to_u64()-1
+                    if b0[prev] == a && b1[prev] == z { return false }
+                    pos = (pos+1) & mask
+                }
+                j.slots[pos] = row.to_u32()+1
+            }
+            start += WIDTH
+        }
     }
     true
 }
 
 fn sql_probe(db: Catalog, j: Join, mut b: Batch) {
+    let slots = j.slots.view_of()
+    if slots.len() == 0 { b.n = 0; return }
+    let mask = slots.len()-1
     let keep = 0u64
     let left = db.columns[j.probe[0]]
-    let right = db.columns[j.probe[1]]
-    for i in 0..b.n {
-        let lane = b.active[i].to_u64()
-        let a = left.cells[b.rows[left.table*WIDTH+lane].to_u64()]
-        let z = if j.keys == 1 { 0u32 } else { right.cells[b.rows[right.table*WIDTH+lane].to_u64()] }
-        let found = j.slots[locate(db, j, a, z)]
-        if found != 0 {
-            b.rows[j.table*WIDTH+lane] = found-1
-            b.active[keep] = lane.to_u32()
-            keep += 1
+    let p0 = left.cells.view_of()
+    let p0_base = left.table * WIDTH
+    let b0 = db.columns[j.build[0]].cells.view_of()
+    let dst_base = j.table * WIDTH
+    if j.keys == 1 {
+        for i in 0..b.n {
+            let lane = b.active[i].to_u64()
+            let a = p0[b.rows[p0_base+lane].to_u64()]
+            let pos = bucket(a, mask)
+            let found = 0u32
+            while slots[pos] != 0 {
+                let slot = slots[pos]
+                if b0[slot.to_u64()-1] == a { found = slot; break }
+                pos = (pos+1) & mask
+            }
+            if found != 0 {
+                b.rows[dst_base+lane] = found-1
+                b.active[keep] = lane.to_u32()
+                keep += 1
+            }
+        }
+    } else {
+        let right = db.columns[j.probe[1]]
+        let p1 = right.cells.view_of()
+        let p1_base = right.table * WIDTH
+        let b1 = db.columns[j.build[1]].cells.view_of()
+        for i in 0..b.n {
+            let lane = b.active[i].to_u64()
+            let a = p0[b.rows[p0_base+lane].to_u64()]
+            let z = p1[b.rows[p1_base+lane].to_u64()]
+            let pos = bucket(hash_next(a, z), mask)
+            let found = 0u32
+            while slots[pos] != 0 {
+                let slot = slots[pos]
+                let row = slot.to_u64()-1
+                if b0[row] == a && b1[row] == z { found = slot; break }
+                pos = (pos+1) & mask
+            }
+            if found != 0 {
+                b.rows[dst_base+lane] = found-1
+                b.active[keep] = lane.to_u32()
+                keep += 1
+            }
         }
     }
     b.n = keep
@@ -106,29 +195,54 @@ fn sql_probe(db: Catalog, j: Join, mut b: Batch) {
 
 fn sql_evaluate(db: Catalog, f: Field, index: u64, mut b: Batch) -> bool {
     if f.agg == .Count { return true }
+    let n = b.n
+    let out_base = index * WIDTH
+    if f.expr.len() == 1 {
+        let ins = f.expr[0]
+        if ins.op == .Column {
+            let c = db.columns[ins.value]
+            let cells = c.cells.view_of()
+            let row_base = c.table * WIDTH
+            for i in 0..n {
+                let row = b.rows[row_base+b.active[i].to_u64()].to_u64()
+                b.results[out_base+i] = cells[row].to_i64()
+            }
+            return true
+        }
+        if ins.op == .Literal {
+            std.slice.fill(mut b.results[out_base..out_base+n], ins.value.to_i64())
+            return true
+        }
+        return false
+    }
+    let last = f.expr.len() - 1
     let top = 0u64
-    for k in 0..f.expr.len() {
+    for k in 0..last {
         let ins = f.expr[k]
         if ins.op == .Column {
             let c = db.columns[ins.value]
-            for i in 0..b.n {
-                let row = b.rows[c.table*WIDTH+b.active[i].to_u64()].to_u64()
-                b.stack[top*WIDTH+i] = c.cells[row].to_i64()
+            let cells = c.cells.view_of()
+            let row_base = c.table * WIDTH
+            let dst = top * WIDTH
+            for i in 0..n {
+                let row = b.rows[row_base+b.active[i].to_u64()].to_u64()
+                b.stack[dst+i] = cells[row].to_i64()
             }
             top += 1
         } else if ins.op == .Literal {
-            for i in 0..b.n { b.stack[top*WIDTH+i] = ins.value.to_i64() }
+            let dst = top * WIDTH
+            std.slice.fill(mut b.stack[dst..dst+n], ins.value.to_i64())
             top += 1
         } else {
             top -= 1
-            let right = top*WIDTH
-            let left = right-WIDTH
+            let right = top * WIDTH
+            let left = right - WIDTH
             match ins.op {
-                .Add => { for i in 0..b.n { b.stack[left+i] = b.stack[left+i]+b.stack[right+i] } },
-                .Sub => { for i in 0..b.n { b.stack[left+i] = b.stack[left+i]-b.stack[right+i] } },
-                .Mul => { for i in 0..b.n { b.stack[left+i] = b.stack[left+i]*b.stack[right+i] } },
+                .Add => { for i in 0..n { b.stack[left+i] = b.stack[left+i]+b.stack[right+i] } },
+                .Sub => { for i in 0..n { b.stack[left+i] = b.stack[left+i]-b.stack[right+i] } },
+                .Mul => { for i in 0..n { b.stack[left+i] = b.stack[left+i]*b.stack[right+i] } },
                 .Quot => {
-                    for i in 0..b.n {
+                    for i in 0..n {
                         if b.stack[right+i] == 0 { return false }
                         b.stack[left+i] = b.stack[left+i]/b.stack[right+i]
                     }
@@ -137,6 +251,18 @@ fn sql_evaluate(db: Catalog, f: Field, index: u64, mut b: Batch) -> bool {
             }
         }
     }
-    for i in 0..b.n { b.results[index*WIDTH+i] = b.stack[i] }
+    if top != 2 { return false }
+    match f.expr[last].op {
+        .Add => { for i in 0..n { b.results[out_base+i] = b.stack[i]+b.stack[WIDTH+i] } },
+        .Sub => { for i in 0..n { b.results[out_base+i] = b.stack[i]-b.stack[WIDTH+i] } },
+        .Mul => { for i in 0..n { b.results[out_base+i] = b.stack[i]*b.stack[WIDTH+i] } },
+        .Quot => {
+            for i in 0..n {
+                if b.stack[WIDTH+i] == 0 { return false }
+                b.results[out_base+i] = b.stack[i]/b.stack[WIDTH+i]
+            }
+        },
+        _ => { return false },
+    }
     true
 }

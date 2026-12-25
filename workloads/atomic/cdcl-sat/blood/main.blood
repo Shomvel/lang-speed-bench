@@ -3,16 +3,24 @@ namespace bench.cdcl_sat
 struct Solver {
     cursor: u64 = 0, conflicts: u32 = 0, originals: u64 = 0, recent: u64 = 0,
     contradiction: bool = false,
-    arena: Vec<u32> = Vec.new<u32>(), head: Vec<u32>,
-    value: Vec<u32>, level: Vec<u32>, reason: Vec<u32>, stamp: Vec<u32>, phase: Vec<u32>,
+    arena: Vec<u32>, head: Vec<u32>,
+    vals: Vec<u8>, phase: Vec<u8>,
+    level: Vec<u32>, reason: Vec<u32>, stamp: Vec<u32>,
     heap: Vec<u32>, position: Vec<u32>, score: Vec<u32>,
-    trail: Vec<u32> = Vec.new<u32>(), limits: Vec<u32> = Vec.new<u32>(),
-    learned: Vec<u32> = Vec.new<u32>(),
+    trail: Vec<u32>, limits: Vec<u32>, learned: Vec<u32>,
 }
 
 fn zeros(n: u64) -> Vec<u32> { Vec.filled(n, 0u32) }
 
-fn Solver.new(n: u64) -> Solver {
+fn find_stamped(trail: [u32], stamp: [u32], start: u64, cur_conflict: u32) -> u64 {
+    let idx = start - 1
+    while stamp[(trail[idx] / 2).to_u64()] != cur_conflict { idx -= 1 }
+    idx
+}
+
+fn Solver.new(n: u64, clauses: u64) -> Solver {
+    let arena: Vec<u32> = Vec.with_capacity(clauses * 6 + 64)
+    arena.push(0u32)
     let heap: Vec<u32> = Vec.with_capacity(n)
     let position: Vec<u32> = Vec.with_capacity(n)
     for v in 0..n {
@@ -20,16 +28,17 @@ fn Solver.new(n: u64) -> Solver {
         position.push(v.to_u32())
     }
     Solver {
-        arena: zeros(1), head: zeros(2 * n), value: zeros(n), level: zeros(n),
-        reason: zeros(n), stamp: zeros(n), phase: zeros(n), score: zeros(n),
+        arena: move arena, head: zeros(2 * n),
+        vals: Vec.filled(2 * n, 0u8), phase: Vec.filled(n, 0u8),
+        level: zeros(n), reason: zeros(n), stamp: zeros(n), score: zeros(n),
         heap: move heap, position: move position,
+        trail: Vec.with_capacity(n), limits: Vec.with_capacity(n),
+        learned: Vec.with_capacity(n),
     }
 }
 
-fn Solver.higher(s: Solver, a: u32, b: u32) -> bool {
-    let x = s.score[a.to_u64()]
-    let y = s.score[b.to_u64()]
-    x > y || (x == y && a < b)
+fn Solver.key(s: Solver, v: u32) -> u64 {
+    (s.score[v.to_u64()].to_u64() << 32) | (4294967295u64 - v.to_u64())
 }
 
 fn Solver.put(mut s: Solver, i: u64, v: u32) {
@@ -38,22 +47,36 @@ fn Solver.put(mut s: Solver, i: u64, v: u32) {
 }
 
 fn Solver.up(mut s: Solver, start: u64, v: u32) {
+    let vk = s.key(v)
     let i = start
-    while i != 0 && s.higher(v, s.heap[(i - 1) / 2]) {
-        let x = s.heap[(i - 1) / 2]
-        s.put(i, x)
-        i = (i - 1) / 2
+    while i != 0 {
+        let p = (i - 1) / 2
+        let pv = s.heap[p]
+        if vk <= s.key(pv) { break }
+        s.put(i, pv)
+        i = p
     }
     s.put(i, v)
 }
 
 fn Solver.down(mut s: Solver, start: u64, v: u32) {
+    let vk = s.key(v)
+    let n = s.heap.len()
     let i = start
-    while i * 2 + 1 < s.heap.len() {
+    while i * 2 + 1 < n {
         let j = i * 2 + 1
-        if j + 1 < s.heap.len() && s.higher(s.heap[j + 1], s.heap[j]) { j += 1 }
         let child = s.heap[j]
-        if !s.higher(child, v) { break }
+        let ck = s.key(child)
+        if j + 1 < n {
+            let right = s.heap[j + 1]
+            let rk = s.key(right)
+            if rk > ck {
+                j += 1
+                child = right
+                ck = rk
+            }
+        }
+        if ck <= vk { break }
         s.put(i, child)
         i = j
     }
@@ -66,21 +89,17 @@ fn Solver.decide(mut s: Solver) -> u32 {
         let last = s.heap.pop() ?? 0u32
         s.position[v] = 4294967295u32
         if s.heap.len() != 0 { s.down(0, last) }
-        if s.value[v] == 0 { return 2 * v.to_u32() + s.phase[v] }
+        if s.vals[2 * v] == 0u8 { return 2 * v.to_u32() + s.phase[v].to_u32() }
     }
     4294967295u32
 }
 
-fn Solver.state(s: Solver, lit: u32) -> u32 {
-    let x = s.value[(lit / 2).to_u64()]
-    if x == 0 { return 0 }
-    if x == 1 + (lit & 1) { 1u32 } else { 2u32 }
-}
-
 fn Solver.assign(mut s: Solver, lit: u32, cause: u32) {
-    let v = (lit / 2).to_u64()
-    s.value[v] = 1 + (lit & 1)
-    s.phase[v] = lit & 1
+    let li = lit.to_u64()
+    s.vals[li] = 1u8
+    s.vals[li ^ 1] = 2u8
+    let v = li / 2
+    s.phase[v] = (lit & 1).to_u8()
     s.level[v] = s.limits.len().to_u32()
     s.reason[v] = cause
     s.trail.push(lit)
@@ -88,13 +107,16 @@ fn Solver.assign(mut s: Solver, lit: u32, cause: u32) {
 
 fn Solver.rewind_to(mut s: Solver, depth: u64) {
     if s.limits.len() <= depth { return }
-    while s.trail.len() > s.limits[depth].to_u64() {
-        let v = (s.trail.pop() ?? 0u32) / 2
-        s.value[v.to_u64()] = 0
-        if s.position[v.to_u64()] == 4294967295u32 {
-            s.heap.push(v)
+    let target = s.limits[depth].to_u64()
+    while s.trail.len() > target {
+        let li = (s.trail.pop() ?? 0u32).to_u64()
+        s.vals[li] = 0u8
+        s.vals[li ^ 1] = 0u8
+        let v = li / 2
+        if s.position[v] == 4294967295u32 {
+            s.heap.push(v.to_u32())
             let end = s.heap.len() - 1
-            s.up(end, v)
+            s.up(end, v.to_u32())
         }
     }
     s.cursor = s.trail.len()
@@ -114,7 +136,7 @@ fn Solver.append_clause(mut s: Solver) -> u32 {
     s.arena.push(s.learned.len().to_u32())
     s.arena.push(0)
     s.arena.push(0)
-    for i in 0..s.learned.len() { s.arena.push(s.learned[i]) }
+    s.arena.append_copy(s.learned)
     if s.learned.len() >= 2 { s.attach(off) }
     off.to_u32()
 }
@@ -132,24 +154,27 @@ fn Solver.propagate(mut s: Solver) -> u32 {
             let next = s.arena[link].to_u64()
             let base = off + 3
             let other = s.arena[base + (1 - slot)]
-            if s.state(other) != 1 {
-                let k = 2u64
+            let other_val = s.vals[other.to_u64()]
+            if other_val != 1u8 {
                 let length = s.arena[off].to_u64()
-                while k < length && s.state(s.arena[base + k]) == 2 {
-                    k += 1
+                if length > 2 {
+                    let k = 2u64
+                    while k < length && s.vals[s.arena[base + k].to_u64()] == 2u8 {
+                        k += 1
+                    }
+                    if k < length {
+                        let fresh = s.arena[base + k].to_u64()
+                        s.arena[base + slot] = fresh.to_u32()
+                        s.arena[base + k] = lit.to_u32()
+                        if prev != 0 { s.arena[prev] = next.to_u32() }
+                        else { s.head[lit] = next.to_u32() }
+                        s.arena[link] = s.head[fresh]
+                        s.head[fresh] = watch.to_u32()
+                        watch = next
+                        continue
+                    }
                 }
-                if k < length {
-                    let fresh = s.arena[base + k].to_u64()
-                    s.arena[base + slot] = fresh.to_u32()
-                    s.arena[base + k] = lit.to_u32()
-                    if prev != 0 { s.arena[prev] = next.to_u32() }
-                    else { s.head[lit] = next.to_u32() }
-                    s.arena[link] = s.head[fresh]
-                    s.head[fresh] = watch.to_u32()
-                    watch = next
-                    continue
-                }
-                if s.state(other) == 2 { return off.to_u32() }
+                if other_val == 2u8 { return off.to_u32() }
                 s.assign(other, off.to_u32())
             }
             prev = link
@@ -161,6 +186,8 @@ fn Solver.propagate(mut s: Solver) -> u32 {
 
 fn Solver.analyze(mut s: Solver, conflict: u32) {
     s.conflicts += 1
+    let cur_conflict = s.conflicts
+    let cur_level = s.limits.len().to_u32()
     s.learned.clear()
     s.learned.push(0)
     let count = 0u64
@@ -170,25 +197,26 @@ fn Solver.analyze(mut s: Solver, conflict: u32) {
     let pivot = 0u32
     while true {
         let size = s.arena[off].to_u64()
+        let base = off + 3
         for j in 0..size {
-            let lit = s.arena[off + 3 + j]
+            let lit = s.arena[base + j]
             let v = (lit / 2).to_u64()
-            if s.level[v] == 0 || s.stamp[v] == s.conflicts { continue }
-            s.stamp[v] = s.conflicts
+            let lvl = s.level[v]
+            if lvl == 0 || s.stamp[v] == cur_conflict { continue }
+            s.stamp[v] = cur_conflict
             s.score[v] += 65536
             let pos = s.position[v]
             if pos != 4294967295u32 { s.up(pos.to_u64(), v.to_u32()) }
-            if s.level[v].to_u64() == s.limits.len() { count += 1 }
+            if lvl == cur_level { count += 1 }
             else {
                 s.learned.push(lit)
-                if s.level[v].to_u64() > back {
-                    back = s.level[v].to_u64()
+                if lvl.to_u64() > back {
+                    back = lvl.to_u64()
                     s.learned.swap(1, s.learned.len() - 1)
                 }
             }
         }
-        idx -= 1
-        while s.stamp[(s.trail[idx] / 2).to_u64()] != s.conflicts { idx -= 1 }
+        idx = find_stamped(s.trail.view_of(), s.stamp.view_of(), idx, cur_conflict)
         pivot = s.trail[idx]
         count -= 1
         if count == 0 { break }
@@ -198,7 +226,7 @@ fn Solver.analyze(mut s: Solver, conflict: u32) {
     s.rewind_to(back)
     let why = s.append_clause()
     s.assign(pivot ^ 1, why)
-    if s.conflicts % 32 == 0 {
+    if cur_conflict % 32 == 0 {
         for j in 0..s.score.len() { s.score[j] = s.score[j] >> 1 }
         let i = s.heap.len() / 2
         while i > 0 {
@@ -218,15 +246,15 @@ fn Solver.restart(mut s: Solver) {
     while src < s.arena.len() {
         let size = s.arena[src].to_u64() + 3
         if size <= 6 || src >= s.recent {
-            for j in 0..size {
-                s.arena[dst] = s.arena[src + j]
-                dst += 1
+            if dst != src {
+                std.slice.copy_within(mut s.arena.view_of_mut(), dst, src, size)
             }
+            dst += size
         }
         src += size
     }
     s.arena.truncate(dst)
-    for j in 0..s.head.len() { s.head[j] = 0 }
+    std.slice.fill(mut s.head.view_of_mut(), 0u32)
     let p = 1u64
     while p < dst {
         if s.arena[p] >= 2 { s.attach(p) }
@@ -292,7 +320,7 @@ pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {
     r.skip(input)
     let clauses = r.number(input)
     if clauses > 1000000 { return false }
-    let s = Solver.new(vars.to_u64())
+    let s = Solver.new(vars.to_u64(), clauses.to_u64())
     let seen = zeros(vars.to_u64())
     for i in 1u64..=clauses.to_u64() {
         s.learned.clear()
@@ -312,8 +340,9 @@ pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {
         if s.learned.len() == 0 { s.contradiction = true }
         else if s.learned.len() == 1 {
             let lit = s.learned[0]
-            if s.state(lit) == 2 { s.contradiction = true }
-            else if s.state(lit) == 0 { s.assign(lit, 0) }
+            let v = s.vals[lit.to_u64()]
+            if v == 2u8 { s.contradiction = true }
+            else if v == 0u8 { s.assign(lit, 0) }
         } else { let _ = s.append_clause() }
     }
     r.skip(input)
@@ -321,7 +350,7 @@ pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {
     s.originals = s.arena.len()
     if s.solve() {
         output.push_str("SAT\n")
-        for j in 0..s.value.len() { output.push(if s.value[j] == 1 { 49u8 } else { 48u8 }) }
+        for v in 0..vars.to_u64() { output.push(if s.vals[2 * v] == 1u8 { 49u8 } else { 48u8 }) }
         output.push(10u8)
     } else { output.push_str("UNSAT\n") }
     true

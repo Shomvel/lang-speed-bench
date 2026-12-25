@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 #[derive(Clone, Copy, PartialEq)]
 struct Point {
     x: i32,
@@ -43,11 +45,21 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 }
 
 // Binary t in eighths keeps the three levels of de Casteljau exact.
-fn cubic(a: i32, b: i32, c: i32, d: i32, t: f32) -> i32 {
-    let ab = lerp(a as f32, b as f32, t);
-    let bc = lerp(b as f32, c as f32, t);
-    let cd = lerp(c as f32, d as f32, t);
+fn cubic(a: f32, b: f32, c: f32, d: f32, t: f32) -> i32 {
+    let ab = lerp(a, b, t);
+    let bc = lerp(b, c, t);
+    let cd = lerp(c, d, t);
     (lerp(lerp(ab, bc, t), lerp(bc, cd, t), t) + 0.5) as i32
+}
+
+// Bit-exact floor((n + 127) / 255) for all n in 0..=65025.
+fn div255(n: u32) -> u8 {
+    let t = n + 128;
+    ((t + (t >> 8)) >> 8) as u8
+}
+
+fn over(src: u8, dst: u8, a: u32) -> u8 {
+    div255(src as u32 * a + dst as u32 * (255 - a))
 }
 
 struct Edge {
@@ -114,12 +126,14 @@ impl Canvas {
     }
 
     fn subdivide(&mut self, a: Point, b: Point, c: Point, d: Point) {
+        let (ax, bx, cx, dx) = (a.x as f32, b.x as f32, c.x as f32, d.x as f32);
+        let (ay, by, cy, dy) = (a.y as f32, b.y as f32, c.y as f32, d.y as f32);
         let mut p = a;
         for step in 1..=8 {
             let t = step as f32 * 0.125;
             let q = Point {
-                x: cubic(a.x, b.x, c.x, d.x, t),
-                y: cubic(a.y, b.y, c.y, d.y, t),
+                x: cubic(ax, bx, cx, dx, t),
+                y: cubic(ay, by, cy, dy, t),
             };
             self.add(p, q);
             p = q;
@@ -156,65 +170,101 @@ impl Canvas {
     }
 
     fn crossings(&mut self, y: u32) {
-        let mut link = self.heads[y as usize];
-        self.heads[y as usize] = 0;
+        let Self { heads, edges, active, events, .. } = self;
+        let mut link = heads[y as usize];
+        heads[y as usize] = 0;
         while link != 0 {
-            self.active.push(link - 1);
-            link = self.edges[link as usize - 1].next;
+            active.push(link - 1);
+            link = edges[link as usize - 1].next;
         }
-        self.events.clear();
+        events.clear();
+        events.reserve(active.len());
         let sy = (y * 4 + 2) as i32;
         let mut keep = 0;
-        for i in 0..self.active.len() {
-            let id = self.active[i];
-            let e = &self.edges[id as usize];
+        for i in 0..active.len() {
+            let id = active[i];
+            let e = &edges[id as usize];
             if y >= e.end {
                 continue;
             }
-            self.active[keep] = id;
+            active[keep] = id;
             keep += 1;
             let num = (e.x0 + 2) * e.dy + (sy - e.y0) * e.dx;
-            let hit = Crossing { x: (num / (4 * e.dy)) as u32, winding: e.winding };
-            let mut j = self.events.len();
-            self.events.push(hit);
-            while j > 0 && self.events[j - 1].x > hit.x {
-                self.events[j] = self.events[j - 1];
+            let hit = Crossing {
+                x: (num as u32) / ((e.dy as u32) * 4),
+                winding: e.winding,
+            };
+            let mut j = events.len();
+            events.push(hit);
+            while j > 0 && events[j - 1].x > hit.x {
+                events[j] = events[j - 1];
                 j -= 1;
             }
-            self.events[j] = hit;
+            events[j] = hit;
         }
-        self.active.truncate(keep);
+        active.truncate(keep);
     }
 
-    fn span(&mut self, y: u32, mut begin: u32, end: u32) {
+    fn span(&mut self, y: u32, begin: u32, end: u32) {
         self.left = self.left.min(begin / 64);
         self.right = self.right.max((end + 63) / 64);
-        while begin < end {
-            let x = begin / 4;
-            let stop = end.min(x * 4 + 4);
-            let index = (x / 16) * 256 + (y % 16) * 16 + x % 16;
-            self.coverage[index as usize] += (stop - begin) as u8;
-            begin = stop;
+        let ty_off = ((y % 16) * 16) as usize;
+        let px0 = begin / 4;
+        let rem0 = begin % 4;
+        let px1 = end / 4;
+        let rem1 = end % 4;
+        if px0 == px1 {
+            let idx = (px0 / 16) as usize * 256 + ty_off + (px0 % 16) as usize;
+            self.coverage[idx] += (end - begin) as u8;
+            return;
+        }
+        let mut px = px0;
+        if rem0 != 0 {
+            let idx = (px0 / 16) as usize * 256 + ty_off + (px0 % 16) as usize;
+            self.coverage[idx] += (4 - rem0) as u8;
+            px = px0 + 1;
+        }
+        while px < px1 {
+            let tile = (px / 16) as usize;
+            let tx = (px % 16) as usize;
+            let run = ((px1 - px) as usize).min(16 - tx);
+            let base = tile * 256 + ty_off + tx;
+            for c in &mut self.coverage[base..base + run] {
+                *c += 4;
+            }
+            px += run as u32;
+        }
+        if rem1 != 0 {
+            let idx = (px1 / 16) as usize * 256 + ty_off + (px1 % 16) as usize;
+            self.coverage[idx] += rem1 as u8;
         }
     }
 
-    fn blend_tiles(&mut self, band: u32, color: [u8; 4], frame: &mut [u8]) {
-        fn over(src: u8, dst: u8, a: u32) -> u8 {
-            ((src as u32 * a + dst as u32 * (255 - a) + 127) / 255) as u8
-        }
-
+    fn blend_tiles_impl<const OPAQUE: bool>(&mut self, band: u32, color: [u8; 4], frame: &mut [u8]) {
         for tile in self.left..self.right {
             for y in 0..16 {
                 let base = (tile * 256 + y * 16) as usize;
+                let samples: &mut [u8; 16] = (&mut self.coverage[base..base + 16])
+                    .try_into()
+                    .unwrap();
+                if *samples == [0u8; 16] {
+                    continue;
+                }
                 let row = ((band * 16 + y) * self.width + tile * 16) as usize * 4;
-                let samples = &mut self.coverage[base..base + 16];
-                let pixels = &mut frame[row..row + 64];
+                let pixels: &mut [u8; 64] = (&mut frame[row..row + 64]).try_into().unwrap();
                 for (sample, pixel) in samples.iter_mut().zip(pixels.chunks_exact_mut(4)) {
                     let hits = *sample;
                     if hits == 0 {
                         continue;
                     }
                     *sample = 0;
+                    if OPAQUE && hits == 16 {
+                        pixel[0] = color[0];
+                        pixel[1] = color[1];
+                        pixel[2] = color[2];
+                        pixel[3] = 255;
+                        continue;
+                    }
                     let alpha = (color[3] as u32 * hits as u32 + 8) / 16;
                     pixel[0] = over(color[0], pixel[0], alpha);
                     pixel[1] = over(color[1], pixel[1], alpha);
@@ -225,7 +275,21 @@ impl Canvas {
         }
     }
 
+    fn blend_tiles(&mut self, band: u32, color: [u8; 4], frame: &mut [u8]) {
+        if self.left >= self.right {
+            return;
+        }
+        if color[3] == 255 {
+            self.blend_tiles_impl::<true>(band, color, frame);
+        } else {
+            self.blend_tiles_impl::<false>(band, color, frame);
+        }
+    }
+
     fn rasterize(&mut self, color: [u8; 4], frame: &mut [u8]) {
+        if self.first >= self.last {
+            return;
+        }
         self.active.clear();
         self.left = self.width / 16;
         self.right = 0;
@@ -262,8 +326,7 @@ pub fn run(mode: &str, input: &[u8]) -> Result<Vec<u8>, ()> {
     }
     let mut canvas = Canvas::new(w, h);
     let bytes = (w * h * 4) as usize;
-    let mut out = Vec::with_capacity(bytes);
-    out.resize(bytes, 0);
+    let mut out = vec![0u8; bytes];
     for _ in 0..n {
         let color = r.bytes()?;
         let count = r.count()?;

@@ -169,11 +169,13 @@ fn Catalog.load(mut db: Catalog, mut r: Reader, src: [u8]) -> bool {
             let c = Column { name: label, table: t, kind, cells: Vec.with_capacity<u32>(rows) }
             let bytes = src[r.pos..r.pos+rows*4]
             r.pos += rows*4
+            let high = 0u32
             for i in 0..rows {
                 let x = std.bytes.load_u32_le(bytes, i*4)
                 c.cells.push(x)
-                if x > c.high { c.high = x }
+                if x > high { high = x }
             }
+            c.high = high
             if kind == 1 && c.high.to_u64() >= nd { return false }
             if kind == 2 && !c.index.build(c.cells, c.high) { return false }
             db.columns.push(move c)

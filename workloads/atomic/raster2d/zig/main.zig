@@ -33,11 +33,17 @@ fn lerp(a: f32, b: f32, t: f32) f32 {
     return a + (b - a) * t;
 }
 
-fn cubic(a: i32, b: i32, c: i32, d: i32, t: f32) i32 {
-    const ab = lerp(@floatFromInt(a), @floatFromInt(b), t);
-    const bc = lerp(@floatFromInt(b), @floatFromInt(c), t);
-    const cd = lerp(@floatFromInt(c), @floatFromInt(d), t);
+fn cubic(a: f32, b: f32, c: f32, d: f32, t: f32) i32 {
+    const ab = lerp(a, b, t);
+    const bc = lerp(b, c, t);
+    const cd = lerp(c, d, t);
     return @intFromFloat(lerp(lerp(ab, bc, t), lerp(bc, cd, t), t) + 0.5);
+}
+
+// Bit-exact floor((n + 127) / 255) for all n in 0..=65025.
+fn div255(n: u32) u8 {
+    const t = n + 128;
+    return @intCast((t + (t >> 8)) >> 8);
 }
 
 const Edge = struct {
@@ -113,12 +119,20 @@ const Canvas = struct {
     }
 
     fn subdivide(s: *Canvas, a: Point, b: Point, c: Point, d: Point) !void {
+        const ax: f32 = @floatFromInt(a.x);
+        const bx: f32 = @floatFromInt(b.x);
+        const cx: f32 = @floatFromInt(c.x);
+        const dx: f32 = @floatFromInt(d.x);
+        const ay: f32 = @floatFromInt(a.y);
+        const by: f32 = @floatFromInt(b.y);
+        const cy: f32 = @floatFromInt(c.y);
+        const dy: f32 = @floatFromInt(d.y);
         var p = a;
         for (1..9) |step| {
             const t = @as(f32, @floatFromInt(step)) * 0.125;
             const q = Point{
-                .x = cubic(a.x, b.x, c.x, d.x, t),
-                .y = cubic(a.y, b.y, c.y, d.y, t),
+                .x = cubic(ax, bx, cx, dx, t),
+                .y = cubic(ay, by, cy, dy, t),
             };
             try s.add(p, q);
             p = q;
@@ -159,20 +173,21 @@ const Canvas = struct {
             link = s.edges.items[link - 1].next;
         }
         s.events.clearRetainingCapacity();
+        try s.events.ensureTotalCapacity(s.allocator, s.active.items.len);
         const sy: i32 = @intCast(y * 4 + 2);
         var keep: usize = 0;
         for (s.active.items) |id| {
-            const e = s.edges.items[id];
+            const e = &s.edges.items[id];
             if (y >= e.end) continue;
             s.active.items[keep] = id;
             keep += 1;
             const num = (e.x0 + 2) * e.dy + (sy - e.y0) * e.dx;
             const hit = Crossing{
-                .x = @intCast(@divTrunc(num, 4 * e.dy)),
+                .x = @as(u32, @intCast(num)) / (@as(u32, @intCast(e.dy)) * 4),
                 .winding = e.winding,
             };
             var j = s.events.items.len;
-            try s.events.append(s.allocator, hit);
+            s.events.appendAssumeCapacity(hit);
             while (j > 0 and s.events.items[j - 1].x > hit.x) : (j -= 1) {
                 s.events.items[j] = s.events.items[j - 1];
             }
@@ -181,43 +196,79 @@ const Canvas = struct {
         s.active.shrinkRetainingCapacity(keep);
     }
 
-    fn span(s: *Canvas, y: u32, start: u32, end: u32) void {
-        s.left = @min(s.left, start / 64);
+    fn span(s: *Canvas, y: u32, begin: u32, end: u32) void {
+        s.left = @min(s.left, begin / 64);
         s.right = @max(s.right, (end + 63) / 64);
-        var begin = start;
-        while (begin < end) {
-            const x = begin / 4;
-            const stop = @min(end, x * 4 + 4);
-            const index = (x / 16) * 256 + (y % 16) * 16 + x % 16;
-            s.coverage[index] += @intCast(stop - begin);
-            begin = stop;
+        const ty_off: usize = (y % 16) * 16;
+        const px0 = begin / 4;
+        const rem0 = begin % 4;
+        const px1 = end / 4;
+        const rem1 = end % 4;
+        if (px0 == px1) {
+            const idx = (px0 / 16) * 256 + ty_off + (px0 % 16);
+            s.coverage[idx] += @intCast(end - begin);
+            return;
+        }
+        var px = px0;
+        if (rem0 != 0) {
+            const idx = (px0 / 16) * 256 + ty_off + (px0 % 16);
+            s.coverage[idx] += @intCast(4 - rem0);
+            px = px0 + 1;
+        }
+        while (px < px1) {
+            const tile: usize = px / 16;
+            const tx: usize = px % 16;
+            const run: usize = @min(px1 - px, 16 - tx);
+            const base = tile * 256 + ty_off + tx;
+            for (s.coverage[base .. base + run]) |*c| c.* += 4;
+            px += @intCast(run);
+        }
+        if (rem1 != 0) {
+            const idx = (px1 / 16) * 256 + ty_off + (px1 % 16);
+            s.coverage[idx] += @intCast(rem1);
         }
     }
 
     fn over(src: u32, dst: u32, alpha: u32) u8 {
-        return @intCast((src * alpha + dst * (255 - alpha) + 127) / 255);
+        return div255(src * alpha + dst * (255 - alpha));
     }
 
-    fn blend_tiles(s: *Canvas, band: u32, color: Color, frame: []u8) void {
-        if (s.left >= s.right) return;
+    fn blend_tiles_impl(s: *Canvas, comptime opaque_src: bool, band: u32, color: Color, frame: []u8) void {
         for (s.left..s.right) |tile| {
             for (0..16) |y| {
                 const base = tile * 256 + y * 16;
-                const row = ((band * 16 + y) * s.width + tile * 16) * 4;
                 const samples = s.coverage[base..][0..16];
+                if (std.mem.allEqual(u8, samples, 0)) continue;
+                const row = ((band * 16 + y) * s.width + tile * 16) * 4;
                 const pixels = frame[row..][0..64];
                 for (samples, 0..) |*sample, x| {
                     const hits = sample.*;
                     if (hits == 0) continue;
                     sample.* = 0;
-                    const alpha = (@as(u32, color[3]) * hits + 8) / 16;
                     const pixel = pixels[x * 4 ..][0..4];
+                    if (opaque_src and hits == 16) {
+                        pixel[0] = color[0];
+                        pixel[1] = color[1];
+                        pixel[2] = color[2];
+                        pixel[3] = 255;
+                        continue;
+                    }
+                    const alpha = (@as(u32, color[3]) * hits + 8) / 16;
                     pixel[0] = over(color[0], pixel[0], alpha);
                     pixel[1] = over(color[1], pixel[1], alpha);
                     pixel[2] = over(color[2], pixel[2], alpha);
                     pixel[3] = over(255, pixel[3], alpha);
                 }
             }
+        }
+    }
+
+    fn blend_tiles(s: *Canvas, band: u32, color: Color, frame: []u8) void {
+        if (s.left >= s.right) return;
+        if (color[3] == 255) {
+            s.blend_tiles_impl(true, band, color, frame);
+        } else {
+            s.blend_tiles_impl(false, band, color, frame);
         }
     }
 

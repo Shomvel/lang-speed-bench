@@ -26,11 +26,11 @@ struct Signature {
 };
 
 struct Function {
-    uint64_t signature;
-    uint64_t entry;
-    uint64_t nlocals;
-    uint64_t mem;
-    uint64_t table;
+    uint32_t signature;
+    uint32_t entry;
+    uint32_t nlocals;
+    uint32_t mem;
+    uint32_t table;
 };
 
 struct GlobalSlot {
@@ -65,15 +65,15 @@ struct Chunk {
 };
 
 struct Instruction {
-    uint64_t opcode;
     uint64_t arg;
-    uint64_t aux;
+    uint32_t aux;
+    uint8_t opcode;
 };
 
 struct Label {
-    uint64_t dest;
-    uint64_t height;
-    uint64_t result;
+    uint32_t dest;
+    uint32_t height;
+    uint8_t result;
 };
 
 struct Control {
@@ -86,9 +86,9 @@ struct Control {
 };
 
 struct Frame {
-    uint64_t pc;
-    uint64_t base;
-    uint64_t fid;
+    uint32_t pc;
+    uint32_t base;
+    uint32_t fid;
 };
 
 struct Value {
@@ -195,7 +195,6 @@ bool branch(std::span<const uint8_t> src, Reader &rd, Store &s, Checker &c, uint
 bool lower_body(std::span<const uint8_t> src, Reader &rd, Store &s, Checker &c, const Module &m,
                 uint64_t fid);
 uint64_t grow_memory(Store &s, uint64_t address, uint64_t delta);
-bool access_memory(Store &s, Machine &vm, uint64_t address, Instruction ins);
 bool enter_function(const Store &s, Machine &vm, uint64_t fid);
 uint64_t wasm_execute(Store &s, Machine &vm, uint64_t entry);
 bool read_type(std::span<const uint8_t> src, Reader &rd, Store &s);
@@ -213,5 +212,5 @@ uint64_t instantiate(std::span<const uint8_t> src, Reader &rd, Store &s, Checker
 void emit_word(std::vector<uint8_t> &output, uint64_t bits, uint64_t size);
 bool script_run(std::span<const uint8_t> src, Store &s, Checker &c, Machine &vm,
                 std::vector<uint8_t> &output, bool strict);
-Value wasm_numeric(uint64_t opcode, uint64_t lhs, uint64_t rhs);
+Value wasm_numeric(uint8_t opcode, uint64_t lhs, uint64_t rhs);
 } // namespace mini_wasm

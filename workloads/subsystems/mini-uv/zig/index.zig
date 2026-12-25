@@ -2,64 +2,57 @@ const std = @import("std");
 const Version = @import("semver.zig").Version;
 const Interval = @import("semver.zig").Interval;
 const Allocator = std.mem.Allocator;
-const List = std.ArrayList;
+const List = std.ArrayListUnmanaged;
 
 pub const Span = struct {
-    start: usize,
-    end: usize,
+    start: u32,
+    end: u32,
     pub fn get(s: Span, input: []const u8) []const u8 {
         return input[s.start..s.end];
     }
 };
-pub const Edge = struct { name: Span, req: Span, pkg: usize = 0, allowed: u64 = 0 };
+pub const Edge = struct { name: Span, req: Span, pkg: u32 = 0, allowed: u64 = 0 };
 pub const Release = struct { text: Span, version: Version, edges: Span };
 pub const Project = struct { name: Span, version: Span, edges: Span };
 pub const Package = struct {
     name: Span,
     releases: Span,
-
-    pub fn universe(p: Package) u64 {
-        return (@as(u64, 2) << @intCast(p.releases.end - p.releases.start)) - 1;
-    }
+    universe: u64,
 };
 
 pub const Index = struct {
-    packages: List(Package),
-    releases: List(Release),
-    edges: List(Edge),
-    projects: List(Project),
+    packages: List(Package) = .{},
+    releases: List(Release) = .{},
+    edges: List(Edge) = .{},
+    projects: List(Project) = .{},
 
-    pub fn deinit(db: *Index) void {
-        db.packages.deinit();
-        db.releases.deinit();
-        db.edges.deinit();
-        db.projects.deinit();
+    pub fn deinit(db: *Index, a: Allocator) void {
+        db.packages.deinit(a);
+        db.releases.deinit(a);
+        db.edges.deinit(a);
+        db.projects.deinit(a);
     }
 
     pub fn parse(a: Allocator, input: []const u8) !Index {
-        var db = Index{
-            .packages = List(Package).init(a),
-            .releases = List(Release).init(a),
-            .edges = List(Edge).init(a),
-            .projects = List(Project).init(a),
-        };
-        errdefer db.deinit();
+        if (input.len > std.math.maxInt(u32)) return error.BadIndex;
+        var db = Index{};
+        errdefer db.deinit(a);
         var r = Reader{ .input = input };
         try r.need('[');
         try r.need('[');
         const budget = @min(input.len, 24 << 20);
-        try db.packages.ensureTotalCapacityPrecise(budget / 512);
-        try db.releases.ensureTotalCapacityPrecise(budget / 96);
-        try db.edges.ensureTotalCapacityPrecise(budget / 24);
+        try db.packages.ensureTotalCapacityPrecise(a, budget / 512);
+        try db.releases.ensureTotalCapacityPrecise(a, budget / 96);
+        try db.edges.ensureTotalCapacityPrecise(a, budget / 24);
         while (!r.eat(']')) {
             if (db.packages.items.len != 0) try r.need(',');
-            try r.package(&db);
+            try r.package(a, &db);
         }
         try r.need(',');
         try r.need('[');
         while (!r.eat(']')) {
             if (db.projects.items.len != 0) try r.need(',');
-            try r.project(&db);
+            try r.project(a, &db);
         }
         try r.need(']');
         if (r.pos != input.len or db.packages.items.len == 0 or db.projects.items.len == 0) return error.BadIndex;
@@ -67,26 +60,42 @@ pub const Index = struct {
         return db;
     }
 
-    fn link(db: *Index, input: []const u8) !void {
-        for (db.edges.items) |*edge| {
+    fn linkSpan(db: *Index, input: []const u8, deps: Span) !void {
+        var low_bound: usize = 0;
+        const npkgs = db.packages.items.len;
+        for (db.edges.items[deps.start..deps.end]) |*edge| {
             const target = edge.name.get(input);
-            var low: usize = 0;
-            var high = db.packages.items.len;
+            var low = low_bound;
+            var high = npkgs;
             while (low < high) {
-                const mid = (low + high) / 2;
+                const mid = low + (high - low) / 2;
                 if (std.mem.lessThan(u8, db.packages.items[mid].name.get(input), target)) low = mid + 1 else high = mid;
             }
-            if (low == db.packages.items.len) return error.BadEdge;
+            if (low == npkgs) return error.BadEdge;
             const p = db.packages.items[low];
             if (!std.mem.eql(u8, p.name.get(input), target)) return error.BadEdge;
-            edge.pkg = low;
-            const interval = try Interval.parse(edge.req.get(input));
-            for (p.releases.start..p.releases.end) |i| {
-                if (interval.contains(db.releases.items[i].version)) {
-                    edge.allowed |= @as(u64, 2) << @intCast(i - p.releases.start);
+            edge.pkg = @intCast(low);
+            low_bound = low + 1;
+            const req = edge.req.get(input);
+            if (std.mem.eql(u8, req, "*")) {
+                edge.allowed = p.universe ^ 1;
+                continue;
+            }
+            const interval = try Interval.parse(req);
+            var mask: u64 = 0;
+            for (db.releases.items[p.releases.start..p.releases.end], 0..) |rel, off| {
+                if (!rel.version.less(interval.hi)) break;
+                if (!rel.version.less(interval.lo)) {
+                    mask |= @as(u64, 2) << @intCast(off);
                 }
             }
+            edge.allowed = mask;
         }
+    }
+
+    fn link(db: *Index, input: []const u8) !void {
+        for (db.releases.items) |r| try db.linkSpan(input, r.edges);
+        for (db.projects.items) |p| try db.linkSpan(input, p.edges);
     }
 };
 
@@ -105,19 +114,20 @@ const Reader = struct {
     fn token(r: *Reader, comptime kind: enum { name, text }) !Span {
         try r.need('"');
         const start = r.pos;
-        while (r.pos < r.input.len and r.input[r.pos] != '"') {
-            const c = r.input[r.pos];
+        for (r.input[start..], 0..) |c, off| {
+            if (c == '"') {
+                if (off == 0) return error.BadToken;
+                const end = start + off;
+                r.pos = end + 1;
+                return .{ .start = @intCast(start), .end = @intCast(end) };
+            }
             if (kind == .name) {
                 if (!std.ascii.isAlphanumeric(c) and c != '_' and c != '-') return error.BadName;
             } else if (c < 33 or c > 126 or c == '\\') return error.BadToken;
-            r.pos += 1;
         }
-        const end = r.pos;
-        if (start == end) return error.BadToken;
-        try r.need('"');
-        return .{ .start = start, .end = end };
+        return error.BadToken;
     }
-    fn dependencies(r: *Reader, db: *Index, owner: []const u8) !Span {
+    fn dependencies(r: *Reader, a: Allocator, db: *Index, owner: []const u8) !Span {
         const start = db.edges.items.len;
         try r.need('[');
         while (!r.eat(']')) {
@@ -131,11 +141,11 @@ const Reader = struct {
             try r.need(',');
             const req = try r.token(.text);
             try r.need(']');
-            try db.edges.append(.{ .name = target, .req = req });
+            try db.edges.append(a, .{ .name = target, .req = req });
         }
-        return .{ .start = start, .end = db.edges.items.len };
+        return .{ .start = @intCast(start), .end = @intCast(db.edges.items.len) };
     }
-    fn package(r: *Reader, db: *Index) !void {
+    fn package(r: *Reader, a: Allocator, db: *Index) !void {
         try r.need('[');
         const key = try r.token(.name);
         const owner = key.get(r.input);
@@ -152,23 +162,29 @@ const Reader = struct {
             const v = try Version.parse(text.get(r.input));
             if (n != 0 and !db.releases.getLast().version.less(v)) return error.BadVersion;
             try r.need(',');
-            const edges = try r.dependencies(db, owner);
+            const edges = try r.dependencies(a, db, owner);
             try r.need(']');
-            try db.releases.append(.{ .text = text, .version = v, .edges = edges });
+            try db.releases.append(a, .{ .text = text, .version = v, .edges = edges });
         }
         try r.need(']');
-        if (start == db.releases.items.len) return error.BadIndex;
-        try db.packages.append(.{ .name = key, .releases = .{ .start = start, .end = db.releases.items.len } });
+        const end = db.releases.items.len;
+        if (start == end) return error.BadIndex;
+        const universe = (@as(u64, 2) << @intCast(end - start)) - 1;
+        try db.packages.append(a, .{
+            .name = key,
+            .releases = .{ .start = @intCast(start), .end = @intCast(end) },
+            .universe = universe,
+        });
     }
-    fn project(r: *Reader, db: *Index) !void {
+    fn project(r: *Reader, a: Allocator, db: *Index) !void {
         try r.need('[');
         const key = try r.token(.name);
         try r.need(',');
         const version = try r.token(.text);
         _ = try Version.parse(version.get(r.input));
         try r.need(',');
-        const edges = try r.dependencies(db, "");
+        const edges = try r.dependencies(a, db, "");
         try r.need(']');
-        try db.projects.append(.{ .name = key, .version = version, .edges = edges });
+        try db.projects.append(a, .{ .name = key, .version = version, .edges = edges });
     }
 };

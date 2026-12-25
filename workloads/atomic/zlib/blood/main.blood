@@ -4,24 +4,66 @@ struct Bits {
     pos: u64 = 0, word: u64 = 0, have: u64 = 0, ok: bool = true,
 }
 
-fn Bits.peek(mut b: Bits, src: [u8], n: u64) -> u64 {
-    while b.have < n && b.pos < src.len() {
-        b.word = b.word | (src[b.pos].to_u64() << b.have)
-        b.pos += 1
-        b.have += 8
+fn Bits.refill(mut b: Bits, src: [u8]) {
+    if b.pos + 8 <= src.len() {
+        b.word = b.word | (std.bytes.load_u64_le(src, b.pos) << b.have)
+        b.pos += (63 - b.have) >> 3
+        b.have = b.have | 56
+    } else {
+        while b.have < 56 && b.pos < src.len() {
+            b.word = b.word | (src[b.pos].to_u64() << b.have)
+            b.pos += 1
+            b.have += 8
+        }
     }
+}
+
+fn Bits.peek_raw(b: Bits, n: u64) -> u64 {
     b.word & ((1u64 << n) - 1)
 }
 
-fn Bits.take(mut b: Bits, src: [u8], n: u64) -> u64 {
-    let v = b.peek(src, n)
-    if n > b.have { b.ok = false; return 0 }
+fn Bits.drop_raw(mut b: Bits, n: u64) {
+    if n > b.have {
+        b.ok = false
+        b.have = 0
+        b.word = 0
+        return
+    }
     b.word = b.word >> n
     b.have -= n
+}
+
+fn Bits.take_raw(mut b: Bits, n: u64) -> u64 {
+    let v = b.peek_raw(n)
+    b.drop_raw(n)
     v
 }
 
-fn huff_build(mut table: Vec<u32>, lens: [u8], codes: bool) -> bool {
+fn Bits.take(mut b: Bits, src: [u8], n: u64) -> u64 {
+    if b.have < n { b.refill(src) }
+    b.take_raw(n)
+}
+
+fn Bits.align_and_rewind(mut b: Bits) {
+    let skip = b.have & 7
+    b.word = b.word >> skip
+    b.have -= skip
+    b.pos -= b.have >> 3
+    b.have = 0
+    b.word = 0
+}
+
+fn Bits.rewind(mut b: Bits) {
+    b.pos -= b.have >> 3
+    b.have = b.have & 7
+}
+
+struct Huff {
+    primary: [u32; 512] = [0u32; 512],
+    secondary: Vec<u32>,
+}
+
+fn Huff.build(mut h: Huff, lens: [u8], codes: bool) -> bool {
     let count = [0u64; 16]
     let next = [0u64; 16]
     let rev = [0u64; 288]
@@ -37,14 +79,7 @@ fn huff_build(mut table: Vec<u32>, lens: [u8], codes: bool) -> bool {
     if space != 0 && (codes || !(space == 32768 || (space == 16384 && count[1] == 1))) {
         return false
     }
-    // Discard the previous suffixes and reset every primary slot, including
-    // holes in a singleton or empty distance alphabet.
-    if table.len() == 0 {
-        table = Vec.filled(512, 0u32)
-    } else {
-        table.truncate(512)
-        std.slice.fill(mut table.view_of_mut(), 0u32)
-    }
+    std.slice.fill(mut h.primary[0..512], 0u32)
     for s in 0..lens.len() {
         let n = lens[s].to_u64()
         if n == 0 { continue }
@@ -53,54 +88,60 @@ fn huff_build(mut table: Vec<u32>, lens: [u8], codes: bool) -> bool {
         let r = 0u64
         for _ in 0..n { r = r * 2 + (c & 1); c = c >> 1 }
         rev[s] = r
-        if n > 9 && table[r & 511] < (n - 9).to_u32() {
-            table[r & 511] = (n - 9).to_u32()
+        if n > 9 && h.primary[r & 511] < (n - 9).to_u32() {
+            h.primary[r & 511] = (n - 9).to_u32()
         }
     }
-    let end = 512u64
+    let end = 0u64
     for i in 0u64..512u64 {
-        let width = table[i].to_u64()
+        let width = h.primary[i].to_u64()
         if width == 0 { continue }
-        table[i] = ((end << 8) | (16u64 + width)).to_u32()
+        h.primary[i] = ((end << 8) | (16u64 + width)).to_u32()
         end += 1u64 << width
     }
-    if end > 512 {
-        table.reserve(end - 512)
-        while table.len() < end { table.push(0u32) }
+    h.secondary.clear()
+    if end > 0 {
+        h.secondary.reserve(end)
+        for _ in 0u64..end { h.secondary.push(0u32) }
     }
     for s in 0..lens.len() {
         let n = lens[s].to_u64()
         if n == 0 { continue }
         let idx = rev[s]
-        let base = 0u64
-        let size = 512u64
-        if n > 9 {
-            let v = table[idx & 511].to_u64()
-            base = v >> 8
-            size = 1u64 << (v & 15)
+        if n <= 9 {
+            let entry = ((s << 8) | n).to_u32()
+            while idx < 512 {
+                h.primary[idx] = entry
+                idx += 1u64 << n
+            }
+        } else {
+            let v = h.primary[idx & 511].to_u64()
+            let base = v >> 8
+            let size = 1u64 << (v & 15)
             n -= 9
             idx = idx >> 9
-        }
-        while idx < size {
-            table[base + idx] = ((s << 8) | n).to_u32()
-            idx += 1u64 << n
+            let entry = ((s << 8) | n).to_u32()
+            while idx < size {
+                h.secondary[base + idx] = entry
+                idx += 1u64 << n
+            }
         }
     }
     true
 }
 
-fn symbol(mut b: Bits, src: [u8], table: [u32]) -> u64 {
-    let v = table[b.peek(src, 9)].to_u64()
+fn Huff.decode(h: Huff, mut b: Bits) -> u64 {
+    let v = h.primary[b.word & 511].to_u64()
     if (v & 16) != 0 {
-        let _ = b.take(src, 9)
-        v = table[(v >> 8) + b.peek(src, v & 15)].to_u64()
+        b.drop_raw(9)
+        v = h.secondary[(v >> 8) + b.peek_raw(v & 15)].to_u64()
     }
     if v == 0 { b.ok = false }
-    let _ = b.take(src, v & 15)
+    b.drop_raw(v & 15)
     v >> 8
 }
 
-fn trees(mut b: Bits, src: [u8], kind: u64, mut lit: Vec<u32>, mut dist: Vec<u32>) -> bool {
+fn trees(mut b: Bits, src: [u8], kind: u64, mut lit: Huff, mut dist: Huff, mut code: Huff) -> bool {
     let lens = [0u8; 320]
     let nl = 288u64
     let nd = 32u64
@@ -118,34 +159,37 @@ fn trees(mut b: Bits, src: [u8], kind: u64, mut lit: Vec<u32>, mut dist: Vec<u32
         if !b.ok || nl > 286 || nd > 30 { return false }
         let cl = [0u8; 19]
         for i in 0..nc { cl[order[i]] = b.take(src, 3).to_u8() }
-        let code: Vec<u32> = Vec.new()
-        if !b.ok || !huff_build(mut code, cl, true) { return false }
+        if !b.ok || !code.build(cl, true) { return false }
         let i = 0u64
         while i < nl + nd {
-            let v = symbol(mut b, src, code)
+            b.refill(src)
+            let v = code.decode(mut b)
             let rep = 1u64
             if !b.ok || (v == 16 && i == 0) { return false }
-            if v == 16 { rep = b.take(src, 2) + 3; v = lens[i-1].to_u64() }
-            else if v == 17 { rep = b.take(src, 3) + 3; v = 0 }
-            else if v == 18 { rep = b.take(src, 7) + 11; v = 0 }
+            if v == 16 { rep = b.take_raw(2) + 3; v = lens[i-1].to_u64() }
+            else if v == 17 { rep = b.take_raw(3) + 3; v = 0 }
+            else if v == 18 { rep = b.take_raw(7) + 11; v = 0 }
             if !b.ok || i + rep > nl + nd { return false }
             std.slice.fill(mut lens[i..i+rep], v.to_u8())
             i += rep
         }
     }
-    lens[256] != 0 && huff_build(mut lit, lens[0..nl], false) &&
-        huff_build(mut dist, lens[nl..nl+nd], false)
+    lens[256] != 0 && lit.build(lens[0..nl], false) &&
+        dist.build(lens[nl..nl+nd], false)
 }
 
-fn inflate_block(mut b: Bits, src: [u8], lit: [u32], dist: [u32], mut output: [u8], mut cursor: u64) -> bool {
-    let lengths: [u64; 29] = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258]
-    let distances: [u64; 30] = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577]
+fn inflate_block(mut b: Bits, src: [u8], lit: Huff, dist: Huff, mut output: [u8], mut cursor: u64) -> bool {
+    let length_base: [u64; 29] = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258]
+    let length_extra: [u64; 29] = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0]
+    let dist_base: [u64; 30] = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577]
+    let dist_extra: [u64; 30] = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13]
     let pos = cursor
     loop {
-        let s = symbol(mut b, src, lit)
+        b.refill(src)
+        let s = lit.decode(mut b)
         if !b.ok { return false }
         if s < 256 {
-            if pos == output.len() { return false }
+            if pos >= output.len() { return false }
             output[pos] = s.to_u8()
             pos += 1
             continue
@@ -153,13 +197,28 @@ fn inflate_block(mut b: Bits, src: [u8], lit: [u32], dist: [u32], mut output: [u
         if s == 256 { cursor = pos; return true }
         if s > 285 { return false }
         let k = s - 257
-        let n = lengths[k] + b.take(src, if k < 8 || k == 28 { 0u64 } else { k / 4 - 1 })
-        let d = symbol(mut b, src, dist)
+        let n = length_base[k] + b.take_raw(length_extra[k])
+        let d = dist.decode(mut b)
         if d > 29 { return false }
-        let back = distances[d] + b.take(src, if d < 4 { 0u64 } else { d / 2 - 1 })
+        let back = dist_base[d] + b.take_raw(dist_extra[d])
+        if !b.ok || back > pos || n > output.len() - pos { return false }
         let stop = pos + n
-        if !b.ok || back > pos || stop > output.len() { return false }
-        for i in pos..stop { output[i] = output[i - back] }
+        if back >= n {
+            std.slice.copy_within(mut output, pos, pos - back, n)
+        } else if back == 1 {
+            let byte = output[pos - 1]
+            std.slice.fill(mut output[pos..stop], byte)
+        } else {
+            let chunk = back
+            let written = 0u64
+            while written < n {
+                let step = n - written
+                if chunk < step { step = chunk }
+                std.slice.copy_within(mut output, pos + written, pos - back, step)
+                written += step
+                chunk *= 2
+            }
+        }
         pos = stop
     }
 }
@@ -183,29 +242,32 @@ fn crc32(data: [u8]) -> u32 {
 fn inflate_blocks(src: [u8], mut output: [u8]) -> bool {
     let n = output.len()
     let b = Bits {}
-    let lit: Vec<u32> = Vec.new()
-    let dist: Vec<u32> = Vec.new()
+    let lit = Huff { secondary: Vec.new() }
+    let dist = Huff { secondary: Vec.new() }
+    let code = Huff { secondary: Vec.new() }
     let pos = 0u64
     loop {
         let last = b.take(src, 1)
         let kind = b.take(src, 2)
         if !b.ok { return false }
         if kind == 0 {
-            let align = b.have % 8
-            let _ = b.take(src, align)
-            let count = b.take(src, 16)
-            if (count ^ b.take(src, 16)) != 65535 || !b.ok || b.have != 0 ||
-                count > n - pos || count > src.len() - b.pos { return false }
+            b.align_and_rewind()
+            if src.len() - b.pos < 4 { return false }
+            let count = std.bytes.load_u16_le(src, b.pos).to_u64()
+            let ncount = std.bytes.load_u16_le(src, b.pos + 2).to_u64()
+            b.pos += 4
+            if (count ^ ncount) != 65535 || count > n - pos || count > src.len() - b.pos { return false }
             let _ = std.slice.copy_from(mut output[pos..pos+count], src[b.pos..b.pos+count])
             b.pos += count
             pos += count
         } else {
-            if kind == 3 || !trees(mut b, src, kind, mut lit, mut dist) { return false }
+            if kind == 3 || !trees(mut b, src, kind, mut lit, mut dist, mut code) { return false }
             if !inflate_block(mut b, src, lit, dist, mut output, mut pos) { return false }
         }
         if last != 0 { break }
     }
-    b.pos == src.len() && b.have < 8 && pos == n
+    b.rewind()
+    b.pos == src.len() && pos == n
 }
 
 fn inflate_gzip(input: [u8], mut output: Vec<u8>) -> bool {

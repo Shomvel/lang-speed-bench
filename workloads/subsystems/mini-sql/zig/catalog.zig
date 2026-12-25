@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 pub const A = std.mem.Allocator;
 pub const Text = []const u8;
 pub const List = std.ArrayListUnmanaged;
@@ -146,10 +147,14 @@ pub const Catalog = struct {
                 errdefer col.deinit(a);
                 const bytes = r.data[0 .. rows * 4];
                 r.data = r.data[bytes.len..];
-                for (col.cells, 0..) |*v, i| {
-                    v.* = std.mem.readInt(u32, bytes[i * 4 ..][0..4], .little);
-                    col.high = @max(col.high, v.*);
+                if (comptime builtin.cpu.arch.endian() == .little) {
+                    @memcpy(std.mem.sliceAsBytes(col.cells), bytes);
+                } else {
+                    for (col.cells, 0..) |*v, i| {
+                        v.* = std.mem.readInt(u32, bytes[i * 4 ..][0..4], .little);
+                    }
                 }
+                col.high = std.mem.max(u32, col.cells);
                 if (kind == 1 and col.high >= nd) return bad;
                 if (kind == 2) try col.index.build(a, col.cells, col.high);
                 try db.columns.append(a, col);

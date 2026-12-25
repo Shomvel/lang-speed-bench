@@ -4,8 +4,8 @@ use super::index::{Index, Project, Span};
 use super::trail::{Term, Trail, NONE};
 
 struct Link {
-    clause: usize,
-    previous: usize,
+    clause: u32,
+    previous: u32,
 }
 
 pub(super) struct Solver<'a> {
@@ -14,8 +14,9 @@ pub(super) struct Solver<'a> {
     clauses: Vec<Span>,
     terms: Vec<Term>,
     links: Vec<Link>,
-    heads: Vec<usize>,
-    pending: Vec<usize>,
+    heads: Vec<u32>,
+    pending: Vec<u32>,
+    conflict: Vec<Term>,
 }
 
 impl<'a> Solver<'a> {
@@ -28,36 +29,37 @@ impl<'a> Solver<'a> {
             links: Vec::new(),
             heads: vec![NONE; db.packages.len()],
             pending: Vec::new(),
+            conflict: Vec::new(),
         }
     }
 
     fn add(&mut self, terms: &[Term]) {
-        let clause = self.clauses.len();
-        let start = self.terms.len();
+        let clause = self.clauses.len() as u32;
+        let start = self.terms.len() as u32;
         for &term in terms {
-            let p = term.pkg;
-            if term.mask == self.db.packages[p].universe() {
+            let p = term.pkg as usize;
+            if term.mask == self.db.packages[p].universe {
                 continue;
             }
             self.links.push(Link {
                 clause,
                 previous: self.heads[p],
             });
-            self.heads[p] = self.terms.len();
+            self.heads[p] = self.terms.len() as u32;
             self.terms.push(term);
         }
         self.clauses.push(Span {
             start,
-            end: self.terms.len(),
+            end: self.terms.len() as u32,
         });
         self.pending.push(clause);
     }
 
-    fn assign(&mut self, pkg: usize, allowed: u64, cause: usize) {
+    fn assign(&mut self, pkg: u32, allowed: u64, cause: u32) {
         self.trail.assign(pkg, allowed, cause);
-        let mut cursor = self.heads[pkg];
+        let mut cursor = self.heads[pkg as usize];
         while cursor != NONE {
-            let link = &self.links[cursor];
+            let link = &self.links[cursor as usize];
             self.pending.push(link.clause);
             cursor = link.previous;
         }
@@ -65,11 +67,12 @@ impl<'a> Solver<'a> {
 
     // All terms true => conflict. Exactly one inconclusive term => force
     // its complement. An impossible term makes the clause irrelevant.
-    fn propagate(&mut self, clause: usize) -> bool {
-        let span = self.clauses[clause];
+    fn propagate(&mut self, clause: u32) -> bool {
+        let span = self.clauses[clause as usize];
+        let domains = &self.trail.domains;
         let mut unit = None;
-        for &term in &self.terms[span.start..span.end] {
-            let m = self.trail.domains[term.pkg];
+        for &term in &self.terms[span.range()] {
+            let m = domains[term.pkg as usize];
             if m & term.mask == 0 {
                 return true;
             }
@@ -81,7 +84,8 @@ impl<'a> Solver<'a> {
             }
         }
         if let Some(term) = unit {
-            self.assign(term.pkg, self.trail.domains[term.pkg] & !term.mask, clause);
+            let remain = domains[term.pkg as usize] & !term.mask;
+            self.assign(term.pkg, remain, clause);
             true
         } else {
             false
@@ -91,103 +95,112 @@ impl<'a> Solver<'a> {
     /// Resolve with the cause of the latest satisfier. On the pivot package
     /// retain the union: the cause might have removed only *part* of the
     /// complement. For other common packages both conditions must hold.
-    fn derive(&self, conflict: &mut Vec<Term>, pivot: usize, cause: usize) -> Result<(), ()> {
-        let span = self.clauses[cause];
+    fn derive(&mut self, pivot: u32, cause: u32) -> Result<(), ()> {
+        let span = self.clauses[cause as usize];
         let mut found = false;
-        for &t in &self.terms[span.start..span.end] {
+        for &t in &self.terms[span.range()] {
             if t.pkg == pivot {
                 found = true;
-            }
-            if let Some(old) = conflict.iter_mut().find(|x| x.pkg == t.pkg) {
-                if t.pkg == pivot {
-                    old.mask |= t.mask;
-                } else {
-                    old.mask &= t.mask;
+                if let Some(pos) = self.conflict.iter().position(|x| x.pkg == pivot) {
+                    self.conflict[pos].mask |= t.mask;
+                    if self.conflict[pos].mask == self.db.packages[pivot as usize].universe {
+                        self.conflict.remove(pos);
+                    }
+                } else if t.mask != self.db.packages[pivot as usize].universe {
+                    self.conflict.push(t);
                 }
+                continue;
+            }
+            if let Some(old) = self.conflict.iter_mut().find(|x| x.pkg == t.pkg) {
+                old.mask &= t.mask;
             } else {
-                conflict.push(t);
+                self.conflict.push(t);
             }
         }
         if !found {
             return Err(());
         }
-        conflict.retain(|t| t.mask != self.db.packages[t.pkg].universe());
         Ok(())
     }
 
-    fn resolve_conflict(&mut self, clause: usize) -> Result<bool, ()> {
-        let span = self.clauses[clause];
-        let mut conflict = self.terms[span.start..span.end].to_vec();
+    fn resolve_conflict(&mut self, clause: u32) -> Result<bool, ()> {
+        let span = self.clauses[clause as usize];
+        self.conflict.clear();
+        self.conflict.extend_from_slice(&self.terms[span.range()]);
         let mut derived = false;
         loop {
-            if conflict.is_empty() {
+            if self.conflict.is_empty() {
                 return Ok(false);
             }
-            let mut latest = 0;
+            let mut latest = 0u32;
             let mut pivot = NONE;
-            let mut previous = 0;
-            for &term in &conflict {
+            let mut previous = 0u32;
+            for &term in &self.conflict {
                 let idx = self.trail.satisfier(term)?;
                 if pivot == NONE || idx > latest {
                     if pivot != NONE {
-                        previous = previous.max(self.trail.history[latest].level);
+                        previous = previous.max(self.trail.history[latest as usize].level);
                     }
                     latest = idx;
                     pivot = term.pkg;
                 } else {
-                    previous = previous.max(self.trail.history[idx].level);
+                    previous = previous.max(self.trail.history[idx as usize].level);
                 }
             }
-            let last = self.trail.history[latest];
+            let last = self.trail.history[latest as usize];
             if previous < last.level {
                 self.trail.backtrack(previous);
+                let nclauses = self.clauses.len() as u32;
                 self.pending.clear();
-                self.pending.extend(0..self.clauses.len());
+                self.pending
+                    .reserve(nclauses as usize + usize::from(derived));
+                self.pending.extend(0..nclauses);
                 if derived {
+                    let conflict = std::mem::take(&mut self.conflict);
                     self.add(&conflict);
+                    self.conflict = conflict;
                 }
                 return Ok(true);
             }
             if last.cause == NONE {
                 return Err(());
             }
-            self.derive(&mut conflict, pivot, last.cause)?;
+            self.derive(pivot, last.cause)?;
             derived = true;
         }
     }
 
-    fn decide(&mut self, p: usize) {
+    fn decide(&mut self, p: u32) {
         let version = self.trail.highest(p);
         let bit = 2u64 << version;
-        if self.trail.domains[p] != bit {
+        let idx = p as usize;
+        if self.trail.domains[idx] != bit {
             self.trail.level += 1;
             self.assign(p, bit, NONE);
         }
         // Materialized release constraints remain true across backjumps.
-        if self.trail.expanded[p] & bit != 0 {
+        if self.trail.expanded[idx] & bit != 0 {
             return;
         }
-        self.trail.expanded[p] |= bit;
-        let idx = self.db.packages[p].releases.start + version;
-        let deps = self.db.releases[idx].edges;
-        for i in deps.start..deps.end {
-            let e = self.db.edges[i];
+        self.trail.expanded[idx] |= bit;
+        let rel = (self.db.packages[idx].releases.start + version) as usize;
+        let deps = self.db.releases[rel].edges;
+        for e in &self.db.edges[deps.range()] {
             self.add(&[
                 Term { pkg: p, mask: bit },
                 Term {
                     pkg: e.pkg,
-                    mask: self.db.packages[e.pkg].universe() ^ e.allowed,
+                    mask: self.db.packages[e.pkg as usize].universe ^ e.allowed,
                 },
             ]);
         }
     }
 
     pub fn solve(&mut self, project: &Project) -> Result<bool, ()> {
-        for i in project.edges.start..project.edges.end {
-            let e = self.db.edges[i];
+        for e in &self.db.edges[project.edges.range()] {
             self.add(&[Term {
                 pkg: e.pkg,
-                mask: self.db.packages[e.pkg].universe() ^ e.allowed,
+                mask: self.db.packages[e.pkg as usize].universe ^ e.allowed,
             }]);
         }
         loop {

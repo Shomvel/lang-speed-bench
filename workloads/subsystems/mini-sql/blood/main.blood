@@ -6,21 +6,21 @@ fn sql_execute(db: Catalog, src: [u8], q: Query, mut p: Plan, mut b: Batch, mut 
         if !sql_build(db, src, p.scans[table], mut p.joins[i], mut b) { return false }
     }
     let groups = Groups {}
-    if p.keys.len() == 0 {
-        groups.rows.push(Group {})
-        groups.slots[0] = 1
-    }
+    groups.init(p, q)
     let scan = p.scans[p.base]
     let i = scan.first
     while i < scan.after {
         sql_scan(db, src, scan, i, mut b)
         i += WIDTH
-        for j in 0..p.joins.len() { sql_probe(db, p.joins[j], mut b) }
+        for j in 0..p.joins.len() {
+            if b.n == 0 { break }
+            sql_probe(db, p.joins[j], mut b)
+        }
         if b.n == 0 { continue }
         for k in 0..q.fields.len() {
             if !sql_evaluate(db, q.fields[k], k, mut b) { return false }
         }
-        sql_aggregate(mut groups, p, q, b)
+        sql_aggregate(mut groups, p, b)
     }
     groups.render(db, src, p, q, mut out)
 }

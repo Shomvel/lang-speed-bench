@@ -1,14 +1,18 @@
 use super::semver::{Interval, Version};
+use std::ops::Range;
 
 #[derive(Clone, Copy)]
 pub(super) struct Span {
-    pub start: usize,
-    pub end: usize,
+    pub start: u32,
+    pub end: u32,
 }
 
 impl Span {
     pub fn get(self, input: &[u8]) -> &[u8] {
-        &input[self.start..self.end]
+        &input[self.start as usize..self.end as usize]
+    }
+    pub fn range(self) -> Range<usize> {
+        self.start as usize..self.end as usize
     }
 }
 
@@ -16,7 +20,7 @@ impl Span {
 pub(super) struct Edge {
     name: Span,
     req: Span,
-    pub pkg: usize,
+    pub pkg: u32,
     pub allowed: u64,
 }
 
@@ -29,13 +33,8 @@ pub(super) struct Release {
 pub(super) struct Package {
     pub name: Span,
     pub releases: Span,
-}
-
-impl Package {
     // Bit zero means "not installed"; each following bit is a stable release.
-    pub fn universe(&self) -> u64 {
-        (2u64 << (self.releases.end - self.releases.start)) - 1
-    }
+    pub universe: u64,
 }
 
 pub(super) struct Project {
@@ -77,21 +76,24 @@ impl Reader<'_> {
     fn token(&mut self, valid: impl Fn(u8) -> bool) -> Result<Span, ()> {
         self.need(b'"')?;
         let start = self.pos;
-        while let Some(&b) = self.input.get(self.pos) {
+        let tail = &self.input[start..];
+        for (len, &b) in tail.iter().enumerate() {
             if b == b'"' {
-                break;
+                if len == 0 {
+                    return Err(());
+                }
+                let end = start + len;
+                self.pos = end + 1;
+                return Ok(Span {
+                    start: start as u32,
+                    end: end as u32,
+                });
             }
             if !valid(b) {
                 return Err(());
             }
-            self.pos += 1;
         }
-        let end = self.pos;
-        if start == end {
-            return Err(());
-        }
-        self.need(b'"')?;
-        Ok(Span { start, end })
+        Err(())
     }
 
     fn name(&mut self) -> Result<Span, ()> {
@@ -128,8 +130,8 @@ impl Reader<'_> {
             });
         }
         Ok(Span {
-            start,
-            end: db.edges.len(),
+            start: start as u32,
+            end: db.edges.len() as u32,
         })
     }
 
@@ -169,14 +171,20 @@ impl Reader<'_> {
             });
         }
         self.need(b']')?;
-        if start == db.releases.len() {
+        let end = db.releases.len();
+        if start == end {
             return Err(());
         }
         let releases = Span {
-            start,
-            end: db.releases.len(),
+            start: start as u32,
+            end: end as u32,
         };
-        db.packages.push(Package { name, releases });
+        let universe = (2u64 << (end - start)) - 1;
+        db.packages.push(Package {
+            name,
+            releases,
+            universe,
+        });
         Ok(())
     }
 
@@ -199,7 +207,58 @@ impl Reader<'_> {
 }
 
 impl Index {
+    fn link_span(
+        packages: &[Package],
+        releases: &[Release],
+        edges: &mut [Edge],
+        input: &[u8],
+        deps: Span,
+    ) -> Result<(), ()> {
+        let mut low_bound = 0usize;
+        let npkgs = packages.len();
+        for edge in &mut edges[deps.range()] {
+            let name = edge.name.get(input);
+            let mut low = low_bound;
+            let mut high = npkgs;
+            while low < high {
+                let middle = low + (high - low) / 2;
+                if packages[middle].name.get(input) < name {
+                    low = middle + 1;
+                } else {
+                    high = middle;
+                }
+            }
+            let p = packages.get(low).ok_or(())?;
+            if p.name.get(input) != name {
+                return Err(());
+            }
+            edge.pkg = low as u32;
+            low_bound = low + 1;
+            let req = edge.req.get(input);
+            if req == b"*" {
+                edge.allowed = p.universe ^ 1;
+                continue;
+            }
+            let interval = Interval::parse(req)?;
+            let mut mask = 0u64;
+            for (offset, rel) in releases[p.releases.range()].iter().enumerate() {
+                let v = rel.version;
+                if v >= interval.hi {
+                    break;
+                }
+                if v >= interval.lo {
+                    mask |= 2u64 << offset;
+                }
+            }
+            edge.allowed = mask;
+        }
+        Ok(())
+    }
+
     pub fn parse(input: &[u8]) -> Result<Self, ()> {
+        if input.len() > u32::MAX as usize {
+            return Err(());
+        }
         let mut r = Reader { input, pos: 0 };
         r.need(b'[')?;
         r.need(b'[')?;
@@ -229,29 +288,11 @@ impl Index {
             return Err(());
         }
         // Link forward references only after all names and versions are known.
-        for edge in &mut db.edges {
-            let name = edge.name.get(input);
-            let mut low = 0;
-            let mut high = db.packages.len();
-            while low < high {
-                let middle = (low + high) / 2;
-                if db.packages[middle].name.get(input) < name {
-                    low = middle + 1;
-                } else {
-                    high = middle;
-                }
-            }
-            let p = db.packages.get(low).ok_or(())?;
-            if p.name.get(input) != name {
-                return Err(());
-            }
-            edge.pkg = low;
-            let interval = Interval::parse(edge.req.get(input))?;
-            for i in p.releases.start..p.releases.end {
-                if interval.contains(db.releases[i].version) {
-                    edge.allowed |= 2 << (i - p.releases.start);
-                }
-            }
+        for r in &db.releases {
+            Self::link_span(&db.packages, &db.releases, &mut db.edges, input, r.edges)?;
+        }
+        for p in &db.projects {
+            Self::link_span(&db.packages, &db.releases, &mut db.edges, input, p.edges)?;
         }
         Ok(db)
     }

@@ -3,7 +3,7 @@ use super::{catalog::Catalog, syntax::*, Cell, Result, MAX_FIELDS, MAX_TABLES};
 pub struct Filter<'a> {
     pub column: usize,
     pub op: Test,
-    pub value: Cell,
+    pub value: u32,
     pub part: &'a str,
 }
 pub struct Scan<'a> {
@@ -179,8 +179,7 @@ impl<'a> Plan<'a> {
                     return Err(());
                 }
                 db.dict
-                    .iter()
-                    .position(|x| x.as_bytes() == text)
+                    .binary_search_by(|x| x.as_bytes().cmp(text))
                     .unwrap_or(db.dict.len()) as Cell
             } else {
                 if p.op == Test::Contains {
@@ -204,7 +203,7 @@ impl<'a> Plan<'a> {
                 s.filters.push(Filter {
                     column: id,
                     op: p.op,
-                    value,
+                    value: value as u32,
                     part: "",
                 });
             }

@@ -1,3 +1,4 @@
+const std = @import("std");
 const next_byte = @import("binary.zig").next_byte;
 const fixed = @import("binary.zig").fixed;
 const section = @import("binary.zig").section;
@@ -25,7 +26,7 @@ const Checker = @import("model.zig").Checker;
 const Machine = @import("model.zig").Machine;
 const grow_bytes = @import("model.zig").grow_bytes;
 
-pub fn read_type(src: []const u8, rd: *Reader, s: *Store) bool {
+pub fn read_type(a: std.mem.Allocator, src: []const u8, rd: *Reader, s: *Store) bool {
     if (next_byte(src, rd) != 96) {
         return false;
     }
@@ -39,7 +40,7 @@ pub fn read_type(src: []const u8, rd: *Reader, s: *Store) bool {
         if (!scalar(ty)) {
             return false;
         }
-        s.params.append(ty) catch @panic("allocation failed");
+        s.params.append(a, ty) catch @panic("allocation failed");
     }
     const arity: usize = index32(src, rd);
     var out_ty: usize = 0;
@@ -51,7 +52,7 @@ pub fn read_type(src: []const u8, rd: *Reader, s: *Store) bool {
     } else if (arity != 0) {
         return false;
     }
-    s.signatures.append(Signature{ .params = start, .argc = n, .result = out_ty }) catch @panic("allocation failed");
+    s.signatures.append(a, Signature{ .params = start, .argc = n, .result = out_ty }) catch @panic("allocation failed");
     return !rd.bad;
 }
 
@@ -68,7 +69,7 @@ pub fn initializer(src: []const u8, rd: *Reader, s: *const Store, m: *const Modu
         if ((glob.ty != ty or glob.writable != 0)) {
             rd.bad = true;
         }
-        bits = glob.bits;
+        bits = @intCast(glob.bits);
     } else if (opcode == (192 - ty)) {
         bits = literal(src, rd, opcode);
     } else {
@@ -80,7 +81,7 @@ pub fn initializer(src: []const u8, rd: *Reader, s: *const Store, m: *const Modu
     return bits;
 }
 
-pub fn read_region(src: []const u8, rd: *Reader, s: *Store, m: *Module, kind: usize, importing: bool, address: usize) usize {
+pub fn read_region(a: std.mem.Allocator, src: []const u8, rd: *Reader, s: *Store, m: *Module, kind: usize, importing: bool, address: usize) usize {
     // Memory and table handles are one-based, leaving zero for absence.
     const is_mem: bool = kind == 2;
     if (((is_mem and m.mem != 0) or (!is_mem and m.table != 0))) {
@@ -98,10 +99,10 @@ pub fn read_region(src: []const u8, rd: *Reader, s: *Store, m: *Module, kind: us
     if ((importing and address == 0)) {
         m.unlinked = true;
         if (is_mem) {
-            s.memories.append(Region{ .offset = 0, .size = low, .maximum = high }) catch @panic("allocation failed");
+            s.memories.append(a, Region{ .offset = 0, .size = low, .maximum = high }) catch @panic("allocation failed");
             m.mem = s.memories.items.len;
         } else {
-            s.tables.append(Region{ .offset = 0, .size = low, .maximum = high }) catch @panic("allocation failed");
+            s.tables.append(a, Region{ .offset = 0, .size = low, .maximum = high }) catch @panic("allocation failed");
             m.table = s.tables.items.len;
         }
     } else if (importing) {
@@ -119,24 +120,24 @@ pub fn read_region(src: []const u8, rd: *Reader, s: *Store, m: *Module, kind: us
             return 4;
         }
         const first: usize = s.bytes.items.len;
-        s.memories.append(Region{ .offset = first, .size = low, .maximum = high }) catch @panic("allocation failed");
-        grow_bytes(&s.bytes, (first + (low * 0x10000)));
+        s.memories.append(a, Region{ .offset = first, .size = low, .maximum = high }) catch @panic("allocation failed");
+        grow_bytes(a, &s.bytes, (first + (low * 0x10000)));
         m.mem = s.memories.items.len;
     } else {
         if ((s.elements.items.len + low) > 0x100000) {
             return 4;
         }
         const first: usize = s.elements.items.len;
-        s.tables.append(Region{ .offset = first, .size = low, .maximum = high }) catch @panic("allocation failed");
+        s.tables.append(a, Region{ .offset = first, .size = low, .maximum = high }) catch @panic("allocation failed");
         for (0..low) |_| {
-            s.elements.append(0) catch @panic("allocation failed");
+            s.elements.append(a, 0) catch @panic("allocation failed");
         }
         m.table = s.tables.items.len;
     }
     return 0;
 }
 
-pub fn read_import(src: []const u8, rd: *Reader, s: *Store, m: *Module) usize {
+pub fn read_import(a: std.mem.Allocator, src: []const u8, rd: *Reader, s: *Store, m: *Module) usize {
     const owner: Name = read_name(src, rd, false);
     const key_name: Name = read_name(src, rd, false);
     const kind: usize = next_byte(src, rd);
@@ -155,9 +156,9 @@ pub fn read_import(src: []const u8, rd: *Reader, s: *Store, m: *Module) usize {
         if ((!found or !same_type(s, signature, s.funcs.items[address].signature))) {
             m.unlinked = true;
             address = s.funcs.items.len;
-            s.funcs.append(Function{ .signature = signature, .entry = 0, .nlocals = 0, .mem = 0, .table = 0 }) catch @panic("allocation failed");
+            s.funcs.append(a, Function{ .signature = @intCast(signature), .entry = 0, .nlocals = 0, .mem = 0, .table = 0 }) catch @panic("allocation failed");
         }
-        s.fnmap.append(address) catch @panic("allocation failed");
+        s.fnmap.append(a, address) catch @panic("allocation failed");
         m.imported_funcs += 1;
     } else if (kind == 3) {
         const ty: usize = next_byte(src, rd);
@@ -168,17 +169,17 @@ pub fn read_import(src: []const u8, rd: *Reader, s: *Store, m: *Module) usize {
         if ((!found or ty != s.globals.items[address].ty or writable != s.globals.items[address].writable)) {
             m.unlinked = true;
             address = s.globals.items.len;
-            s.globals.append(GlobalSlot{ .ty = ty, .writable = writable, .bits = 0 }) catch @panic("allocation failed");
+            s.globals.append(a, GlobalSlot{ .ty = ty, .writable = writable, .bits = 0 }) catch @panic("allocation failed");
         }
-        s.glmap.append(address) catch @panic("allocation failed");
+        s.glmap.append(a, address) catch @panic("allocation failed");
         m.imported_globals += 1;
     } else {
-        return read_region(src, rd, s, m, kind, true, address);
+        return read_region(a, src, rd, s, m, kind, true, address);
     }
     return 0;
 }
 
-pub fn read_export(src: []const u8, rd: *Reader, s: *Store, m: *const Module) bool {
+pub fn read_export(a: std.mem.Allocator, src: []const u8, rd: *Reader, s: *Store, m: *const Module) bool {
     const key: Name = read_name(src, rd, false);
     const kind: usize = next_byte(src, rd);
     const idx: usize = index32(src, rd);
@@ -199,11 +200,11 @@ pub fn read_export(src: []const u8, rd: *Reader, s: *Store, m: *const Module) bo
     } else {
         return false;
     }
-    s.exports.append(Export{ .record = m.id, .key_name = key, .kind = kind, .address = address }) catch @panic("allocation failed");
+    s.exports.append(a, Export{ .record = m.id, .key_name = key, .kind = kind, .address = address }) catch @panic("allocation failed");
     return !rd.bad;
 }
 
-pub fn read_segment(src: []const u8, rd: *Reader, s: *Store, m: *Module, kind: usize) usize {
+pub fn read_segment(a: std.mem.Allocator, src: []const u8, rd: *Reader, s: *Store, m: *Module, kind: usize) usize {
     if ((index32(src, rd) != 0 or (kind == 9 and m.table == 0) or (kind == 11 and m.mem == 0))) {
         return 1;
     }
@@ -219,25 +220,25 @@ pub fn read_segment(src: []const u8, rd: *Reader, s: *Store, m: *Module, kind: u
             if (j >= s.fnmap.items.len) {
                 return 1;
             }
-            s.init_elems.append((s.fnmap.items[j] + 1)) catch @panic("allocation failed");
+            s.init_elems.append(a, (s.fnmap.items[j] + 1)) catch @panic("allocation failed");
         }
         const tab: Region = s.tables.items[(m.table - 1)];
         if ((offset + n) > tab.size) {
             m.unlinked = true;
         }
-        s.chunks.append(Chunk{ .kind = 9, .offset = (tab.offset + offset), .source = first, .size = n }) catch @panic("allocation failed");
+        s.chunks.append(a, Chunk{ .kind = 9, .offset = (tab.offset + offset), .source = first, .size = n }) catch @panic("allocation failed");
     } else {
         const mem: Region = s.memories.items[(m.mem - 1)];
         if ((offset + n) > (mem.size * 0x10000)) {
             m.unlinked = true;
         }
-        s.chunks.append(Chunk{ .kind = 11, .offset = (mem.offset + offset), .source = rd.p, .size = n }) catch @panic("allocation failed");
+        s.chunks.append(a, Chunk{ .kind = 11, .offset = (mem.offset + offset), .source = rd.p, .size = n }) catch @panic("allocation failed");
         rd.p += n;
     }
     return 0;
 }
 
-pub fn read_section(src: []const u8, rd: *Reader, s: *Store, c: *Checker, m: *Module, kind: usize) usize {
+pub fn read_section(a: std.mem.Allocator, src: []const u8, rd: *Reader, s: *Store, c: *Checker, m: *Module, kind: usize) usize {
     if (kind == 0) {
         _ = read_name(src, rd, false);
         rd.p = rd.limit;
@@ -262,11 +263,11 @@ pub fn read_section(src: []const u8, rd: *Reader, s: *Store, c: *Checker, m: *Mo
     }
     for (0..entries) |_| {
         if (kind == 1) {
-            if (!read_type(src, rd, s)) {
+            if (!read_type(a, src, rd, s)) {
                 return 1;
             }
         } else if (kind == 2) {
-            const status: usize = read_import(src, rd, s, m);
+            const status: usize = read_import(a, src, rd, s, m);
             if (status != 0) {
                 return status;
             }
@@ -275,11 +276,11 @@ pub fn read_section(src: []const u8, rd: *Reader, s: *Store, c: *Checker, m: *Mo
             if (signature >= s.signatures.items.len) {
                 return 1;
             }
-            s.fnmap.append(s.funcs.items.len) catch @panic("allocation failed");
-            s.funcs.append(Function{ .signature = signature, .entry = 0, .nlocals = 0, .mem = 0, .table = 0 }) catch @panic("allocation failed");
+            s.fnmap.append(a, s.funcs.items.len) catch @panic("allocation failed");
+            s.funcs.append(a, Function{ .signature = @intCast(signature), .entry = 0, .nlocals = 0, .mem = 0, .table = 0 }) catch @panic("allocation failed");
             m.defined += 1;
         } else if ((kind == 4 or kind == 5)) {
-            const status: usize = read_region(src, rd, s, m, (kind - 3), false, 0);
+            const status: usize = read_region(a, src, rd, s, m, (kind - 3), false, 0);
             if (status != 0) {
                 return status;
             }
@@ -290,14 +291,14 @@ pub fn read_section(src: []const u8, rd: *Reader, s: *Store, c: *Checker, m: *Mo
                 return 1;
             }
             const bits: usize = initializer(src, rd, s, m, ty);
-            s.glmap.append(s.globals.items.len) catch @panic("allocation failed");
-            s.globals.append(GlobalSlot{ .ty = ty, .writable = writable, .bits = bits }) catch @panic("allocation failed");
+            s.glmap.append(a, s.globals.items.len) catch @panic("allocation failed");
+            s.globals.append(a, GlobalSlot{ .ty = ty, .writable = writable, .bits = @intCast(bits) }) catch @panic("allocation failed");
         } else if (kind == 7) {
-            if (!read_export(src, rd, s, m)) {
+            if (!read_export(a, src, rd, s, m)) {
                 return 1;
             }
         } else if ((kind == 9 or kind == 11)) {
-            const status: usize = read_segment(src, rd, s, m, kind);
+            const status: usize = read_segment(a, src, rd, s, m, kind);
             if (status != 0) {
                 return status;
             }
@@ -305,9 +306,9 @@ pub fn read_section(src: []const u8, rd: *Reader, s: *Store, c: *Checker, m: *Mo
             const size: usize = index32(src, rd);
             var body: Reader = section(rd, size);
             const fid: usize = s.fnmap.items[((m.first_func + m.imported_funcs) + m.bodies)];
-            s.funcs.items[fid].mem = m.mem;
-            s.funcs.items[fid].table = m.table;
-            if (!lower_body(src, &body, s, c, m, fid)) {
+            s.funcs.items[fid].mem = @intCast(m.mem);
+            s.funcs.items[fid].table = @intCast(m.table);
+            if (!lower_body(a, src, &body, s, c, m, fid)) {
                 return 1;
             }
             m.bodies += 1;
@@ -319,7 +320,7 @@ pub fn read_section(src: []const u8, rd: *Reader, s: *Store, c: *Checker, m: *Mo
     return 0;
 }
 
-pub fn instantiate(src: []const u8, rd: *Reader, s: *Store, c: *Checker, vm: *Machine, mod_id: usize) usize {
+pub fn instantiate(a: std.mem.Allocator, src: []const u8, rd: *Reader, s: *Store, c: *Checker, vm: *Machine, mod_id: usize) usize {
     if ((fixed(src, rd, 4) != 0x6d736100 or fixed(src, rd, 4) != 1)) {
         return 1;
     }
@@ -337,7 +338,7 @@ pub fn instantiate(src: []const u8, rd: *Reader, s: *Store, c: *Checker, vm: *Ma
         if (kind != 0) {
             last = kind;
         }
-        const status: usize = read_section(src, &part, s, c, &m, kind);
+        const status: usize = read_section(a, src, &part, s, c, &m, kind);
         if (status != 0) {
             return status;
         }
@@ -364,7 +365,7 @@ pub fn instantiate(src: []const u8, rd: *Reader, s: *Store, c: *Checker, vm: *Ma
     }
     if (m.start != 0) {
         vm.stack.clearRetainingCapacity();
-        return wasm_execute(s, vm, (m.start - 1));
+        return wasm_execute(a, s, vm, (m.start - 1));
     }
     return 0;
 }

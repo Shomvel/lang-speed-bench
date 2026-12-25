@@ -155,12 +155,14 @@ struct Catalog {
                 static_assert(std::endian::native == std::endian::little);
                 c.cells.reserve(rows);
                 const auto *data = r.data.data();
+                Id high = 0;
                 for (Id row = 0; row < rows; ++row) {
                     Id value;
                     std::memcpy(&value, data + row * sizeof(Id), sizeof(Id));
                     c.cells.push_back(value);
-                    c.high = std::max(c.high, value);
+                    high = std::max(high, value);
                 }
+                c.high = high;
                 r.data = r.data.subspan(rows * sizeof(Id));
                 if (c.kind == 1 && c.high >= nd) return false;
                 if (c.kind == 2 && !c.index.build(c.cells, c.high)) return false;

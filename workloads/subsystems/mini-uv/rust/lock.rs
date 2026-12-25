@@ -25,16 +25,17 @@ pub(super) fn write(
     }
     let plan = Plan::build(db, trail, project.edges)?;
     for &best in &plan.order {
-        let release = &db.releases[plan.selected[best]];
-        label(out, input, db.packages[best].name, release.text);
-        for edge in &db.edges[release.edges.start..release.edges.end] {
+        let bi = best as usize;
+        let release = &db.releases[plan.selected[bi] as usize];
+        label(out, input, db.packages[bi].name, release.text);
+        for edge in &db.edges[release.edges.range()] {
             out.push(b' ');
-            let q = edge.pkg;
+            let q = edge.pkg as usize;
             label(
                 out,
                 input,
                 db.packages[q].name,
-                db.releases[plan.selected[q]].text,
+                db.releases[plan.selected[q] as usize].text,
             );
         }
         out.push(b'\n');

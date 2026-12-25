@@ -2,137 +2,250 @@
 
 const B: usize = 32;
 const INITIAL: u64 = 0xcbf29ce484222325;
+
 trait Key: Copy + Default + Ord {
     fn from_rank(rank: u64) -> Self;
 }
 
 impl Key for u64 {
+    #[inline(always)]
     fn from_rank(rank: u64) -> Self {
-        (rank << 32) | ((rank * 0x9e3779b1) & 0xffffffff)
+        (rank << 32) | ((rank.wrapping_mul(0x9e3779b1)) & 0xffffffff)
     }
 }
 
-impl Key for (u64, u64) {
+impl Key for u128 {
+    #[inline(always)]
     fn from_rank(rank: u64) -> Self {
-        let suffix = rank * 0x9e3779b1;
-        (rank >> 8, ((rank & 255) << 56) | (suffix & 0x00ffffffffffffff))
+        let suffix = rank.wrapping_mul(0x9e3779b1);
+        let hi = rank >> 8;
+        let lo = ((rank & 255) << 56) | (suffix & 0x00ffffffffffffff);
+        ((hi as u128) << 64) | (lo as u128)
     }
 }
 
+#[inline(always)]
 fn fold(h: u64, v: u64) -> u64 {
     (h ^ v).wrapping_mul(0x100000001b3)
 }
 
+#[repr(C, align(64))]
 #[derive(Default)]
-struct Page<K> {
-    count: usize,
-    next: usize,
+struct BranchPage<K> {
     keys: [K; B],
-    values: [u64; B],
+    children: [u32; B],
+    count: u32,
 }
 
-impl<K: Key> Page<K> {
-    fn insert_at(&mut self, i: usize, k: K, v: u64) {
-        self.keys.copy_within(i..self.count, i + 1);
-        self.values.copy_within(i..self.count, i + 1);
+#[repr(C, align(64))]
+#[derive(Default)]
+struct LeafPage<K> {
+    keys: [K; B],
+    values: [u64; B],
+    count: u32,
+    next: u32,
+}
+
+impl<K: Key> BranchPage<K> {
+    #[inline]
+    fn insert_at(&mut self, i: usize, k: K, child: u32) {
+        let n = self.count as usize;
+        assert!(i <= n && n < B);
+        self.keys.copy_within(i..n, i + 1);
+        self.children.copy_within(i..n, i + 1);
         self.keys[i] = k;
-        self.values[i] = v;
-        self.count += 1;
+        self.children[i] = child;
+        self.count = (n + 1) as u32;
     }
 
+    #[inline]
     fn remove_at(&mut self, i: usize) {
-        self.keys.copy_within(i + 1..self.count, i);
-        self.values.copy_within(i + 1..self.count, i);
-        self.count -= 1;
+        let n = self.count as usize;
+        assert!(i < n && n <= B);
+        self.keys.copy_within(i + 1..n, i);
+        self.children.copy_within(i + 1..n, i);
+        self.count = (n - 1) as u32;
     }
 
-    // Internal keys are subtree minima; a leaf returns its lower bound.
-    fn btree_find(&self, k: K, branch: bool) -> usize {
-        let (mut lo, mut hi) = (0, self.count);
+    // Internal keys are subtree minima: rightmost minimum <= k.
+    #[inline(always)]
+    fn find(&self, k: K) -> usize {
+        let keys = &self.keys[..(self.count as usize).min(B)];
+        let (mut lo, mut hi) = (0, keys.len());
         while lo < hi {
-            let mid = (lo + hi) / 2;
-            let q = self.keys[mid];
-            let advance = if branch { q <= k } else { q < k };
-            if advance {
+            let mid = (lo + hi) >> 1;
+            if keys[mid] <= k {
                 lo = mid + 1;
             } else {
                 hi = mid;
             }
         }
-        if branch { lo.saturating_sub(1) } else { lo }
+        lo.saturating_sub(1)
+    }
+}
+
+impl<K: Key> LeafPage<K> {
+    #[inline]
+    fn insert_at(&mut self, i: usize, k: K, v: u64) {
+        let n = self.count as usize;
+        assert!(i <= n && n < B);
+        self.keys.copy_within(i..n, i + 1);
+        self.values.copy_within(i..n, i + 1);
+        self.keys[i] = k;
+        self.values[i] = v;
+        self.count = (n + 1) as u32;
+    }
+
+    #[inline]
+    fn remove_at(&mut self, i: usize) {
+        let n = self.count as usize;
+        assert!(i < n && n <= B);
+        self.keys.copy_within(i + 1..n, i);
+        self.values.copy_within(i + 1..n, i);
+        self.count = (n - 1) as u32;
+    }
+
+    // Leaf lower bound: first key >= k.
+    #[inline(always)]
+    fn find(&self, k: K) -> usize {
+        let keys = &self.keys[..(self.count as usize).min(B)];
+        let (mut lo, mut hi) = (0, keys.len());
+        while lo < hi {
+            let mid = (lo + hi) >> 1;
+            if keys[mid] < k {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        lo
     }
 }
 
 struct Tree<K> {
-    pages: Vec<Page<K>>,
-    root: usize,
+    leaves: Vec<LeafPage<K>>,
+    branches: Vec<BranchPage<K>>,
+    root: u32,
     height: usize,
-    free_head: usize,
-    cursor: usize,
+    leaf_free: u32,
+    leaf_cursor: u32,
+    branch_free: u32,
+    branch_cursor: u32,
 }
 
 impl<K: Key> Tree<K> {
     fn new(limit: usize) -> Self {
-        let mut pages = Vec::with_capacity(limit / 15 + 18);
-        pages.push(Page::default()); // null page ID
-        Self { pages, root: 0, height: 0, free_head: 0, cursor: 1 }
+        let mut leaves = Vec::with_capacity(limit / 16 + 10);
+        leaves.push(LeafPage::default()); // null leaf ID
+        let mut branches = Vec::with_capacity(limit / 224 + 18);
+        branches.push(BranchPage::default()); // null branch ID
+        Self {
+            leaves,
+            branches,
+            root: 0,
+            height: 0,
+            leaf_free: 0,
+            leaf_cursor: 1,
+            branch_free: 0,
+            branch_cursor: 1,
+        }
     }
 
     fn reset(&mut self) {
-        self.cursor = 1;
+        self.leaf_cursor = 1;
+        self.branch_cursor = 1;
+        self.leaf_free = 0;
+        self.branch_free = 0;
         self.height = 0;
-        self.free_head = 0;
-        self.root = self.allocate();
+        self.root = self.alloc_leaf();
     }
 
-    fn allocate(&mut self) -> usize {
-        let p = if self.free_head != 0 {
-            let p = self.free_head;
-            self.free_head = self.pages[p].next;
+    fn alloc_leaf(&mut self) -> u32 {
+        let p = if self.leaf_free != 0 {
+            let p = self.leaf_free;
+            self.leaf_free = self.leaves[p as usize].next;
             p
         } else {
-            let p = self.cursor;
-            self.cursor += 1;
-            if p == self.pages.len() {
-                self.pages.push(Page::default());
+            let p = self.leaf_cursor;
+            self.leaf_cursor += 1;
+            if p as usize == self.leaves.len() {
+                self.leaves.push(LeafPage::default());
             }
             p
         };
-        self.pages[p].count = 0;
-        self.pages[p].next = 0;
+        let page = &mut self.leaves[p as usize];
+        page.count = 0;
+        page.next = 0;
         p
     }
 
-    fn recycle(&mut self, p: usize) {
-        self.pages[p].next = self.free_head;
-        self.free_head = p;
+    #[inline]
+    fn recycle_leaf(&mut self, p: u32) {
+        self.leaves[p as usize].next = self.leaf_free;
+        self.leaf_free = p;
     }
 
-    fn split(&mut self, p: usize) -> usize {
-        let r = self.allocate();
-        let [left, right] = self.pages.get_disjoint_mut([p, r]).unwrap();
+    fn alloc_branch(&mut self) -> u32 {
+        let p = if self.branch_free != 0 {
+            let p = self.branch_free;
+            self.branch_free = self.branches[p as usize].children[0];
+            p
+        } else {
+            let p = self.branch_cursor;
+            self.branch_cursor += 1;
+            if p as usize == self.branches.len() {
+                self.branches.push(BranchPage::default());
+            }
+            p
+        };
+        self.branches[p as usize].count = 0;
+        p
+    }
+
+    #[inline]
+    fn recycle_branch(&mut self, p: u32) {
+        self.branches[p as usize].children[0] = self.branch_free;
+        self.branch_free = p;
+    }
+
+    #[cold]
+    fn split_leaf(&mut self, p: u32) -> u32 {
+        let r = self.alloc_leaf();
+        let [left, right] = self.leaves.get_disjoint_mut([p as usize, r as usize]).unwrap();
         right.keys[..B / 2].copy_from_slice(&left.keys[B / 2..]);
         right.values[..B / 2].copy_from_slice(&left.values[B / 2..]);
-        left.count = B / 2;
-        right.count = B / 2;
+        left.count = (B / 2) as u32;
+        right.count = (B / 2) as u32;
         right.next = left.next;
         left.next = r;
         r
     }
 
-    fn leaf(&self, k: K) -> usize {
+    #[cold]
+    fn split_branch(&mut self, p: u32) -> u32 {
+        let r = self.alloc_branch();
+        let [left, right] = self.branches.get_disjoint_mut([p as usize, r as usize]).unwrap();
+        right.keys[..B / 2].copy_from_slice(&left.keys[B / 2..]);
+        right.children[..B / 2].copy_from_slice(&left.children[B / 2..]);
+        left.count = (B / 2) as u32;
+        right.count = (B / 2) as u32;
+        r
+    }
+
+    #[inline]
+    fn leaf(&self, k: K) -> u32 {
         let mut p = self.root;
         for _ in 0..self.height {
-            let page = &self.pages[p];
-            p = page.values[page.btree_find(k, true)] as usize;
+            let page = &self.branches[p as usize];
+            p = page.children[page.find(k)];
         }
         p
     }
 
     fn get(&self, k: K) -> u64 {
-        let page = &self.pages[self.leaf(k)];
-        let i = page.btree_find(k, false);
-        if i < page.count && page.keys[i] == k {
+        let page = &self.leaves[self.leaf(k) as usize];
+        let i = page.find(k);
+        if i < page.count as usize && page.keys[i] == k {
             page.values[i]
         } else {
             0
@@ -140,117 +253,216 @@ impl<K: Key> Tree<K> {
     }
 
     fn btree_put(&mut self, k: K, v: u64) -> u64 {
-        if self.pages[self.root].count == B {
+        if self.height == 0 {
+            if self.leaves[self.root as usize].count as usize == B {
+                let old = self.root;
+                let first = self.leaves[old as usize].keys[0];
+                let new_root = self.alloc_branch();
+                let b = &mut self.branches[new_root as usize];
+                b.keys[0] = first;
+                b.children[0] = old;
+                b.count = 1;
+                self.root = new_root;
+                self.height = 1;
+            }
+        } else if self.branches[self.root as usize].count as usize == B {
             let old = self.root;
-            let first = self.pages[old].keys[0];
-            self.root = self.allocate();
-            self.pages[self.root].insert_at(0, first, old as u64);
+            let first = self.branches[old as usize].keys[0];
+            let new_root = self.alloc_branch();
+            let b = &mut self.branches[new_root as usize];
+            b.keys[0] = first;
+            b.children[0] = old;
+            b.count = 1;
+            self.root = new_root;
             self.height += 1;
         }
+
         let mut p = self.root;
-        for _ in 0..self.height {
-            let i = self.pages[p].btree_find(k, true);
-            let mut child = self.pages[p].values[i] as usize;
-            if self.pages[child].count == B {
-                let r = self.split(child);
-                let pivot = self.pages[r].keys[0];
-                self.pages[p].insert_at(i + 1, pivot, r as u64);
+        if self.height > 0 {
+            for _ in 1..self.height {
+                let parent = &mut self.branches[p as usize];
+                let i = parent.find(k);
+                if i == 0 && k < parent.keys[0] {
+                    parent.keys[0] = k;
+                }
+                let mut child = parent.children[i];
+                if self.branches[child as usize].count as usize == B {
+                    let r = self.split_branch(child);
+                    let pivot = self.branches[r as usize].keys[0];
+                    self.branches[p as usize].insert_at(i + 1, pivot, r);
+                    if k >= pivot {
+                        child = r;
+                    }
+                }
+                p = child;
+            }
+            let parent = &mut self.branches[p as usize];
+            let i = parent.find(k);
+            if i == 0 && k < parent.keys[0] {
+                parent.keys[0] = k;
+            }
+            let mut child = parent.children[i];
+            if self.leaves[child as usize].count as usize == B {
+                let r = self.split_leaf(child);
+                let pivot = self.leaves[r as usize].keys[0];
+                self.branches[p as usize].insert_at(i + 1, pivot, r);
                 if k >= pivot {
                     child = r;
                 }
             }
-            if i == 0 && k < self.pages[p].keys[0] {
-                self.pages[p].keys[0] = k;
-            }
             p = child;
         }
-        let page = &mut self.pages[p];
-        let i = page.btree_find(k, false);
-        if i < page.count && page.keys[i] == k {
+
+        let page = &mut self.leaves[p as usize];
+        let i = page.find(k);
+        if i < page.count as usize && page.keys[i] == k {
             return std::mem::replace(&mut page.values[i], v);
         }
         page.insert_at(i, k, v);
         0
     }
 
-    fn rebalance(&mut self, parent: usize, i: usize) {
+    fn rebalance_leaf(&mut self, parent: u32, i: usize) {
         let j = i.saturating_sub(1);
-        let l = self.pages[parent].values[j] as usize;
-        let r = self.pages[parent].values[j + 1] as usize;
-        let [left, right, branch] = self.pages.get_disjoint_mut([l, r, parent]).unwrap();
-        if left.count + right.count >= B {
+        let branch = &mut self.branches[parent as usize];
+        let l = branch.children[j];
+        let r = branch.children[j + 1];
+        let [left, right] = self.leaves.get_disjoint_mut([l as usize, r as usize]).unwrap();
+        if (left.count + right.count) as usize >= B {
             if i == 0 {
-                left.insert_at(left.count, right.keys[0], right.values[0]);
+                left.insert_at(left.count as usize, right.keys[0], right.values[0]);
                 right.remove_at(0);
             } else {
                 left.count -= 1;
-                right.insert_at(0, left.keys[left.count], left.values[left.count]);
+                let last = left.count as usize;
+                right.insert_at(0, left.keys[last], left.values[last]);
             }
             branch.keys[j + 1] = right.keys[0];
             branch.keys[j] = left.keys[0];
         } else {
-            let end = left.count + right.count;
-            left.keys[left.count..end].copy_from_slice(&right.keys[..right.count]);
-            left.values[left.count..end].copy_from_slice(&right.values[..right.count]);
-            left.count = end;
+            let first = left.count as usize;
+            let rcount = right.count as usize;
+            let end = first + rcount;
+            left.keys[first..end].copy_from_slice(&right.keys[..rcount]);
+            left.values[first..end].copy_from_slice(&right.values[..rcount]);
+            left.count = end as u32;
             left.next = right.next;
             branch.keys[j] = left.keys[0];
             branch.remove_at(j + 1);
-            self.recycle(r);
+            self.recycle_leaf(r);
+        }
+    }
+
+    fn rebalance_branch(&mut self, parent: u32, i: usize) {
+        let j = i.saturating_sub(1);
+        let l = self.branches[parent as usize].children[j];
+        let r = self.branches[parent as usize].children[j + 1];
+        let [left, right, branch] = self
+            .branches
+            .get_disjoint_mut([l as usize, r as usize, parent as usize])
+            .unwrap();
+        if (left.count + right.count) as usize >= B {
+            if i == 0 {
+                left.insert_at(left.count as usize, right.keys[0], right.children[0]);
+                right.remove_at(0);
+            } else {
+                left.count -= 1;
+                let last = left.count as usize;
+                right.insert_at(0, left.keys[last], left.children[last]);
+            }
+            branch.keys[j + 1] = right.keys[0];
+            branch.keys[j] = left.keys[0];
+        } else {
+            let first = left.count as usize;
+            let rcount = right.count as usize;
+            let end = first + rcount;
+            left.keys[first..end].copy_from_slice(&right.keys[..rcount]);
+            left.children[first..end].copy_from_slice(&right.children[..rcount]);
+            left.count = end as u32;
+            branch.keys[j] = left.keys[0];
+            branch.remove_at(j + 1);
+            self.recycle_branch(r);
         }
     }
 
     fn erase(&mut self, k: K) -> u64 {
-        let mut path = [(0usize, 0usize); 8];
+        let mut path = [(0u32, 0usize); 8];
         let mut p = self.root;
         for step in &mut path[..self.height] {
-            let page = &self.pages[p];
-            let i = page.btree_find(k, true);
+            let page = &self.branches[p as usize];
+            let i = page.find(k);
             *step = (p, i);
-            p = page.values[i] as usize;
+            p = page.children[i];
         }
-        let page = &mut self.pages[p];
-        let i = page.btree_find(k, false);
-        if i == page.count || page.keys[i] != k {
+        let page = &mut self.leaves[p as usize];
+        let i = page.find(k);
+        if i == page.count as usize || page.keys[i] != k {
             return 0;
         }
         let old = page.values[i];
         page.remove_at(i);
-        for &(parent, pos) in path[..self.height].iter().rev() {
-            if self.pages[p].count < B / 2 {
-                self.rebalance(parent, pos);
+
+        if self.height > 0 {
+            let mut d = self.height - 1;
+            let (parent, pos) = path[d];
+            let mut climb = true;
+            if (self.leaves[p as usize].count as usize) < B / 2 {
+                self.rebalance_leaf(parent, pos);
             } else {
-                let first = self.pages[p].keys[0];
-                if self.pages[parent].keys[pos] == first {
-                    break;
-                }
-                self.pages[parent].keys[pos] = first;
-                if pos != 0 {
-                    break;
+                let first = self.leaves[p as usize].keys[0];
+                let branch = &mut self.branches[parent as usize];
+                if branch.keys[pos] == first {
+                    climb = false;
+                } else {
+                    branch.keys[pos] = first;
+                    if pos != 0 {
+                        climb = false;
+                    }
                 }
             }
-            p = parent;
-        }
-        if self.height != 0 && self.pages[self.root].count == 1 {
-            let old_root = self.root;
-            self.root = self.pages[old_root].values[0] as usize;
-            self.recycle(old_root);
-            self.height -= 1;
+            if climb {
+                p = parent;
+                while d > 0 {
+                    d -= 1;
+                    let (parent, pos) = path[d];
+                    if (self.branches[p as usize].count as usize) < B / 2 {
+                        self.rebalance_branch(parent, pos);
+                    } else {
+                        let first = self.branches[p as usize].keys[0];
+                        let branch = &mut self.branches[parent as usize];
+                        if branch.keys[pos] == first {
+                            break;
+                        }
+                        branch.keys[pos] = first;
+                        if pos != 0 {
+                            break;
+                        }
+                    }
+                    p = parent;
+                }
+            }
+            if self.branches[self.root as usize].count == 1 {
+                let old_root = self.root;
+                self.root = self.branches[old_root as usize].children[0];
+                self.recycle_branch(old_root);
+                self.height -= 1;
+            }
         }
         old
     }
 
     fn scan(&self, k: K, mut limit: usize) -> u64 {
         let mut p = self.leaf(k);
-        let mut i = self.pages[p].btree_find(k, false);
+        let mut i = self.leaves[p as usize].find(k);
         let mut h = INITIAL;
         while p != 0 && limit != 0 {
-            let page = &self.pages[p];
-            let end = page.count.min(i + limit);
-            for &v in &page.values[i..end] {
+            let page = &self.leaves[p as usize];
+            let count = (page.count as usize).min(B);
+            let take = (count - i).min(limit);
+            for &v in &page.values[i..i + take] {
                 h = fold(h, v);
             }
-            limit -= end - i;
+            limit -= take;
             p = page.next;
             i = 0;
         }
@@ -261,7 +473,7 @@ impl<K: Key> Tree<K> {
 pub fn run(mode: &str, input: &[u8]) -> Result<Vec<u8>, ()> {
     match mode {
         "u64" => replay::<u64>(input),
-        "key16" => replay::<(u64, u64)>(input),
+        "key16" => replay::<u128>(input),
         _ => Err(()),
     }
 }

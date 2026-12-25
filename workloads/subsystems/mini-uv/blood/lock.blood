@@ -16,16 +16,16 @@ fn write_lock(db: Index, input: [u8], project: Project, trail: Trail,
         return true
     }
     let selected = Vec.filled(db.packages.len(), NONE)
-    let order: Vec<u64> = Vec.new()
+    let order: Vec<u32> = Vec.new()
     if !install_plan(db, trail, project.edges, mut selected, mut order) { return false }
     for i in 0..order.len() {
-        let p = order[i]
-        let release = db.releases[selected[p]]
+        let p = order[i].to_u64()
+        let release = db.releases[selected[p].to_u64()]
         label(mut output, input, db.packages[p].name, release.text)
-        for j in release.edges.start..release.edges.end {
+        for j in release.edges.start.to_u64()..release.edges.end.to_u64() {
             output.push(32u8)
-            let q = db.edges[j].pkg
-            label(mut output, input, db.packages[q].name, db.releases[selected[q]].text)
+            let q = db.edges[j].pkg.to_u64()
+            label(mut output, input, db.packages[q].name, db.releases[selected[q].to_u64()].text)
         }
         output.push(10u8)
     }

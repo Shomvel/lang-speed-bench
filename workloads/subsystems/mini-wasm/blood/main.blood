@@ -27,8 +27,8 @@ pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {
         locals: Vec.new<u64>()
     }
     let vm: Machine = Machine {
-        stack: Vec.new<u64>(),
-        frames: Vec.new<Frame>(),
+        stack: Vec.with_capacity<u64>(256),
+        frames: Vec.with_capacity<Frame>(64),
         result: Value { ty: 0, bits: 0 }
     }
     script_run(input, mut store, mut checker, mut vm, mut output, mode == "run")

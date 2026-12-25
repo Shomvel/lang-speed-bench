@@ -127,10 +127,10 @@ fn read_import(src: [u8], mut rd: Reader, mut s: Store, mut m: Module) -> u64 {
         if signature >= s.signatures.len() {
             return 1
         }
-        if (!found || !same_type(s, signature, s.funcs[address].signature)) {
+        if (!found || !same_type(s, signature, s.funcs[address].signature.to_u64())) {
             m.unlinked = true
             address = s.funcs.len()
-            s.funcs.push(Function { signature, entry: 0, nlocals: 0, mem: 0, table: 0 })
+            s.funcs.push(Function { signature: signature.to_u32(), entry: 0, nlocals: 0, mem: 0, table: 0 })
         }
         s.fnmap.push(address)
         m.imported_funcs += 1
@@ -224,7 +224,7 @@ fn read_section(src: [u8], mut rd: Reader, mut s: Store, mut c: Checker, mut m: 
             return 1
         }
         let fid: u64 = s.fnmap[idx]
-        let sig: Signature = s.signatures[s.funcs[fid].signature]
+        let sig: Signature = s.signatures[s.funcs[fid].signature.to_u64()]
         if (sig.argc != 0 || sig.result != 0) {
             return 1
         }
@@ -251,7 +251,7 @@ fn read_section(src: [u8], mut rd: Reader, mut s: Store, mut c: Checker, mut m: 
                 return 1
             }
             s.fnmap.push(s.funcs.len())
-            s.funcs.push(Function { signature, entry: 0, nlocals: 0, mem: 0, table: 0 })
+            s.funcs.push(Function { signature: signature.to_u32(), entry: 0, nlocals: 0, mem: 0, table: 0 })
             m.defined += 1
         } else if (kind == 4 || kind == 5) {
             let status: u64 = read_region(src, mut rd, mut s, mut m, (kind - 3), false, 0)
@@ -280,8 +280,8 @@ fn read_section(src: [u8], mut rd: Reader, mut s: Store, mut c: Checker, mut m: 
             let size: u64 = index32(src, mut rd)
             let body: Reader = section(mut rd, size)
             let fid: u64 = s.fnmap[((m.first_func + m.imported_funcs) + m.bodies)]
-            s.funcs[fid].mem = m.mem
-            s.funcs[fid].table = m.table
+            s.funcs[fid].mem = m.mem.to_u32()
+            s.funcs[fid].table = m.table.to_u32()
             if !lower_body(src, mut body, mut s, mut c, m, fid) {
                 return 1
             }

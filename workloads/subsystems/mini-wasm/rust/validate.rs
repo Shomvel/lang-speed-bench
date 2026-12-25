@@ -105,9 +105,9 @@ pub(super) fn open_block(c: &mut Checker, s: &mut Store, kind: usize, result: us
     let target: usize = s.code.len();
     let height: usize = c.types.len();
     s.labels.push(Label {
-        dest: target,
-        height,
-        result: (if kind == 3 { 0 } else { result }),
+        dest: target as u32,
+        height: height as u32,
+        result: (if kind == 3 { 0 } else { result }) as u8,
     });
     c.control.push(Control {
         kind,
@@ -119,9 +119,9 @@ pub(super) fn open_block(c: &mut Checker, s: &mut Store, kind: usize, result: us
     });
     if kind == 4 {
         s.code.push(Instruction {
-            opcode: 4,
             arg: 0,
             aux: 0,
+            opcode: 4,
         });
     }
 }
@@ -140,11 +140,11 @@ pub(super) fn close_block(c: &mut Checker, s: &mut Store, opcode: usize) -> bool
         if frame.kind != 4 {
             return false;
         }
-        s.code[frame.branch].arg = pos + 1;
+        s.code[frame.branch].arg = (pos + 1) as u64;
         s.code.push(Instruction {
-            opcode: 5,
             arg: 0,
             aux: 0,
+            opcode: 5,
         });
         c.control[idx] = Control {
             kind: 5,
@@ -160,16 +160,16 @@ pub(super) fn close_block(c: &mut Checker, s: &mut Store, opcode: usize) -> bool
         return false;
     }
     if frame.kind == 4 || frame.kind == 5 {
-        s.code[frame.branch].arg = pos;
+        s.code[frame.branch].arg = pos as u64;
     }
     if frame.kind != 3 {
-        s.labels[frame.label_id].dest = pos;
+        s.labels[frame.label_id].dest = pos as u32;
     }
     if frame.kind == 0 {
         s.code.push(Instruction {
-            opcode: 15,
             arg: 0,
             aux: 0,
+            opcode: 15,
         });
     }
     c.control.truncate(idx);
@@ -215,10 +215,11 @@ pub(super) fn branch(
             return false;
         }
         label_id = c.control[(c.control.len() - 1) - depth].label_id;
-        if i != 0 && result != s.labels[label_id].result {
+        let label_res = s.labels[label_id].result as usize;
+        if i != 0 && result != label_res {
             return false;
         }
-        result = s.labels[label_id].result;
+        result = label_res;
         if opcode == 14 {
             s.jumps.push(label_id);
         }
@@ -234,9 +235,9 @@ pub(super) fn branch(
         diverge(c);
     }
     s.code.push(Instruction {
-        opcode,
-        arg: (if opcode == 14 { first } else { label_id }),
-        aux: n,
+        arg: (if opcode == 14 { first } else { label_id }) as u64,
+        aux: n as u32,
+        opcode: opcode as u8,
     });
     return true;
 }
@@ -253,7 +254,7 @@ pub(super) fn lower_body(
     c.types.clear();
     c.control.clear();
     c.locals.clear();
-    let sig: Signature = s.signatures[s.funcs[fid].signature];
+    let sig: Signature = s.signatures[s.funcs[fid].signature as usize];
     for i in 0usize..sig.argc {
         c.locals.push(s.params[sig.params + i]);
     }
@@ -271,8 +272,8 @@ pub(super) fn lower_body(
             c.locals.push(ty);
         }
     }
-    s.funcs[fid].nlocals = c.locals.len();
-    s.funcs[fid].entry = s.code.len();
+    s.funcs[fid].nlocals = c.locals.len() as u32;
+    s.funcs[fid].entry = s.code.len() as u32;
     open_block(c, s, 0, sig.result);
     while c.control.len() > 0 {
         let opcode: usize = next_byte(src, rd);
@@ -316,7 +317,7 @@ pub(super) fn lower_body(
                 return false;
             }
             arg = s.fnmap[ref_id];
-            if !check_call(s, c, s.funcs[arg].signature) {
+            if !check_call(s, c, s.funcs[arg].signature as usize) {
                 return false;
             }
         } else if opcode == 17 {
@@ -405,7 +406,11 @@ pub(super) fn lower_body(
             }
             c.types.push(shape & 255);
         }
-        s.code.push(Instruction { opcode, arg, aux });
+        s.code.push(Instruction {
+            arg: arg as u64,
+            aux: aux as u32,
+            opcode: opcode as u8,
+        });
     }
     return complete(rd);
 }

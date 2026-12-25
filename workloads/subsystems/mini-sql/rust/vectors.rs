@@ -32,32 +32,85 @@ impl Batch {
     }
 
     pub fn sql_scan(&mut self, db: &Catalog, s: &Scan, start: usize) {
-        self.n = WIDTH.min(s.after - start);
-        let rows = &mut self.rows[s.table];
-        for i in 0..self.n {
-            self.active[i] = i as u32;
-            rows[i] = match s.index {
-                Some(id) => db.columns[id].index.rows[start + i],
-                None => (start + i) as u32,
-            };
+        let n = WIDTH.min(s.after - start);
+        self.n = n;
+        for (i, slot) in self.active[..n].iter_mut().enumerate() {
+            *slot = i as u32;
         }
+        let rows = &mut self.rows[s.table][..n];
+        match s.index {
+            Some(id) => rows.copy_from_slice(&db.columns[id].index.rows[start..start + n]),
+            None => {
+                for (i, slot) in rows.iter_mut().enumerate() {
+                    *slot = (start + i) as u32;
+                }
+            }
+        }
+        let rows = &self.rows[s.table];
         for f in &s.filters {
-            let col = &db.columns[f.column];
+            let cur = self.n.min(WIDTH);
+            if cur == 0 {
+                break;
+            }
+            let cells = &db.columns[f.column].cells[..];
+            let val = f.value;
             let mut keep = 0;
-            for i in 0..self.n {
-                let lane = self.active[i];
-                let x = Cell::from(col.cells[rows[lane as usize] as usize]);
-                let selected = match f.op {
-                    Test::Lt => x < f.value,
-                    Test::Le => x <= f.value,
-                    Test::Gt => x > f.value,
-                    Test::Ge => x >= f.value,
-                    Test::Eq => x == f.value,
-                    Test::Contains => db.dict[x as usize].contains(f.part),
-                };
-                if selected {
-                    self.active[keep] = lane;
-                    keep += 1;
+            match f.op {
+                Test::Lt => {
+                    for i in 0..cur {
+                        let lane = self.active[i];
+                        if cells[rows[lane as usize] as usize] < val {
+                            self.active[keep] = lane;
+                            keep += 1;
+                        }
+                    }
+                }
+                Test::Le => {
+                    for i in 0..cur {
+                        let lane = self.active[i];
+                        if cells[rows[lane as usize] as usize] <= val {
+                            self.active[keep] = lane;
+                            keep += 1;
+                        }
+                    }
+                }
+                Test::Gt => {
+                    for i in 0..cur {
+                        let lane = self.active[i];
+                        if cells[rows[lane as usize] as usize] > val {
+                            self.active[keep] = lane;
+                            keep += 1;
+                        }
+                    }
+                }
+                Test::Ge => {
+                    for i in 0..cur {
+                        let lane = self.active[i];
+                        if cells[rows[lane as usize] as usize] >= val {
+                            self.active[keep] = lane;
+                            keep += 1;
+                        }
+                    }
+                }
+                Test::Eq => {
+                    for i in 0..cur {
+                        let lane = self.active[i];
+                        if cells[rows[lane as usize] as usize] == val {
+                            self.active[keep] = lane;
+                            keep += 1;
+                        }
+                    }
+                }
+                Test::Contains => {
+                    let dict = &db.dict[..];
+                    let part = f.part;
+                    for i in 0..cur {
+                        let lane = self.active[i];
+                        if dict[cells[rows[lane as usize] as usize] as usize].contains(part) {
+                            self.active[keep] = lane;
+                            keep += 1;
+                        }
+                    }
                 }
             }
             self.n = keep;
@@ -69,47 +122,73 @@ impl Batch {
         if f.agg == Agg::Count {
             return Ok(());
         }
+        let n = self.n.min(WIDTH);
+        if let [single] = f.expr.as_slice() {
+            match *single {
+                Op::Column(id) => {
+                    let c = &db.columns[id];
+                    let cells = &c.cells[..];
+                    let trows = &self.rows[c.table];
+                    for (result, &lane) in self.results[index][..n]
+                        .iter_mut()
+                        .zip(&self.active[..n])
+                    {
+                        *result = cells[trows[lane as usize] as usize].into();
+                    }
+                    return Ok(());
+                }
+                Op::Literal(v) => {
+                    self.results[index][..n].fill(v.into());
+                    return Ok(());
+                }
+                _ => return Err(()),
+            }
+        }
+        let (&last_op, prefix) = f.expr.split_last().ok_or(())?;
         let mut top = 0;
-        for &op in &f.expr {
+        for &op in prefix {
             match op {
                 Op::Column(id) => {
                     let c = &db.columns[id];
-                    for (result, lane) in self.stack[top][..self.n].iter_mut().zip(&self.active) {
-                        let row = self.rows[c.table][*lane as usize];
-                        *result = c.cells[row as usize].into();
+                    let cells = &c.cells[..];
+                    let trows = &self.rows[c.table];
+                    for (result, &lane) in
+                        self.stack[top][..n].iter_mut().zip(&self.active[..n])
+                    {
+                        *result = cells[trows[lane as usize] as usize].into();
                     }
                     top += 1;
                 }
-                Op::Literal(n) => {
-                    self.stack[top][..self.n].fill(n.into());
+                Op::Literal(v) => {
+                    self.stack[top][..n].fill(v.into());
                     top += 1;
                 }
                 _ => {
                     top -= 1;
                     let (stack, tail) = self.stack.split_at_mut(top);
-                    let pairs = stack[top - 1][..self.n].iter_mut().zip(&tail[0]);
+                    let pairs = stack[top - 1][..n].iter_mut().zip(&tail[0][..n]);
                     match op {
                         Op::Add => {
-                            for (a, b) in pairs {
-                                *a += *b;
+                            for (a, &b) in pairs {
+                                *a += b;
                             }
                         }
                         Op::Sub => {
-                            for (a, b) in pairs {
-                                *a -= *b;
+                            for (a, &b) in pairs {
+                                *a -= b;
                             }
                         }
                         Op::Mul => {
-                            for (a, b) in pairs {
-                                *a *= *b;
+                            for (a, &b) in pairs {
+                                *a *= b;
                             }
                         }
                         Op::Quot => {
-                            for (a, b) in pairs {
-                                if *b == 0 {
+                            for (a, &b) in pairs {
+                                if b == 0 {
                                     return Err(());
                                 }
-                                *a /= *b;
+                                *a /= b;
                             }
                         }
                         _ => return Err(()),
@@ -117,72 +196,152 @@ impl Batch {
                 }
             }
         }
-        self.results[index][..self.n].copy_from_slice(&self.stack[0][..self.n]);
+        if top != 2 {
+            return Err(());
+        }
+        let left = &self.stack[0][..n];
+        let right = &self.stack[1][..n];
+        let out = &mut self.results[index][..n];
+        match last_op {
+            Op::Add => {
+                for ((dst, &a), &b) in out.iter_mut().zip(left).zip(right) {
+                    *dst = a + b;
+                }
+            }
+            Op::Sub => {
+                for ((dst, &a), &b) in out.iter_mut().zip(left).zip(right) {
+                    *dst = a - b;
+                }
+            }
+            Op::Mul => {
+                for ((dst, &a), &b) in out.iter_mut().zip(left).zip(right) {
+                    *dst = a * b;
+                }
+            }
+            Op::Quot => {
+                for ((dst, &a), &b) in out.iter_mut().zip(left).zip(right) {
+                    if b == 0 {
+                        return Err(());
+                    }
+                    *dst = a / b;
+                }
+            }
+            _ => return Err(()),
+        }
         Ok(())
     }
 }
 
 impl Join {
-    fn locate(&self, db: &Catalog, a: u32, b: u32) -> usize {
-        let hash = if self.keys == 1 {
-            a
-        } else {
-            hash_next(a, b.into())
-        };
-        let mask = self.slots.len() - 1;
-        let mut pos = bucket(hash, mask);
-        while self.slots[pos] != 0 {
-            let row = (self.slots[pos] - 1) as usize;
-            if db.columns[self.build[0]].cells[row] == a
-                && (self.keys == 1 || db.columns[self.build[1]].cells[row] == b)
-            {
-                break;
-            }
-            pos = (pos + 1) & mask;
-        }
-        pos
-    }
-
     pub fn sql_build(&mut self, db: &Catalog, s: &Scan, b: &mut Batch) -> Result<()> {
         let capacity = (2 * db.tables[s.table].count).next_power_of_two();
+        self.slots.clear();
         self.slots.resize(capacity, 0);
-        for start in (s.first..s.after).step_by(WIDTH) {
-            b.sql_scan(db, s, start);
-            for &lane in &b.active[..b.n] {
-                let row = b.rows[s.table][lane as usize] as usize;
-                let a = db.columns[self.build[0]].cells[row];
-                let z = if self.keys == 1 {
-                    0
-                } else {
-                    db.columns[self.build[1]].cells[row]
-                };
-                let pos = self.locate(db, a, z);
-                if self.slots[pos] != 0 {
-                    return Err(());
+        let mask = capacity - 1;
+        let slots = &mut self.slots[..];
+        let b0 = &db.columns[self.build[0]].cells[..];
+        if self.keys == 1 {
+            for start in (s.first..s.after).step_by(WIDTH) {
+                b.sql_scan(db, s, start);
+                let n = b.n.min(WIDTH);
+                let trows = &b.rows[s.table];
+                for &lane in &b.active[..n] {
+                    let row = trows[lane as usize] as usize;
+                    let a = b0[row];
+                    let mut pos = bucket(a, mask);
+                    while slots[pos] != 0 {
+                        if b0[(slots[pos] - 1) as usize] == a {
+                            return Err(());
+                        }
+                        pos = (pos + 1) & mask;
+                    }
+                    slots[pos] = row as u32 + 1;
                 }
-                self.slots[pos] = row as u32 + 1;
+            }
+        } else {
+            let b1 = &db.columns[self.build[1]].cells[..];
+            for start in (s.first..s.after).step_by(WIDTH) {
+                b.sql_scan(db, s, start);
+                let n = b.n.min(WIDTH);
+                let trows = &b.rows[s.table];
+                for &lane in &b.active[..n] {
+                    let row = trows[lane as usize] as usize;
+                    let a = b0[row];
+                    let z = b1[row];
+                    let mut pos = bucket(hash_next(a, z.into()), mask);
+                    while slots[pos] != 0 {
+                        let prev = (slots[pos] - 1) as usize;
+                        if b0[prev] == a && b1[prev] == z {
+                            return Err(());
+                        }
+                        pos = (pos + 1) & mask;
+                    }
+                    slots[pos] = row as u32 + 1;
+                }
             }
         }
         Ok(())
     }
 
     pub fn sql_probe(&self, db: &Catalog, b: &mut Batch) {
+        let slots = &self.slots[..];
+        if slots.is_empty() {
+            b.n = 0;
+            return;
+        }
+        let n = b.n.min(WIDTH);
+        let mask = slots.len() - 1;
         let mut keep = 0;
         let left = &db.columns[self.probe[0]];
-        let right = &db.columns[self.probe[1]];
-        for i in 0..b.n {
-            let lane = b.active[i] as usize;
-            let a = left.cells[b.rows[left.table][lane] as usize];
-            let z = if self.keys == 1 {
-                0
-            } else {
-                right.cells[b.rows[right.table][lane] as usize]
-            };
-            let found = self.slots[self.locate(db, a, z)];
-            if found != 0 {
-                b.rows[self.table][lane] = found - 1;
-                b.active[keep] = lane as u32;
-                keep += 1;
+        let p0 = &left.cells[..];
+        let p0_table = left.table;
+        let b0 = &db.columns[self.build[0]].cells[..];
+        let dst_table = self.table;
+        if self.keys == 1 {
+            for i in 0..n {
+                let lane = b.active[i] as usize;
+                let a = p0[b.rows[p0_table][lane] as usize];
+                let mut pos = bucket(a, mask);
+                let mut found = 0u32;
+                while slots[pos] != 0 {
+                    let slot = slots[pos];
+                    if b0[(slot - 1) as usize] == a {
+                        found = slot;
+                        break;
+                    }
+                    pos = (pos + 1) & mask;
+                }
+                if found != 0 {
+                    b.rows[dst_table][lane] = found - 1;
+                    b.active[keep] = lane as u32;
+                    keep += 1;
+                }
+            }
+        } else {
+            let right = &db.columns[self.probe[1]];
+            let p1 = &right.cells[..];
+            let p1_table = right.table;
+            let b1 = &db.columns[self.build[1]].cells[..];
+            for i in 0..n {
+                let lane = b.active[i] as usize;
+                let a = p0[b.rows[p0_table][lane] as usize];
+                let z = p1[b.rows[p1_table][lane] as usize];
+                let mut pos = bucket(hash_next(a, z.into()), mask);
+                let mut found = 0u32;
+                while slots[pos] != 0 {
+                    let slot = slots[pos];
+                    let row = (slot - 1) as usize;
+                    if b0[row] == a && b1[row] == z {
+                        found = slot;
+                        break;
+                    }
+                    pos = (pos + 1) & mask;
+                }
+                if found != 0 {
+                    b.rows[dst_table][lane] = found - 1;
+                    b.active[keep] = lane as u32;
+                    keep += 1;
+                }
             }
         }
         b.n = keep;

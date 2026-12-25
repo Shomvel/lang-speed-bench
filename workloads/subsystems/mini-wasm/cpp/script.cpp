@@ -78,10 +78,10 @@ bool script_run(std::span<const uint8_t> src, Store &s, Checker &c, Machine &vm,
                 value = Value{glob.ty, glob.bits};
             } else if ((tag == 5 && item.kind == 2)) {
                 Region mem = s.memories[(item.address - 1)];
-                emit_word(output, (mem.size * 0x10000), 4);
-                for (uint64_t i = 0; i < (mem.size * 0x10000); ++i) {
-                    output.push_back(s.bytes[(mem.offset + i)]);
-                }
+                uint64_t n = mem.size * 0x10000;
+                emit_word(output, n, 4);
+                output.insert(output.end(), s.bytes.begin() + static_cast<ptrdiff_t>(mem.offset),
+                              s.bytes.begin() + static_cast<ptrdiff_t>(mem.offset + n));
                 continue;
             } else {
                 return false;

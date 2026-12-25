@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn emit_word(output: &mut Vec<u8>, bits: usize, size: usize) {
+pub(super) fn emit_word(output: &mut Vec<u8>, bits: u64, size: usize) {
     for i in 0usize..size {
         output.push((bits >> (8 * i)) as u8);
     }
@@ -64,7 +64,7 @@ pub(super) fn script_run(
             let item: Export = s.exports[idx];
             if (tag == 3 || tag == 6) && item.kind == 0 {
                 let argc: usize = fixed(src, &mut rd, 4);
-                let sig: Signature = s.signatures[s.funcs[item.address].signature];
+                let sig: Signature = s.signatures[s.funcs[item.address].signature as usize];
                 if argc != sig.argc {
                     return false;
                 }
@@ -77,7 +77,7 @@ pub(super) fn script_run(
                     {
                         return false;
                     }
-                    vm.stack.push(bits);
+                    vm.stack.push(bits as u64);
                 }
                 if rd.bad {
                     return false;
@@ -94,10 +94,9 @@ pub(super) fn script_run(
                 };
             } else if tag == 5 && item.kind == 2 {
                 let mem: Region = s.memories[item.address - 1];
-                emit_word(output, mem.size * 0x10000, 4);
-                for i in 0usize..(mem.size * 0x10000) {
-                    output.push(s.bytes[mem.offset + i]);
-                }
+                let n = mem.size * 0x10000;
+                emit_word(output, n as u64, 4);
+                output.extend_from_slice(&s.bytes[mem.offset..mem.offset + n]);
                 continue;
             } else {
                 return false;

@@ -9,7 +9,7 @@ static uint64_t float_bits32(float x) {
     return std::bit_cast<uint32_t>(x);
 }
 
-static double as_float64(uint64_t x) { return std::bit_cast<double>(static_cast<uint64_t>(x)); }
+static double as_float64(uint64_t x) { return std::bit_cast<double>(x); }
 static uint64_t float_bits64(double x) {
     if (std::isnan(x))
         return 0x7ff8000000000000ULL;
@@ -25,65 +25,10 @@ static Value to_integer(double value, bool signed_value, bool wide) {
         return {0, 0};
     uint64_t bits =
         signed_value ? static_cast<uint64_t>(static_cast<int64_t>(x)) : static_cast<uint64_t>(x);
-    return {1, wide ? bits : bits & 0xffffffff};
+    return {1, wide ? bits : bits & 0xffffffffULL};
 }
 
-Value divide_int(uint64_t lhs, uint64_t rhs, uint64_t width, bool sign, bool rem) {
-    if (rhs == 0) {
-        return Value{0, 0};
-    }
-    uint64_t top = (1ULL << (width - 1));
-    uint64_t mask = (top | (top - 1));
-    if ((sign && !rem && lhs == top && rhs == mask)) {
-        return Value{0, 0};
-    }
-    bool neg_a = (sign && lhs >= top);
-    bool neg_b = (sign && rhs >= top);
-    uint64_t a = (neg_a ? ((mask - lhs) + 1) : lhs);
-    uint64_t b = (neg_b ? ((mask - rhs) + 1) : rhs);
-    uint64_t value = (rem ? (a % b) : (a / b));
-    if ((value != 0 && (rem ? neg_a : neg_a != neg_b))) {
-        value = ((mask - value) + 1);
-    }
-    return Value{1, value};
-}
-
-uint64_t shift_signed(uint64_t lhs, uint64_t rhs, uint64_t width) {
-    uint64_t shift = (rhs & (width - 1));
-    uint64_t top = (1ULL << (width - 1));
-    uint64_t mask = (top | (top - 1));
-    if (lhs >= top) {
-        return (mask ^ ((lhs ^ mask) >> shift));
-    }
-    return (lhs >> shift);
-}
-
-uint64_t rotate(uint64_t lhs, uint64_t rhs, uint64_t width) {
-    uint64_t shift = (rhs & (width - 1));
-    if (shift == 0) {
-        return lhs;
-    }
-    uint64_t mask = (width == 32 ? 0xffffffffULL : 0xffffffffffffffffULL);
-    return (((lhs << shift) | (lhs >> (width - shift))) & mask);
-}
-
-uint64_t count_bits(uint64_t value, uint64_t width, uint64_t operation) {
-    uint64_t n = 0;
-    for (uint64_t i = 0; i < width; ++i) {
-        uint64_t shift = (operation == 0 ? ((width - i) - 1) : i);
-        uint64_t bit = ((value >> shift) & 1);
-        if (operation == 2) {
-            n += bit;
-        } else if (bit != 0) {
-            return i;
-        } else {
-            n += 1;
-        }
-    }
-    return n;
-}
-
-uint64_t nearest(uint64_t bits, uint64_t fraction, uint64_t exponent) {
+static uint64_t nearest(uint64_t bits, uint64_t fraction, uint64_t exponent) {
     // Round the significand to nearest, ties to even; retain the sign of a zero result.
     uint64_t bias = ((1ULL << (exponent - 1)) - 1);
     uint64_t sign = (1ULL << (fraction + exponent));
@@ -113,7 +58,7 @@ uint64_t nearest(uint64_t bits, uint64_t fraction, uint64_t exponent) {
     return integral;
 }
 
-uint64_t extrema(uint64_t a, uint64_t b, uint64_t width, bool biggest) {
+static uint64_t extrema(uint64_t a, uint64_t b, uint64_t width, bool biggest) {
     // The bitwise ordering is monotone within a sign, reversed for negative numbers.
     uint64_t sign = (1ULL << (width - 1));
     uint64_t infinity = (width == 32 ? 0x7f800000 : 0x7ff0000000000000ULL);
@@ -124,34 +69,40 @@ uint64_t extrema(uint64_t a, uint64_t b, uint64_t width, bool biggest) {
     return (less != biggest ? a : b);
 }
 
-Value wasm_numeric(uint64_t opcode, uint64_t lhs, uint64_t rhs) {
+Value wasm_numeric(uint8_t opcode, uint64_t lhs, uint64_t rhs) {
     switch (opcode) {
     case 0x45:
-        return Value{1, static_cast<uint64_t>(lhs == 0)}; // i32.eqz
+        return Value{1, static_cast<uint64_t>(static_cast<uint32_t>(lhs) == 0)}; // i32.eqz
     case 0x46:
-        return Value{1, static_cast<uint64_t>(lhs == rhs)}; // i32.eq
+        return Value{1, static_cast<uint64_t>(static_cast<uint32_t>(lhs) ==
+                                              static_cast<uint32_t>(rhs))}; // i32.eq
     case 0x47:
-        return Value{1, static_cast<uint64_t>(lhs != rhs)}; // i32.ne
+        return Value{1, static_cast<uint64_t>(static_cast<uint32_t>(lhs) !=
+                                              static_cast<uint32_t>(rhs))}; // i32.ne
     case 0x48:
-        return Value{1,
-                     static_cast<uint64_t>((lhs ^ 0x80000000ULL) < (rhs ^ 0x80000000ULL))}; // i32.lt_s
+        return Value{1, static_cast<uint64_t>(static_cast<int32_t>(lhs) <
+                                              static_cast<int32_t>(rhs))}; // i32.lt_s
     case 0x49:
-        return Value{1, static_cast<uint64_t>(lhs < rhs)}; // i32.lt_u
+        return Value{1, static_cast<uint64_t>(static_cast<uint32_t>(lhs) <
+                                              static_cast<uint32_t>(rhs))}; // i32.lt_u
     case 0x4a:
-        return Value{1,
-                     static_cast<uint64_t>((lhs ^ 0x80000000ULL) > (rhs ^ 0x80000000ULL))}; // i32.gt_s
+        return Value{1, static_cast<uint64_t>(static_cast<int32_t>(lhs) >
+                                              static_cast<int32_t>(rhs))}; // i32.gt_s
     case 0x4b:
-        return Value{1, static_cast<uint64_t>(lhs > rhs)}; // i32.gt_u
+        return Value{1, static_cast<uint64_t>(static_cast<uint32_t>(lhs) >
+                                              static_cast<uint32_t>(rhs))}; // i32.gt_u
     case 0x4c:
-        return Value{1,
-                     static_cast<uint64_t>((lhs ^ 0x80000000ULL) <= (rhs ^ 0x80000000ULL))}; // i32.le_s
+        return Value{1, static_cast<uint64_t>(static_cast<int32_t>(lhs) <=
+                                              static_cast<int32_t>(rhs))}; // i32.le_s
     case 0x4d:
-        return Value{1, static_cast<uint64_t>(lhs <= rhs)}; // i32.le_u
+        return Value{1, static_cast<uint64_t>(static_cast<uint32_t>(lhs) <=
+                                              static_cast<uint32_t>(rhs))}; // i32.le_u
     case 0x4e:
-        return Value{1,
-                     static_cast<uint64_t>((lhs ^ 0x80000000ULL) >= (rhs ^ 0x80000000ULL))}; // i32.ge_s
+        return Value{1, static_cast<uint64_t>(static_cast<int32_t>(lhs) >=
+                                              static_cast<int32_t>(rhs))}; // i32.ge_s
     case 0x4f:
-        return Value{1, static_cast<uint64_t>(lhs >= rhs)}; // i32.ge_u
+        return Value{1, static_cast<uint64_t>(static_cast<uint32_t>(lhs) >=
+                                              static_cast<uint32_t>(rhs))}; // i32.ge_u
     case 0x50:
         return Value{1, static_cast<uint64_t>(lhs == 0)}; // i64.eqz
     case 0x51:
@@ -159,23 +110,23 @@ Value wasm_numeric(uint64_t opcode, uint64_t lhs, uint64_t rhs) {
     case 0x52:
         return Value{1, static_cast<uint64_t>(lhs != rhs)}; // i64.ne
     case 0x53:
-        return Value{1, static_cast<uint64_t>((lhs ^ 0x8000000000000000ULL) <
-                                              (rhs ^ 0x8000000000000000ULL))}; // i64.lt_s
+        return Value{1, static_cast<uint64_t>(static_cast<int64_t>(lhs) <
+                                              static_cast<int64_t>(rhs))}; // i64.lt_s
     case 0x54:
         return Value{1, static_cast<uint64_t>(lhs < rhs)}; // i64.lt_u
     case 0x55:
-        return Value{1, static_cast<uint64_t>((lhs ^ 0x8000000000000000ULL) >
-                                              (rhs ^ 0x8000000000000000ULL))}; // i64.gt_s
+        return Value{1, static_cast<uint64_t>(static_cast<int64_t>(lhs) >
+                                              static_cast<int64_t>(rhs))}; // i64.gt_s
     case 0x56:
         return Value{1, static_cast<uint64_t>(lhs > rhs)}; // i64.gt_u
     case 0x57:
-        return Value{1, static_cast<uint64_t>((lhs ^ 0x8000000000000000ULL) <=
-                                              (rhs ^ 0x8000000000000000ULL))}; // i64.le_s
+        return Value{1, static_cast<uint64_t>(static_cast<int64_t>(lhs) <=
+                                              static_cast<int64_t>(rhs))}; // i64.le_s
     case 0x58:
         return Value{1, static_cast<uint64_t>(lhs <= rhs)}; // i64.le_u
     case 0x59:
-        return Value{1, static_cast<uint64_t>((lhs ^ 0x8000000000000000ULL) >=
-                                              (rhs ^ 0x8000000000000000ULL))}; // i64.ge_s
+        return Value{1, static_cast<uint64_t>(static_cast<int64_t>(lhs) >=
+                                              static_cast<int64_t>(rhs))}; // i64.ge_s
     case 0x5a:
         return Value{1, static_cast<uint64_t>(lhs >= rhs)}; // i64.ge_u
     case 0x5b:
@@ -203,25 +154,42 @@ Value wasm_numeric(uint64_t opcode, uint64_t lhs, uint64_t rhs) {
     case 0x66:
         return Value{1, static_cast<uint64_t>(as_float64(lhs) >= as_float64(rhs))}; // f64.ge
     case 0x67:
-        return Value{1, count_bits(lhs, 32, 0)}; // i32.clz
+        return Value{1, static_cast<uint64_t>(std::countl_zero(static_cast<uint32_t>(lhs)))}; // i32.clz
     case 0x68:
-        return Value{1, count_bits(lhs, 32, 1)}; // i32.ctz
+        return Value{1, static_cast<uint64_t>(std::countr_zero(static_cast<uint32_t>(lhs)))}; // i32.ctz
     case 0x69:
-        return Value{1, count_bits(lhs, 32, 2)}; // i32.popcnt
+        return Value{1, static_cast<uint64_t>(std::popcount(static_cast<uint32_t>(lhs)))}; // i32.popcnt
     case 0x6a:
-        return Value{1, (lhs + rhs) & 0xffffffffULL}; // i32.add
+        return Value{1, static_cast<uint32_t>(lhs) + static_cast<uint32_t>(rhs)}; // i32.add
     case 0x6b:
-        return Value{1, (lhs - rhs) & 0xffffffffULL}; // i32.sub
+        return Value{1, static_cast<uint32_t>(lhs) - static_cast<uint32_t>(rhs)}; // i32.sub
     case 0x6c:
-        return Value{1, (lhs * rhs) & 0xffffffffULL}; // i32.mul
-    case 0x6d:
-        return divide_int(lhs, rhs, 32, true, false); // i32.div_s
-    case 0x6e:
-        return divide_int(lhs, rhs, 32, false, false); // i32.div_u
-    case 0x6f:
-        return divide_int(lhs, rhs, 32, true, true); // i32.rem_s
-    case 0x70:
-        return divide_int(lhs, rhs, 32, false, true); // i32.rem_u
+        return Value{1, static_cast<uint32_t>(lhs) * static_cast<uint32_t>(rhs)}; // i32.mul
+    case 0x6d: { // i32.div_s
+        int32_t a = static_cast<int32_t>(lhs);
+        int32_t b = static_cast<int32_t>(rhs);
+        if (b == 0 || (a == INT32_MIN && b == -1)) return Value{0, 0};
+        return Value{1, static_cast<uint32_t>(a / b)};
+    }
+    case 0x6e: { // i32.div_u
+        uint32_t a = static_cast<uint32_t>(lhs);
+        uint32_t b = static_cast<uint32_t>(rhs);
+        if (b == 0) return Value{0, 0};
+        return Value{1, a / b};
+    }
+    case 0x6f: { // i32.rem_s
+        int32_t a = static_cast<int32_t>(lhs);
+        int32_t b = static_cast<int32_t>(rhs);
+        if (b == 0) return Value{0, 0};
+        if (b == -1) return Value{1, 0};
+        return Value{1, static_cast<uint32_t>(a % b)};
+    }
+    case 0x70: { // i32.rem_u
+        uint32_t a = static_cast<uint32_t>(lhs);
+        uint32_t b = static_cast<uint32_t>(rhs);
+        if (b == 0) return Value{0, 0};
+        return Value{1, a % b};
+    }
     case 0x71:
         return Value{1, lhs & rhs}; // i32.and
     case 0x72:
@@ -229,35 +197,46 @@ Value wasm_numeric(uint64_t opcode, uint64_t lhs, uint64_t rhs) {
     case 0x73:
         return Value{1, lhs ^ rhs}; // i32.xor
     case 0x74:
-        return Value{1, (lhs << (rhs & 31)) & 0xffffffffULL}; // i32.shl
+        return Value{1, static_cast<uint32_t>(lhs) << (rhs & 31)}; // i32.shl
     case 0x75:
-        return Value{1, shift_signed(lhs, rhs, 32)}; // i32.shr_s
+        return Value{1, static_cast<uint32_t>(static_cast<int32_t>(lhs) >> (rhs & 31))}; // i32.shr_s
     case 0x76:
-        return Value{1, lhs >> (rhs & 31)}; // i32.shr_u
+        return Value{1, static_cast<uint32_t>(lhs) >> (rhs & 31)}; // i32.shr_u
     case 0x77:
-        return Value{1, rotate(lhs, rhs, 32)}; // i32.rotl
+        return Value{1, std::rotl(static_cast<uint32_t>(lhs), static_cast<int>(rhs & 31))}; // i32.rotl
     case 0x78:
-        return Value{1, rotate(lhs, 32 - (rhs & 31), 32)}; // i32.rotr
+        return Value{1, std::rotr(static_cast<uint32_t>(lhs), static_cast<int>(rhs & 31))}; // i32.rotr
     case 0x79:
-        return Value{1, count_bits(lhs, 64, 0)}; // i64.clz
+        return Value{1, static_cast<uint64_t>(std::countl_zero(lhs))}; // i64.clz
     case 0x7a:
-        return Value{1, count_bits(lhs, 64, 1)}; // i64.ctz
+        return Value{1, static_cast<uint64_t>(std::countr_zero(lhs))}; // i64.ctz
     case 0x7b:
-        return Value{1, count_bits(lhs, 64, 2)}; // i64.popcnt
+        return Value{1, static_cast<uint64_t>(std::popcount(lhs))}; // i64.popcnt
     case 0x7c:
         return Value{1, lhs + rhs}; // i64.add
     case 0x7d:
         return Value{1, lhs - rhs}; // i64.sub
     case 0x7e:
         return Value{1, lhs * rhs}; // i64.mul
-    case 0x7f:
-        return divide_int(lhs, rhs, 64, true, false); // i64.div_s
-    case 0x80:
-        return divide_int(lhs, rhs, 64, false, false); // i64.div_u
-    case 0x81:
-        return divide_int(lhs, rhs, 64, true, true); // i64.rem_s
-    case 0x82:
-        return divide_int(lhs, rhs, 64, false, true); // i64.rem_u
+    case 0x7f: { // i64.div_s
+        int64_t a = static_cast<int64_t>(lhs);
+        int64_t b = static_cast<int64_t>(rhs);
+        if (b == 0 || (a == INT64_MIN && b == -1)) return Value{0, 0};
+        return Value{1, static_cast<uint64_t>(a / b)};
+    }
+    case 0x80: // i64.div_u
+        if (rhs == 0) return Value{0, 0};
+        return Value{1, lhs / rhs};
+    case 0x81: { // i64.rem_s
+        int64_t a = static_cast<int64_t>(lhs);
+        int64_t b = static_cast<int64_t>(rhs);
+        if (b == 0) return Value{0, 0};
+        if (b == -1) return Value{1, 0};
+        return Value{1, static_cast<uint64_t>(a % b)};
+    }
+    case 0x82: // i64.rem_u
+        if (rhs == 0) return Value{0, 0};
+        return Value{1, lhs % rhs};
     case 0x83:
         return Value{1, lhs & rhs}; // i64.and
     case 0x84:
@@ -267,13 +246,13 @@ Value wasm_numeric(uint64_t opcode, uint64_t lhs, uint64_t rhs) {
     case 0x86:
         return Value{1, lhs << (rhs & 63)}; // i64.shl
     case 0x87:
-        return Value{1, shift_signed(lhs, rhs, 64)}; // i64.shr_s
+        return Value{1, static_cast<uint64_t>(static_cast<int64_t>(lhs) >> (rhs & 63))}; // i64.shr_s
     case 0x88:
         return Value{1, lhs >> (rhs & 63)}; // i64.shr_u
     case 0x89:
-        return Value{1, rotate(lhs, rhs, 64)}; // i64.rotl
+        return Value{1, std::rotl(lhs, static_cast<int>(rhs & 63))}; // i64.rotl
     case 0x8a:
-        return Value{1, rotate(lhs, 64 - (rhs & 63), 64)}; // i64.rotr
+        return Value{1, std::rotr(lhs, static_cast<int>(rhs & 63))}; // i64.rotr
     case 0x8b:
         return Value{1, lhs & 0x7fffffff}; // f32.abs
     case 0x8c:
@@ -331,7 +310,7 @@ Value wasm_numeric(uint64_t opcode, uint64_t lhs, uint64_t rhs) {
     case 0xa6:
         return Value{1, (lhs & 0x7fffffffffffffffULL) | (rhs & 0x8000000000000000ULL)}; // f64.copysign
     case 0xa7:
-        return Value{1, lhs & 0xffffffffULL}; // i32.wrap_i64
+        return Value{1, static_cast<uint32_t>(lhs)}; // i32.wrap_i64
     case 0xa8:
         return to_integer(static_cast<double>(as_float32(lhs)), true, false); // i32.trunc_f32_s
     case 0xa9:
@@ -341,7 +320,7 @@ Value wasm_numeric(uint64_t opcode, uint64_t lhs, uint64_t rhs) {
     case 0xab:
         return to_integer(as_float64(lhs), false, false); // i32.trunc_f64_u
     case 0xac:
-        return Value{1, lhs >= 0x80000000 ? lhs | 0xffffffff00000000ULL : lhs}; // i64.extend_i32_s
+        return Value{1, static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(lhs)))}; // i64.extend_i32_s
     case 0xad:
         return Value{1, lhs}; // i64.extend_i32_u
     case 0xae:
@@ -381,13 +360,10 @@ Value wasm_numeric(uint64_t opcode, uint64_t lhs, uint64_t rhs) {
     case 0xbb:
         return Value{1, float_bits64(static_cast<double>(as_float32(lhs)))}; // f64.promote_f32
     case 0xbc:
-        return Value{1, lhs}; // i32.reinterpret_f32
     case 0xbd:
-        return Value{1, lhs}; // i64.reinterpret_f64
     case 0xbe:
-        return Value{1, lhs}; // f32.reinterpret_i32
     case 0xbf:
-        return Value{1, lhs}; // f64.reinterpret_i64
+        return Value{1, lhs}; // reinterpret
     default:
         return Value{0, 0};
     }
