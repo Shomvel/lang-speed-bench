@@ -179,7 +179,7 @@ def speed_chart(env, summary, names):
     withheld_h = 104 if withheld_wls else 0
     height = int(y_plot_bottom + withheld_h + 36)
 
-    title = "Speed Relative to C++ — Aligned Native (paired-v2)"
+    title = "Speed Relative to C++ — 10 Real-World Workloads"
     subtitle = (f"Higher is faster · C++ = 1.00× dashed baseline · {summary['rounds']} Williams-balanced rounds · "
                 f"{len(env['checks'])} independent oracles · zero outliers dropped")
     badge = f"{env['revision'][:7]} · x86-64-v3 · {summary['count']:,} samples"
@@ -257,7 +257,7 @@ def speed_chart(env, summary, names):
     if withheld_wls:
         fy = y_plot_bottom + 32
         rect(svg, 28, fy, width - 56, 68, "#F8FAFC", rx=8, stroke="#E2E8F0", stroke_width=1)
-        txt(svg, 44, fy + 22, "Withheld by paired-v2 stability gates (raw measurements retained in report.md):",
+        txt(svg, 44, fy + 22, "Withheld by stability gates (raw measurements retained in report.md):",
             size=12, weight=700, color=INK)
         notes = []
         if "http" in withheld_wls:

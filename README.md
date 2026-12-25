@@ -45,7 +45,7 @@ low server CPU. The probes do not measure clock frequency directly. See
 
 ### Balanced 10-workload view
 
-![Speed relative to C++ (paired-v2)](charts/speed.svg)
+![Speed relative to C++ across 10 workloads](charts/speed.svg)
 
 Run `./bench summary` (or `./bench charts` to regenerate the SVGs) to
 reproduce these numbers. Each workload receives equal weight (geometric mean
