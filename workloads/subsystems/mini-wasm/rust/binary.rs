@@ -161,18 +161,22 @@ pub(super) fn scalar(ty: usize) -> bool {
     return ty >= 124 && ty <= 127;
 }
 
-pub(super) fn same_type(s: &Store, left: usize, right: usize) -> bool {
-    let a: Signature = s.signatures[left];
-    let b: Signature = s.signatures[right];
+pub(super) fn same_type_sigs(signatures: &[Signature], params: &[usize], left: usize, right: usize) -> bool {
+    let a: Signature = signatures[left];
+    let b: Signature = signatures[right];
     if a.argc != b.argc || a.result != b.result {
         return false;
     }
     for i in 0usize..a.argc {
-        if s.params[a.params + i] != s.params[b.params + i] {
+        if params[a.params + i] != params[b.params + i] {
             return false;
         }
     }
-    return true;
+    true
+}
+
+pub(super) fn same_type(s: &Store, left: usize, right: usize) -> bool {
+    same_type_sigs(&s.signatures, &s.params, left, right)
 }
 
 pub(super) fn find_export(src: &[u8], s: &Store, mod_id: usize, key_name: Name) -> usize {

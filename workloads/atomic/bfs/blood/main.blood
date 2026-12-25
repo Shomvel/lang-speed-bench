@@ -199,20 +199,24 @@ pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool needs { std.task
     for i in 0..k {
         if word(input, 4 + i).to_u64() >= n { return false }
     }
-    let offsets: Vec<u32> = Vec.with_capacity(n + 1)
-    let neighbors: Vec<u32> = Vec.with_capacity(m)
+    let offsets: Vec<u32> = Vec.filled<u32>(n + 1, 0u32)
+    let neighbors: Vec<u32> = Vec.filled<u32>(m, 0u32)
+    let off_dst = offsets.view_of_mut()
+    let nbr_dst = neighbors.view_of_mut()
+    let off_bytes = input[4 * (4 + k)..4 * (5 + k + n)]
+    let nbr_bytes = input[4 * (5 + k + n)..4 * (5 + k + n + m)]
     let prev = 0u32
     for i in 0..n + 1 {
-        let p = word(input, 4 + k + i)
+        let p = std.bytes.load_u32_le(off_bytes, i * 4)
         if p.to_u64() > m || (i == 0 && p != 0) || (i > 0 && p < prev) { return false }
         prev = p
-        offsets.push(p)
+        off_dst[i] = p
     }
     if prev.to_u64() != m { return false }
     for i in 0..m {
-        let v = word(input, 5 + k + n + i)
+        let v = std.bytes.load_u32_le(nbr_bytes, i * 4)
         if v.to_u64() >= n { return false }
-        neighbors.push(v)
+        nbr_dst[i] = v
     }
     if mode == "decode" {
         output.push_bytes(input[0..16])

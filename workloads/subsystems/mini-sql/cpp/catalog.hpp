@@ -153,15 +153,10 @@ struct Catalog {
                 for (auto &prev : columns) if (same(prev.name, c.name)) return false;
                 // The whole column is in bounds. The input need not be aligned.
                 static_assert(std::endian::native == std::endian::little);
-                c.cells.reserve(rows);
-                const auto *data = r.data.data();
+                c.cells.resize(rows);
+                std::memcpy(c.cells.data(), r.data.data(), rows * sizeof(Id));
                 Id high = 0;
-                for (Id row = 0; row < rows; ++row) {
-                    Id value;
-                    std::memcpy(&value, data + row * sizeof(Id), sizeof(Id));
-                    c.cells.push_back(value);
-                    high = std::max(high, value);
-                }
+                for (Id value : c.cells) high = std::max(high, value);
                 c.high = high;
                 r.data = r.data.subspan(rows * sizeof(Id));
                 if (c.kind == 1 && c.high >= nd) return false;

@@ -326,7 +326,8 @@ pub fn run(mode: &str, input: &[u8]) -> Result<Vec<u8>, ()> {
     }
     let mut canvas = Canvas::new(w, h);
     let bytes = (w * h * 4) as usize;
-    let mut out = vec![0u8; bytes];
+    let mut out = Vec::with_capacity(bytes);
+    out.resize(bytes, 0);
     for _ in 0..n {
         let color = r.bytes()?;
         let count = r.count()?;

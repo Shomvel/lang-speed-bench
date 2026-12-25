@@ -7,8 +7,8 @@ const _: () = assert!(std::mem::size_of::<Function>() == 20);
 
 #[cold]
 #[inline(never)]
-fn grow_memory(s: &mut Store, address: usize, delta: u64) -> u64 {
-    let reg = s.memories[address];
+fn grow_memory(bytes: &mut Vec<u8>, memories: &mut [Region], address: usize, delta: u64) -> u64 {
+    let reg = memories[address];
     let delta = delta as usize;
     if delta == 0 {
         return reg.size as u64;
@@ -18,20 +18,20 @@ fn grow_memory(s: &mut Store, address: usize, delta: u64) -> u64 {
         return 0xffff_ffff;
     }
     let size = reg.size * 0x10000;
-    let base = if reg.offset + size == s.bytes.len() {
+    let base = if reg.offset + size == bytes.len() {
         reg.offset
     } else {
-        s.bytes.len()
+        bytes.len()
     };
     let end = base + pages * 0x10000;
     if end > 0x1000_0000 {
         return 0xffff_ffff;
     }
-    s.bytes.resize(end, 0);
+    bytes.resize(end, 0);
     if base != reg.offset {
-        s.bytes.copy_within(reg.offset..reg.offset + size, base);
+        bytes.copy_within(reg.offset..reg.offset + size, base);
     }
-    s.memories[address] = Region {
+    memories[address] = Region {
         offset: base,
         size: pages,
         maximum: reg.maximum,
@@ -74,9 +74,9 @@ fn push_slot(stack: &mut Vec<u64>, val: u64) -> bool {
     true
 }
 
-fn enter_function(s: &Store, vm: &mut Machine, fid: usize) -> bool {
-    let f = s.funcs[fid];
-    let base = vm.stack.len() - s.signatures[f.signature as usize].argc;
+fn enter_function(funcs: &[Function], signatures: &[Signature], vm: &mut Machine, fid: usize) -> bool {
+    let f = funcs[fid];
+    let base = vm.stack.len() - signatures[f.signature as usize].argc;
     let need = base + f.nlocals as usize;
     if vm.frames.len() >= 0x400 || need > 0x40000 {
         return false;
@@ -96,19 +96,19 @@ fn enter_function(s: &Store, vm: &mut Machine, fid: usize) -> bool {
 }
 
 #[inline(always)]
-fn active_mem_bounds(s: &Store, mem_id: usize) -> (usize, usize) {
+fn active_mem_slice<'a>(bytes: &'a mut [u8], memories: &[Region], mem_id: usize) -> &'a mut [u8] {
     if mem_id == 0 {
-        (0, 0)
+        &mut []
     } else {
-        let reg = s.memories[mem_id - 1];
-        (reg.offset, reg.size * 0x10000)
+        let reg = memories[mem_id - 1];
+        &mut bytes[reg.offset..reg.offset + reg.size * 0x10000]
     }
 }
 
 pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usize {
     vm.frames.clear();
     vm.result = Value { ty: 0, bits: 0 };
-    if !enter_function(s, vm, entry) {
+    if !enter_function(&s.funcs, &s.signatures, vm, entry) {
         return 4;
     }
     let mut fid = entry;
@@ -117,7 +117,7 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
     let mut base = vm.frames.last().unwrap().base as usize;
     let mut nlocals = f0.nlocals as usize;
     let mut mem_id = f0.mem as usize;
-    let (mut mem_offset, mut mem_len) = active_mem_bounds(s, mem_id);
+    let mut mem = active_mem_slice(&mut s.bytes, &s.memories, mem_id);
 
     let mut fuel: usize = 500_000_000;
     loop {
@@ -173,8 +173,11 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
                 fid = caller.fid as usize;
                 let cf = s.funcs[fid];
                 nlocals = cf.nlocals as usize;
-                mem_id = cf.mem as usize;
-                (mem_offset, mem_len) = active_mem_bounds(s, mem_id);
+                let next_mem = cf.mem as usize;
+                if next_mem != mem_id {
+                    mem_id = next_mem;
+                    mem = active_mem_slice(&mut s.bytes, &s.memories, mem_id);
+                }
             }
             16 | 17 => {
                 let callee = if ins.opcode == 17 {
@@ -186,7 +189,7 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
                     let Some(target_fid) = s.elements[table.offset + index].checked_sub(1) else {
                         return 3;
                     };
-                    if !same_type(s, s.funcs[target_fid].signature as usize, arg as usize) {
+                    if !same_type_sigs(&s.signatures, &s.params, s.funcs[target_fid].signature as usize, arg as usize) {
                         return 3;
                     }
                     target_fid
@@ -194,7 +197,7 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
                     arg as usize
                 };
                 vm.frames.last_mut().unwrap().pc = pc as u32;
-                if !enter_function(s, vm, callee) {
+                if !enter_function(&s.funcs, &s.signatures, vm, callee) {
                     return 4;
                 }
                 fid = callee;
@@ -202,8 +205,11 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
                 pc = cf.entry as usize;
                 base = vm.frames.last().unwrap().base as usize;
                 nlocals = cf.nlocals as usize;
-                mem_id = cf.mem as usize;
-                (mem_offset, mem_len) = active_mem_bounds(s, mem_id);
+                let next_mem = cf.mem as usize;
+                if next_mem != mem_id {
+                    mem_id = next_mem;
+                    mem = active_mem_slice(&mut s.bytes, &s.memories, mem_id);
+                }
             }
             26 => {
                 stack.pop().unwrap();
@@ -232,7 +238,6 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
             40 | 42 | 53 => {
                 let slot = stack.last_mut().unwrap();
                 let ea = ((*slot & 0xffff_ffff) + arg) as usize;
-                let mem = &s.bytes[mem_offset..mem_offset + mem_len];
                 let Some(b) = load_le::<4>(mem, ea) else {
                     return 3;
                 };
@@ -241,7 +246,6 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
             41 | 43 => {
                 let slot = stack.last_mut().unwrap();
                 let ea = ((*slot & 0xffff_ffff) + arg) as usize;
-                let mem = &s.bytes[mem_offset..mem_offset + mem_len];
                 let Some(b) = load_le::<8>(mem, ea) else {
                     return 3;
                 };
@@ -250,7 +254,6 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
             44 => {
                 let slot = stack.last_mut().unwrap();
                 let ea = ((*slot & 0xffff_ffff) + arg) as usize;
-                let mem = &s.bytes[mem_offset..mem_offset + mem_len];
                 let Some(b) = load_le::<1>(mem, ea) else {
                     return 3;
                 };
@@ -259,7 +262,6 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
             45 | 49 => {
                 let slot = stack.last_mut().unwrap();
                 let ea = ((*slot & 0xffff_ffff) + arg) as usize;
-                let mem = &s.bytes[mem_offset..mem_offset + mem_len];
                 let Some(b) = load_le::<1>(mem, ea) else {
                     return 3;
                 };
@@ -268,7 +270,6 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
             46 => {
                 let slot = stack.last_mut().unwrap();
                 let ea = ((*slot & 0xffff_ffff) + arg) as usize;
-                let mem = &s.bytes[mem_offset..mem_offset + mem_len];
                 let Some(b) = load_le::<2>(mem, ea) else {
                     return 3;
                 };
@@ -277,7 +278,6 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
             47 | 51 => {
                 let slot = stack.last_mut().unwrap();
                 let ea = ((*slot & 0xffff_ffff) + arg) as usize;
-                let mem = &s.bytes[mem_offset..mem_offset + mem_len];
                 let Some(b) = load_le::<2>(mem, ea) else {
                     return 3;
                 };
@@ -286,7 +286,6 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
             48 => {
                 let slot = stack.last_mut().unwrap();
                 let ea = ((*slot & 0xffff_ffff) + arg) as usize;
-                let mem = &s.bytes[mem_offset..mem_offset + mem_len];
                 let Some(b) = load_le::<1>(mem, ea) else {
                     return 3;
                 };
@@ -295,7 +294,6 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
             50 => {
                 let slot = stack.last_mut().unwrap();
                 let ea = ((*slot & 0xffff_ffff) + arg) as usize;
-                let mem = &s.bytes[mem_offset..mem_offset + mem_len];
                 let Some(b) = load_le::<2>(mem, ea) else {
                     return 3;
                 };
@@ -304,7 +302,6 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
             52 => {
                 let slot = stack.last_mut().unwrap();
                 let ea = ((*slot & 0xffff_ffff) + arg) as usize;
-                let mem = &s.bytes[mem_offset..mem_offset + mem_len];
                 let Some(b) = load_le::<4>(mem, ea) else {
                     return 3;
                 };
@@ -313,7 +310,6 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
             54 | 56 | 62 => {
                 let val = stack.pop().unwrap() as u32;
                 let ea = ((stack.pop().unwrap() & 0xffff_ffff) + arg) as usize;
-                let mem = &mut s.bytes[mem_offset..mem_offset + mem_len];
                 if !store_le::<4>(mem, ea, val.to_le_bytes()) {
                     return 3;
                 }
@@ -321,7 +317,6 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
             55 | 57 => {
                 let val = stack.pop().unwrap();
                 let ea = ((stack.pop().unwrap() & 0xffff_ffff) + arg) as usize;
-                let mem = &mut s.bytes[mem_offset..mem_offset + mem_len];
                 if !store_le::<8>(mem, ea, val.to_le_bytes()) {
                     return 3;
                 }
@@ -329,7 +324,6 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
             58 | 60 => {
                 let val = stack.pop().unwrap() as u8;
                 let ea = ((stack.pop().unwrap() & 0xffff_ffff) + arg) as usize;
-                let mem = &mut s.bytes[mem_offset..mem_offset + mem_len];
                 if !store_le::<1>(mem, ea, [val]) {
                     return 3;
                 }
@@ -337,20 +331,19 @@ pub(super) fn wasm_execute(s: &mut Store, vm: &mut Machine, entry: usize) -> usi
             59 | 61 => {
                 let val = stack.pop().unwrap() as u16;
                 let ea = ((stack.pop().unwrap() & 0xffff_ffff) + arg) as usize;
-                let mem = &mut s.bytes[mem_offset..mem_offset + mem_len];
                 if !store_le::<2>(mem, ea, val.to_le_bytes()) {
                     return 3;
                 }
             }
             63 => {
-                if !push_slot(stack, (mem_len >> 16) as u64) {
+                if !push_slot(stack, (mem.len() >> 16) as u64) {
                     return 4;
                 }
             }
             64 => {
                 let top = stack.last_mut().unwrap();
-                *top = grow_memory(s, mem_id - 1, *top);
-                (mem_offset, mem_len) = active_mem_bounds(s, mem_id);
+                *top = grow_memory(&mut s.bytes, &mut s.memories, mem_id - 1, *top);
+                mem = active_mem_slice(&mut s.bytes, &s.memories, mem_id);
             }
             65..=68 => {
                 if !push_slot(stack, arg) {

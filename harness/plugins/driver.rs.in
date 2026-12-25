@@ -8,7 +8,10 @@ fn run() -> Result<(), ()> {
     @http@
     @files@
     use std::io::{self, Write};
-    let mut stdout = io::stdout().lock();
+    use std::os::fd::AsFd;
+    // Clone fd 1 into an unbuffered File so binary outputs (RGBA, gzip, Wasm)
+    // bypass Stdout's unconditional LineWriter newline scan, matching C++/Zig/Blood.
+    let mut stdout = std::fs::File::from(io::stdout().as_fd().try_clone_to_owned().map_err(|_| ())?);
     for file in &args[2..] {
         let input = std::fs::read(file).map_err(|_| ())?;
         let bytes = match args[0].as_str() {
