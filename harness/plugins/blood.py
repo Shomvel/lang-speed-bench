@@ -28,6 +28,6 @@ def prepare(work: Path, workloads, variant):
                                       .replace("@needs@", needs).replace("@call@", call)
                                       .replace("@http@", net if "http" in workloads else ""))
     (work / "package.blood").write_text('Package {\n    name: "bench"\n    src: "."\n    entry: "bench.main"\n}\n')
-    commands = [["blood", "build", "--release", "-o", "./bench"]]
+    commands = [["blood", "build", "--release", "--lto", "thin", "-o", "./bench"]]
     return dict(clean=commands, incremental=commands, binary="bench", edit="main.blood",
                 env={"BLOOD_CPU": "x86-64-v3"})

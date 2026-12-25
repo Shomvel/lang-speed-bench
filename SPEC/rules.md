@@ -12,7 +12,7 @@ overflow checks; the safety tags are not formal guarantees.
 | rust | safe | forbid(unsafe_code), opt-level=3, target-cpu=x86-64-v3, lto=thin, codegen-units=1, panic=abort |
 | zig-safe | safe | zig build -Doptimize=ReleaseSafe -Dcpu=x86_64_v3 |
 | zig-fast | unchecked | zig build -Doptimize=ReleaseFast -Dcpu=x86_64_v3 |
-| blood | safe | BLOOD_CPU=x86-64-v3 blood build --release |
+| blood | safe | BLOOD_CPU=x86-64-v3 blood build --release --lto thin |
 
 Rust's release arithmetic can wrap even in safe code. Zig Safe and Blood keep
 overflow checks. Both Zig builds use exactly the same source. Use the pinned
@@ -50,7 +50,15 @@ Keep profiling separate from timing. Never present a count of static instruction
 as dynamic hardware events. Include both a clean release build and the rebuild
 after the same observable, single-source driver change.
 
-## Paired comparisons (paired-v2)
+## Paired comparisons (paired-v3 / paired-v2)
+
+Version 3 (`paired-v3`) retains the exact `paired-v2` balanced Williams
+schedule, primary metrics, ratio estimator, probes, sensitivity flags and
+98-check oracle contract, while enabling `--lto thin` on Blood (matching C++
+`-flto=thin`, Rust `lto=thin`, and Zig single-unit release builds) and
+applying symmetric idiomatic optimizations across all ten workloads (documented
+in [alignment.md](alignment.md)). Historical `paired-v2` receipts remain
+verifiable under their original non-LTO Blood build plan.
 
 Version 2 retains the paired-v1 ordering, primary metrics and ratio estimator.
 It extends the probe test, checks HTTP tail stability and treats very short

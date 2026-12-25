@@ -1,7 +1,8 @@
 # Alignment of the ten implementations
 
-Scope: the **paired-v2** implementation. See also the
-[paired-v1 notes](https://github.com/Shomvel/lang-speed-bench/blob/e4a77dbfbab0a2c6fed03d8b00a4c2a6f1bd8525/SPEC/alignment.md).
+Scope: the **paired-v3** implementation. See also the
+[paired-v2 notes](https://github.com/Shomvel/lang-speed-bench/blob/10a4969/SPEC/alignment.md)
+and [paired-v1 notes](https://github.com/Shomvel/lang-speed-bench/blob/e4a77dbfbab0a2c6fed03d8b00a4c2a6f1bd8525/SPEC/alignment.md).
 For the previous, mechanically
 aligned baseline, read the [original notes at 11668ab](https://github.com/Shomvel/lang-speed-bench/blob/11668abf53987ab2d223abc7956137a72b7a1d14/SPEC/alignment.md)
 and the [fairness audit of 9392ed5](fairness.md).
@@ -54,16 +55,16 @@ same. In particular, short SAT commands are sensitive to startup costs.
 
 | Workload | Files per language | C++ lines | Rust lines | Zig lines | Blood lines |
 |---|---:|---:|---:|---:|---:|
-| zlib | 1 | 202 | 306 | 242 | 223 |
-| jq | 1 | 395 | 415 | 299 | 316 |
-| http | 1 | 318 | 361 | 297 | 341 |
-| btree | 1 | 284 | 320 | 306 | 323 |
-| bfs | 1 | 237 | 245 | 224 | 154 |
-| raster2d | 1 | 253 | 277 | 272 | 257 |
-| cdcl-sat | 1 | 286 | 338 | 337 | 328 |
-| mini-wasm | 8 | 1,833 | 2,216 | 1,647 | 1,569 |
-| mini-sql | 6 | 871 | 1,200 | 865 | 881 |
-| mini-uv | 7 | 664 | 847 | 698 | 638 |
+| zlib | 1 | 283 | 446 | 338 | 285 |
+| jq | 1 | 517 | 566 | 422 | 443 |
+| http | 1 | 383 | 431 | 346 | 403 |
+| btree | 1 | 443 | 532 | 469 | 553 |
+| bfs | 1 | 287 | 302 | 279 | 231 |
+| raster2d | 1 | 298 | 340 | 323 | 338 |
+| cdcl-sat | 1 | 324 | 419 | 435 | 357 |
+| mini-wasm | 8 | 2,200 | 2,330 | 2,026 | 1,856 |
+| mini-sql | 6 | 1,123 | 1,489 | 1,073 | 1,158 |
+| mini-uv | 7 | 716 | 902 | 709 | 721 |
 
 Physical lines include comments, blank lines and headers, excluding the
 generated driver, manifests, data and references. They describe source
@@ -73,6 +74,27 @@ script, machine and numeric code; SQL separates syntax, catalog, planning,
 vectors and aggregation; the resolver separates index, ranges, solver,
 trail, plan and lockfile. Each also has an entry module. C++ headers and
 Blood package files are not separate translation units in the Rust sense.
+
+## Idiomatic reference patterns (`paired-v3`)
+
+The `paired-v3` revision aligns all four languages upward to idiomatic,
+zero-magic production patterns drawn from well-known open-source reference
+implementations—without changing any frozen algorithm family, parameter, or
+oracle check, and without adding `unsafe` in Rust, hand-written SIMD
+intrinsics, inline assembly, PGO, or non-portable compiler hacks:
+
+| Workload | Reference implementations | Symmetric idiomatic patterns applied (all 4 languages) |
+|---|---|---|
+| **zlib** | `libdeflate`, `fdeflate`, Zig `std.compress.flate` | 64-bit word-wide branchless `refill()` (falling back to byte-by-byte on the 7-byte EOF tail and rewinding whole bytes on stored blocks / stream end) with a single refill per symbol/match; 3-way match copy (bulk non-overlapping copy, `back == 1` fill, doubling overlap copy with zero speculative overwrite); inline 512-slot `primary` array + dynamic `secondary` buffer and reused `code` table; static `(base, extra)` length/distance tables and compile-time 256-entry CRC32 table. |
+| **jq** | `serde_json`, `yyjson`, Zig `std.json` | Compile-time 256-byte escape LUT with chunk-copy fast path in `quote()`; 256-byte character-classification LUTs with slice scanning in `ws()` and `string_token()`; up-front `enum Mode` parsing and per-mode specialized NDJSON loop; single-byte `switch`/`match` dispatch + `starts_with` literals; `field()` decoded-length pre-check parity across all four ports; C++ `out.insert(...)` avoiding `resize()` zero-fill and ISO C++20 `[[unlikely]]` on document reservation. |
+| **http** | `httparse`, `picohttpparser`, `nginx`, `uWebSockets` | Compile-time 256-byte character classification LUT (`TOKEN \| TARGET \| VALUE`); header-name dispatch by distinct length (`4`, `10`, `14`, `17`) and route dispatch by path length; single-test `c <= '\r'` fast path in incremental CRLF framing; hot connection metadata grouped in the first cache line before the 8 KiB + 4 KiB buffers; local 256-byte output write cursor (still executing `quote()` per request with zero response caching); unzeroed idle slot buffers in C++/Zig. |
+| **btree** | `absl::btree`, `tlx::btree` | Separate compact `BranchPage` (`u32` child IDs, no `next`) and naturally packed `LeafPage` (`520B` / `776B`, avoiding 64B tail-padding DRAM bloat); branch-free 16-byte key comparison (native `u128` in Rust/Zig, 2-word branchless compare in C++/Blood); compile-time `Branch` vs `Leaf` binary-search specialization with slice-clamped bounds (`&keys[..count.min(32)]`); hoisted `i == 0` min-key update before `split()`; Zig `addOneAssumeCapacity()` skipping redundant zero-fills; Blood half-page copies in `split`/`rebalance` (fixing full-page stack copies). |
+| **bfs** | Beamer's GAPBS | Compile-time `Parallel` specialization (`1t` vs `4t`) and separated `top_down` / `bottom_up` passes; skip redundant second `marks[v].load()` in bottom-up (preserving relaxed CAS in `4t` and relaxed store in `1t`) with sequential `offsets[v]` carry-over; per-root reusable lane `Batch` queues (capacity 256, cleared between levels, eliminating glibc `brk` `systrim` fault storms in C++); bulk CSR decode (C++ chunked stack array + `insert`, Rust `chunks_exact(4).collect()`, Zig `.little` `@memcpy`) and `degree(v)` (`offsets[v+1] - offsets[v]`); 64-byte alignment on C++/Rust/Zig worker structs. |
+| **raster2d** | `tiny-skia`, `raqote`, `AGG` | Tile-row contiguous `+4` fill in `span()` (splitting left/right partial pixels from tile-clamped interior runs for auto-vectorization and bounds-check hoisting); `opacity == 255` specialization with all-zero 16-byte row skip and `hits == 16` direct RGBA write; bit-exact `div255(n) = ((n + 128) + ((n + 128) >> 8)) >> 8` (`SkMulDiv255Round`); unsigned crossing division; pre-converted `f32` cubic control points outside the 8-step loop (exact `a + (b - a) * t` order preserved). |
+| **cdcl-sat** | Kissat, CaDiCaL, MiniSat, Varisat | Literal-indexed 1-byte `vals[lit]` (`2n` bytes) and 1-byte `phase[v]`; cached `other_val` in `propagate()` across all four ports + `length > 2` fast path for binary clauses; 64-bit packed VSIDS heap key `(score[v] << 32) \| ~v` preserving exact tie-breaking; pre-reserved `trail`/`limits`/`learned`/`arena` and bulk compaction (`dst != src`); hoisted `cur_level`/`cur_conflict` in `analyze()`; Rust split-borrows + clause slices and Zig infallible `assign()`/`propagate()` via `appendAssumeCapacity`. |
+| **mini-wasm** | WAMR classic, WABT, `tinywasm`, `zware` | Compact hot structs (`Instruction` 16B, `Frame` 12B, `Label` 12B, `Function` 20B); active frame and memory bounds cached in locals of `wasm_execute` (synced only on `call`/`call_indirect`/`return`/`memory.grow`); single-level main-switch dispatch for non-trapping integer ALU/cmp/bitwise ops with trapping/FP helpers kept out-of-line in `wasm_numeric`; opcode-specialized typed loads/stores with in-place top-of-stack writeback on loads (single-bounds-check `mem.get(ea..ea+N)?` in Rust, scalar dispatch in Blood eliminating 24B stack spills); native integer/bit ops (`<bit>`, `leading_zeros`, `@clz`, Zig `@truncate(u5/u6)`), bulk memory output in `script.*`, and Zig `ArrayListUnmanaged`. |
+| **mini-sql** | DuckDB, DataFusion, Velox | Hoisted filter `op` dispatch and column slices outside the 1,024-row scan loop + bulk indexed copy + direct `u32` predicates; 1-key vs 2-key hash-join specialization outside the batch loop + empty-batch short-circuit; vectorized ungrouped scalar aggregation fast path and two-phase batch grouped aggregation (resolve `group_ids[0..n]` checking growth only on miss, then stream linearly over `sum_fields`, materializing `COUNT` once before `top_n`); direct destination writes in `sql_evaluate` eliminating 8 KiB `stack[0] -> results` copies; binary search on sorted `db.dict`; bulk column decode in Rust/Zig. |
+| **mini-uv** | Astral `uv`, `pubgrub-rs` | Compact 32-bit index types (`u32`) across `Span`, `Package`, `Release`, `Edge`, `Change`, `Link`, `Trail`, `Solver`, and `Plan`; hardware `bit_width`/`leading_zeros`/`@clz` in `Trail::highest` (6-step halving in Blood); reused `Solver.conflict` scratch vector (fresh per project) + pivot-only pruning in `derive()`; precomputed `Package.universe`; `"*"` and sorted `v >= iv.hi` early exit in `Index::link` (retaining full-range `low = 0` binary search for root-probe branch predictability); early `p >= best` skip in `Trail::choose()`; C++ `pending.reserve(clauses.size() + derived)` and named `major/minor/patch` `Version`; Zig `ArrayListUnmanaged`. |
 
 ## What changed within the algorithms
 

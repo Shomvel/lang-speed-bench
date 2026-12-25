@@ -5,8 +5,10 @@ import math
 
 
 V1 = "paired-v1"
-POLICY = "paired-v2"
-PAIRED = (V1, POLICY)
+V2 = "paired-v2"
+POLICY = "paired-v3"
+MODERN = (V2, POLICY)
+PAIRED = (V1, V2, POLICY)
 BFS_ROUNDS = 15
 
 
@@ -154,7 +156,7 @@ def compare(rows, baseline, metric, *, policy=POLICY):
         flags.append("spread")
     if at_least(abs(raw / paired["median"] - 1), .05):
         flags.append("drift")
-    if policy == POLICY:
+    if policy in MODERN:
         if unstable_probes(baseline, rows):
             flags.append("probe")
         if metric == "rps":
@@ -235,7 +237,7 @@ def markdown(summary, env):
             f"| Case | Unit | {heading} |", "|---|---|" + "---:|" * len(builds)]
     if env.get("comparison") in PAIRED:
         extra = ("tail = unstable batch p99; startup = process median under 5 ms. "
-                 if env["comparison"] == POLICY else "")
+                 if env["comparison"] in MODERN else "")
         rows[4:4] = ["Ratios use the median of same-round comparisons. A flagged cell shows "
                      "no ratio: split = separated timings; spread = noisy pairs; drift = "
                      "ratios disagree; probe = variable core speed; client = high client CPU; "
@@ -267,7 +269,7 @@ def markdown(summary, env):
                     cells.append(f"{scores['server_cores']['median']:.2f} / {scores['client_cores']['median']:.2f}")
                 rows.append("| " + " | ".join([case, *cells]) + " |")
     if "bfs_diagnostics" in env:
-        if env.get("comparison") == POLICY:
+        if env.get("comparison") in MODERN:
             rows.extend(["", f"BFS: two warmups, {BFS_ROUNDS} diagnostic rounds. Flags replace unstable "
                          "estimates; drift includes disagreement with the scored block."])
             costs = {name: {mode: ", ".join(s["flags"]) or f"{s['median_ms']:.2f}"
@@ -285,7 +287,7 @@ def markdown(summary, env):
         for name in builds:
             c = costs[name]
             rows.append(f"| {name} | {c['decode']} | {c['1t']} | {c['4t']} |")
-    if env.get("comparison") == POLICY:
+    if env.get("comparison") in MODERN:
         rows.extend(["", "Build budget: CPUs 0–7; up to eight C++ compiles before the link. "
                      "No DWARF debug sections in any measured executable."])
     rows.extend(["", "Build cost and size (one release binary per configuration):", "",
