@@ -209,46 +209,43 @@ def speed_chart(env, summary, names):
 
     contenders = [n for n in names if n != "cpp"]
 
-    # Compute overall equal-weight geomean across scored workloads per build
+    # Overall equal-weight geomean across scored workloads per build
     overall = {}
     for n in names:
         vals = [rows_by_wl[w]["variants"][n]["geomean"] for w in scored_wls
                 if rows_by_wl[w]["variants"][n]["geomean"] is not None]
         overall[n] = math.exp(sum(math.log(x) for x in vals) / len(vals)) if vals else None
 
-    # Determine tight symmetric-feeling diverging bounds centered at 1.00x (0%)
+    # Tight diverging scale [-20%, +20%] so typical 2-16% differences fill the full width;
+    # extreme outliers (< 0.80x, e.g. raster2d -38%/-35%) are cleanly compressed with a // break.
     all_gms = [rows_by_wl[w]["variants"][n]["geomean"] for w in scored_wls for n in contenders
                if rows_by_wl[w]["variants"][n]["geomean"] is not None]
-    min_gm = min(all_gms, default=0.60)
-    max_gm = max(all_gms, default=1.20)
-    lo_bound = min(0.55, math.floor((min_gm - 0.08) * 20) / 20)
-    hi_bound = max(1.25, math.ceil((max_gm + 0.08) * 20) / 20)
+    lo_lin = 0.80
+    hi_lin = max(1.20, math.ceil((max(all_gms, default=1.15) + 0.04) * 20) / 20)
+    has_break = any(g < lo_lin - 1e-6 for g in all_gms)
+    lo_vis = lo_lin - (0.065 if has_break else 0.02)
 
-    bar_h = 18
+    # 2-column layout: 5 workloads left, 5 workloads right (compact, zero dead space)
+    mid = (len(scored_wls) + 1) // 2
+    columns = [scored_wls[:mid], scored_wls[mid:]]
+
+    bar_h = 16
     bar_gap = 4
-    group_h = len(contenders) * bar_h + (len(contenders) - 1) * bar_gap  # 84 px
-    group_gap = 26
-    row_step = group_h + group_gap
+    group_h = len(contenders) * bar_h + (len(contenders) - 1) * bar_gap  # 76 px
+    wl_head_h = 24
+    card_pad_y = 12
+    card_h = wl_head_h + group_h + card_pad_y * 2  # 124 px
+    row_gap = 12
+    col_gap = 18
 
-    x_lang_end = 272
-    x_left = 290
-    x_right = 1096
-    plot_w = x_right - x_left
-
-    def sx(val):
-        clamped = max(lo_bound, min(hi_bound, val))
-        return x_left + ((clamped - lo_bound) / (hi_bound - lo_bound)) * plot_w
-
-    x_zero = sx(1.0)
-
-    # Overall hero strip sits cleanly below header + legend
-    y_hero = 128
-    hero_h = 68
-    y_axis = y_hero + hero_h + 26
-    y_plot_top = y_axis + 14
-    y_plot_bottom = y_plot_top + len(scored_wls) * row_step - group_gap + 10
-    withheld_h = 104 if withheld_wls else 0
-    height = int(y_plot_bottom + withheld_h + 44)
+    y_hero = 126
+    hero_h = 64
+    y_grid_top = y_hero + hero_h + 28
+    max_rows = max(len(c) for c in columns)
+    y_grid_bottom = y_grid_top + max_rows * card_h + (max_rows - 1) * row_gap
+    withheld_h = 98 if withheld_wls else 0
+    foot_h = 34
+    height = int(y_grid_bottom + withheld_h + foot_h + 14)
 
     title = "Speed vs C++ Baseline (1.00×) — 10 Real-World Workloads"
     subtitle = (f"Diverging delta from C++ (0%) · right is faster, left is slower · "
@@ -256,27 +253,27 @@ def speed_chart(env, summary, names):
     badge = f"{env['revision'][:7]} · x86-64-v3 · {summary['count']:,} samples"
     svg = make_svg(width, height, title, subtitle)
     draw_header(svg, width, title, subtitle, badge)
-    draw_legend(svg, env, names, y=102)
+    draw_legend(svg, env, names, y=100)
 
     # Overall 10-workload geomean summary card
     rect(svg, 28, y_hero, width - 56, hero_h, "#F8FAFC", rx=10, stroke="#CBD5E1", stroke_width=1)
-    txt(svg, 44, y_hero + 27, "OVERALL GEOMEAN", size=11, weight=800, color=SUB)
-    txt(svg, 44, y_hero + 46, f"{len(scored_wls)} equal-weight workloads", size=11, color=MUTED)
-    card_x0 = 228
-    card_gap = 12
-    card_w = (width - 44 - card_x0 - card_gap * (len(names) - 1)) / len(names)
+    txt(svg, 44, y_hero + 26, "OVERALL GEOMEAN", size=11, weight=800, color=SUB)
+    txt(svg, 44, y_hero + 44, f"{len(scored_wls)} equal-weight workloads", size=11, color=MUTED)
+    card_x0 = 224
+    card_gap = 10
+    card_w = (width - 42 - card_x0 - card_gap * (len(names) - 1)) / len(names)
     for i, name in enumerate(names):
         cx = card_x0 + i * (card_w + card_gap)
-        cy = y_hero + 10
+        cy = y_hero + 9
         gm = overall[name]
         is_ref = (name == "cpp")
-        rect(svg, cx, cy, card_w, hero_h - 20, BG, rx=8,
+        rect(svg, cx, cy, card_w, hero_h - 18, BG, rx=8,
              stroke=PALETTE.get(name, BORDER) if not is_ref else INK,
              stroke_width=1.6 if is_ref else 1.2)
-        draw_lang_icon(svg, name, cx + 10, cy + 16, size=16)
-        txt(svg, cx + 32, cy + 20, LABELS.get(name, name), size=11.5, weight=700, color=INK)
+        draw_lang_icon(svg, name, cx + 10, cy + 15, size=16)
+        txt(svg, cx + 32, cy + 19, LABELS.get(name, name), size=11.5, weight=700, color=INK)
         if gm is None:
-            txt(svg, cx + 32, cy + 37, "n/a", size=12, weight=600, color=MUTED, family=MONO)
+            txt(svg, cx + 32, cy + 36, "n/a", size=12, weight=600, color=MUTED, family=MONO)
         else:
             if is_ref:
                 delta_str, delta_col = "ref", SUB
@@ -284,110 +281,145 @@ def speed_chart(env, summary, names):
                 pct = round((gm - 1.0) * 100)
                 delta_str = f"{pct:+d}%" if pct != 0 else "0%"
                 delta_col = POS_GREEN if pct > 0 else ("#B91C1C" if pct <= -5 else SUB)
-            txt(svg, cx + 32, cy + 38, f"{gm:.2f}×", size=13.5, weight=800, color=INK, family=MONO)
-            txt(svg, cx + card_w - 10, cy + 38, delta_str, size=12, weight=700,
+            txt(svg, cx + 32, cy + 37, f"{gm:.2f}×", size=13.5, weight=800, color=INK, family=MONO)
+            txt(svg, cx + card_w - 10, cy + 37, delta_str, size=12, weight=700,
                 color=delta_col, anchor="end", family=MONO)
 
-    # Subtle left/right shaded zones behind diverging plot
-    rect(svg, x_left, y_plot_top - 4, x_zero - x_left, y_plot_bottom - y_plot_top + 4,
-         "#FEF2F2", opacity=0.40)
-    rect(svg, x_zero, y_plot_top - 4, x_right - x_zero, y_plot_bottom - y_plot_top + 4,
-         "#ECFDF5", opacity=0.45)
-
-    txt(svg, (x_left + x_zero) / 2, y_axis - 2, "← Slower than C++ (−%)",
-        size=11.5, weight=700, color="#991B1B", anchor="middle")
-    txt(svg, (x_zero + x_right) / 2, y_axis - 2, "Faster than C++ (+%) →",
-        size=11.5, weight=700, color=POS_GREEN, anchor="middle")
-
-    # Grid ticks every 0.10x
-    t = math.ceil(lo_bound * 10) / 10
-    ticks = []
-    while t <= hi_bound + 1e-9:
-        ticks.append(round(t, 2))
-        t += 0.10
-    for tick in ticks:
-        tx = sx(tick)
-        is_ref = math.isclose(tick, 1.0, abs_tol=1e-6)
-        line(svg, tx, y_plot_top - 4, tx, y_plot_bottom,
-             stroke=INK if is_ref else GRID,
-             width=2.0 if is_ref else 1.0,
-             dash=None if is_ref else "3,3")
-        pct = round((tick - 1.0) * 100)
-        lbl = "1.00× (C++)" if is_ref else f"{pct:+d}%"
-        txt(svg, tx, y_plot_bottom + 18, lbl, size=11,
-            weight=800 if is_ref else 500, color=INK if is_ref else MUTED,
-            anchor="middle", family=MONO)
-
-    # Draw crisp C++ baseline spine before tie markers, after bars
-    tie_markers = []
+    col_w = (width - 56 - col_gap) / 2  # 543 px per column
     meta = WORKLOAD_META_V4 if env.get("comparison") in report.TAIL_DECOUPLED else WORKLOAD_META_V3
-    for idx, wl in enumerate(scored_wls):
-        gy = y_plot_top + idx * row_step
-        if idx > 0:
-            line(svg, 28, gy - group_gap / 2, width - 28, gy - group_gap / 2, stroke=GRID, width=1)
-        label, desc = meta.get(wl, (wl, ""))
-        row = rows_by_wl[wl]
-        cy = gy + group_h / 2
-        txt(svg, 192, cy - 3, label, size=15, weight=800, color=INK, anchor="end")
-        txt(svg, 192, cy + 15, desc, size=11, color=MUTED, anchor="end")
 
-        for j, name in enumerate(contenders):
-            by = gy + j * (bar_h + bar_gap)
-            v = row["variants"][name]
-            gm = v["geomean"]
-            color = PALETTE.get(name, MUTED)
+    for ci, col_wls in enumerate(columns):
+        cx0 = 28 + ci * (col_w + col_gap)
+        x_lang_end = cx0 + 76
+        x_left = cx0 + 86
+        x_right = cx0 + col_w - 14
+        plot_w = x_right - x_left
 
-            # Fixed language label lane in gutter
-            rect(svg, 206, by + 4, 8, 10, color, rx=2)
-            txt(svg, x_lang_end, by + 13, LABELS.get(name, name),
-                size=11, weight=700, color=SUB, anchor="end")
-
-            # Subtle horizontal guide track
-            rect(svg, x_left, by + 1, plot_w, bar_h - 2, TRACK, rx=3, opacity=0.45)
-
-            if gm is None:
-                rect(svg, x_zero - 70, by + 1, 140, bar_h - 2, BG, rx=3,
-                     stroke="#CBD5E1", stroke_width=1, dash="3,3")
-                txt(svg, x_zero, by + 12.5, "withheld", size=10.5, weight=600,
-                    color=MUTED, anchor="middle")
-                continue
-
-            bx = sx(gm)
-            pct = round((gm - 1.0) * 100)
-            delta_str = f"{pct:+d}%" if pct != 0 else "0%"
-            val_label = f"{gm:.2f}× ({delta_str})"
-            delta_col = POS_GREEN if pct > 0 else ("#B91C1C" if pct <= -10 else INK)
-
-            if abs(bx - x_zero) < 3.0:
-                tie_markers.append((x_zero, by + bar_h / 2, color))
-                txt(svg, x_zero + 11, by + 13, val_label, size=11.5, weight=700,
-                    color=SUB, anchor="start", family=MONO)
-            elif bx > x_zero:
-                # Faster than C++: bar extends RIGHT from baseline
-                rect(svg, x_zero, by + 1, bx - x_zero, bar_h - 2, color, rx=3.5)
-                lx = bx + 7
-                txt(svg, lx, by + 13, val_label, size=11.5, weight=700,
-                    color=delta_col, anchor="start", family=MONO)
+        def sx(val):
+            if val < lo_lin:
+                # Compress extreme negative outliers smoothly into [lo_vis, lo_lin - 0.015]
+                extra = min(1.0, (lo_lin - val) / 0.25)
+                mapped = lo_lin - 0.020 - extra * (lo_lin - 0.020 - lo_vis)
             else:
-                # Slower than C++: bar extends LEFT from baseline
-                rect(svg, bx, by + 1, x_zero - bx, bar_h - 2, color, rx=3.5)
-                lx = bx - 7
-                if lx - 86 < x_left:
-                    # Very long negative bar: put crisp white label inside bar tip
-                    txt(svg, bx + 8, by + 13, val_label, size=11.5, weight=700,
-                        color=BAR_TEXT.get(name, "#FFFFFF"), anchor="start", family=MONO)
-                else:
-                    txt(svg, lx, by + 13, val_label, size=11.5, weight=700,
-                        color=delta_col, anchor="end", family=MONO)
+                mapped = min(hi_lin, val)
+            return x_left + ((mapped - lo_vis) / (hi_lin - lo_vis)) * plot_w
 
-    # Re-draw crisp C++ baseline spine on top of bars, then tie markers on top of spine
-    line(svg, x_zero, y_plot_top - 4, x_zero, y_plot_bottom, stroke=INK, width=2.0)
-    for mx, my, mcol in tie_markers:
-        el(svg, "circle", cx=f"{mx:.1f}", cy=f"{my:.1f}", r="5.5",
-           fill=mcol, stroke=BG, stroke_width="1.6")
+        x_zero = sx(1.0)
+        # Column direction header
+        txt(svg, (x_left + x_zero) / 2, y_grid_top - 8, "← Slower than C++",
+            size=10.5, weight=700, color="#991B1B", anchor="middle")
+        txt(svg, (x_zero + x_right) / 2, y_grid_top - 8, "Faster than C++ →",
+            size=10.5, weight=700, color=POS_GREEN, anchor="middle")
+
+        ticks = [0.80, 0.90, 1.00, 1.10, 1.20]
+        if hi_lin > 1.21:
+            ticks.append(round(hi_lin, 2))
+
+        for ri, wl in enumerate(col_wls):
+            cy0 = y_grid_top + ri * (card_h + row_gap)
+            rect(svg, cx0, cy0, col_w, card_h, "#FFFFFF", rx=10, stroke="#E2E8F0", stroke_width=1)
+            label, desc = meta.get(wl, (wl, ""))
+            txt(svg, cx0 + 14, cy0 + 22, label, size=14.5, weight=800, color=INK)
+            txt(svg, cx0 + col_w - 14, cy0 + 21, desc, size=11, color=MUTED, anchor="end")
+
+            by_top = cy0 + wl_head_h + card_pad_y
+            by_bot = by_top + group_h
+
+            # Subtle left/right tint inside each card's plot area
+            rect(svg, x_left, by_top - 2, x_zero - x_left, group_h + 4, "#FEF2F2", opacity=0.42)
+            rect(svg, x_zero, by_top - 2, x_right - x_zero, group_h + 4, "#ECFDF5", opacity=0.45)
+
+            # Vertical gridlines inside card
+            for tk in ticks:
+                tx = sx(tk)
+                is_ref = math.isclose(tk, 1.0, abs_tol=1e-6)
+                if not is_ref:
+                    line(svg, tx, by_top - 2, tx, by_bot + 2, stroke=GRID, width=1, dash="2,3")
+
+            row = rows_by_wl[wl]
+            tie_markers = []
+            for j, name in enumerate(contenders):
+                by = by_top + j * (bar_h + bar_gap)
+                v = row["variants"][name]
+                gm = v["geomean"]
+                color = PALETTE.get(name, MUTED)
+
+                rect(svg, cx0 + 12, by + 3, 7, 10, color, rx=2)
+                txt(svg, x_lang_end, by + 12, LABELS.get(name, name),
+                    size=10.5, weight=700, color=SUB, anchor="end")
+                rect(svg, x_left, by + 1, plot_w, bar_h - 2, TRACK, rx=3, opacity=0.42)
+
+                if gm is None:
+                    rect(svg, x_zero - 50, by + 1, 100, bar_h - 2, BG, rx=3,
+                         stroke="#CBD5E1", stroke_width=1, dash="3,3")
+                    txt(svg, x_zero, by + 12, "withheld", size=10, weight=600,
+                        color=MUTED, anchor="middle")
+                    continue
+
+                bx = sx(gm)
+                pct = round((gm - 1.0) * 100)
+                delta_str = f"{pct:+d}%" if pct != 0 else "0%"
+                val_label = f"{gm:.2f}× ({delta_str})"
+                delta_col = POS_GREEN if pct > 0 else ("#B91C1C" if pct <= -10 else INK)
+
+                if abs(bx - x_zero) < 2.5:
+                    tie_markers.append((x_zero, by + bar_h / 2, color))
+                    txt(svg, x_zero + 10, by + 12, val_label, size=10.5, weight=700,
+                        color=SUB, anchor="start", family=MONO)
+                elif bx > x_zero:
+                    bw = bx - x_zero
+                    rect(svg, x_zero, by + 1, bw, bar_h - 2, color, rx=3)
+                    if bx + 86 > x_right:
+                        txt(svg, bx - 6, by + 12, val_label, size=10.5, weight=700,
+                            color=BAR_TEXT.get(name, "#FFFFFF"), anchor="end", family=MONO)
+                    else:
+                        txt(svg, bx + 6, by + 12, val_label, size=10.5, weight=700,
+                            color=delta_col, anchor="start", family=MONO)
+                else:
+                    bw = x_zero - bx
+                    rect(svg, bx, by + 1, bw, bar_h - 2, color, rx=3)
+                    if gm < lo_lin - 1e-6:
+                        # Crisp diagonal axis-break "//" across the compressed outlier bar
+                        brk_x = sx(lo_lin) - 3
+                        el(svg, "polygon",
+                           points=f"{brk_x-4:.1f},{by+bar_h:.1f} {brk_x+1:.1f},{by:.1f} {brk_x+6:.1f},{by:.1f} {brk_x+1:.1f},{by+bar_h:.1f}",
+                           fill=BG)
+                        line(svg, brk_x - 4, by + bar_h, brk_x + 1, by, stroke=color, width=1.4)
+                        line(svg, brk_x + 1, by + bar_h, brk_x + 6, by, stroke=color, width=1.4)
+                        # Place crisp white label inside the wide bar
+                        txt(svg, x_zero - 8, by + 12, val_label, size=10.5, weight=700,
+                            color=BAR_TEXT.get(name, "#FFFFFF"), anchor="end", family=MONO)
+                    elif bx - 84 < x_left:
+                        txt(svg, bx + 6, by + 12, val_label, size=10.5, weight=700,
+                            color=BAR_TEXT.get(name, "#FFFFFF"), anchor="start", family=MONO)
+                    else:
+                        txt(svg, bx - 6, by + 12, val_label, size=10.5, weight=700,
+                            color=delta_col, anchor="end", family=MONO)
+
+            # Bold C++ 1.00x baseline spine on top of bars, tie markers on top of spine
+            line(svg, x_zero, by_top - 2, x_zero, by_bot + 2, stroke=INK, width=1.8)
+            for mx, my, mcol in tie_markers:
+                el(svg, "circle", cx=f"{mx:.1f}", cy=f"{my:.1f}", r="4.8",
+                   fill=mcol, stroke=BG, stroke_width="1.5")
+
+        # Bottom tick labels under each column
+        y_ticks = y_grid_bottom + 16
+        for tk in ticks:
+            tx = sx(tk)
+            is_ref = math.isclose(tk, 1.0, abs_tol=1e-6)
+            pct = round((tk - 1.0) * 100)
+            lbl = "C++ 0%" if is_ref else f"{pct:+d}%"
+            txt(svg, tx, y_ticks, lbl, size=10.5,
+                weight=800 if is_ref else 500, color=INK if is_ref else MUTED,
+                anchor="middle", family=MONO)
+
+    if has_break:
+        txt(svg, 28, height - 12,
+            "// Scale break below −20% compresses extreme checked-math outliers (raster2d) so typical 2–16% differences stay readable.",
+            size=10.5, color=MUTED)
 
     if withheld_wls:
-        fy = y_plot_bottom + 32
+        fy = y_grid_bottom + 26
         rect(svg, 28, fy, width - 56, 68, "#F8FAFC", rx=8, stroke="#E2E8F0", stroke_width=1)
         txt(svg, 44, fy + 22, "Withheld by stability gates (raw measurements retained in report.md):",
             size=12, weight=700, color=INK)
