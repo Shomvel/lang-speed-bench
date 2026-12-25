@@ -12,6 +12,7 @@ from harness import cli, measure, report, run_all, verify_results
 ROOT = Path(__file__).resolve().parents[1]
 PAIRED_V2 = ROOT / "results" / "20261224-linux-x86_64-v3-paired-v2"
 PAIRED_V3 = ROOT / "results" / "20261225-linux-x86_64-v3-paired-v3"
+PAIRED_V4 = ROOT / "results" / "20261225-linux-x86_64-v3-paired-v4"
 
 
 class DevModeAndCli(unittest.TestCase):
@@ -106,9 +107,18 @@ class DevModeAndCli(unittest.TestCase):
         for r in rows:
             self.assertIsNotNone(r["variants"]["cpp"]["geomean"], r["workload"])
 
-    def test_charts_match_verified_paired_v3_receipt(self):
+    def test_balanced_workload_summary_matches_paired_v4(self):
+        env, summary = verify_results.verify(PAIRED_V4, git=False)
+        rows = report.workload_summary(summary, env["columns"])
+        self.assertEqual([r["workload"] for r in rows], list(run_all.DEFAULT))
+        for r in rows:
+            for name in env["columns"]:
+                self.assertIsNotNone(r["variants"][name]["geomean"], (r["workload"], name))
+                self.assertEqual(r["variants"][name]["flagged"], 0, (r["workload"], name))
+
+    def test_charts_match_verified_paired_v4_receipt(self):
         from harness import charts
-        checked = charts.render_all(PAIRED_V3, ROOT / "charts", check=True)
+        checked = charts.render_all(PAIRED_V4, ROOT / "charts", check=True)
         self.assertEqual([p.name for p in checked], ["speed.svg", "builds.svg", "memory.svg"])
 
 

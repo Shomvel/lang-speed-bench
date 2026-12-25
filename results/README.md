@@ -6,6 +6,7 @@ describe the current method. See also the [host requirements](../env/README.md).
 
 | Run | Measured workloads | Rounds | Cases | Builds | Samples | Checks/build |
 |---|---|---:|---:|---:|---:|---:|
+| [Paired v4](20261225-linux-x86_64-v3-paired-v4/report.md) | All ten workloads (400+ real samples) | 25 | 33 | 5 | 4,125 | 111 |
 | [Paired v3](20261225-linux-x86_64-v3-paired-v3/report.md) | All ten workloads | 25 | 36 | 5 | 4,500 | 98 |
 | [Paired v2](20261224-linux-x86_64-v3-paired-v2/report.md) | All ten workloads | 25 | 36 | 5 | 4,500 | 98 |
 | [Paired v1](20261224-linux-x86_64-v3-paired-v1/report.md) | All ten workloads | 25 | 36 | 5 | 4,500 | 98 |
@@ -19,7 +20,7 @@ From a full Git clone, run this from the repository root. No Linux guest,
 compiler, network or additional Python package is needed to replay receipts.
 
 ```sh
-python3 -B harness/verify_results.py --git results/20261225-linux-x86_64-v3-paired-v3
+python3 -B harness/verify_results.py --git results/20261225-linux-x86_64-v3-paired-v4
 ```
 
 The verifier reads four files covered by `SHA256SUMS`:
