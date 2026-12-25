@@ -140,7 +140,8 @@ def _plans(workloads, sources, policy):
         single("rust", ["cargo", "build", "--frozen", "--release"],
                "main.rs", "target/release/bench-http", {"RUSTFLAGS": " ".join(flags)})
     else:
-        single("rust", ["rustc", "--edition=2021", *flags, "-Clto=thin", "main.rs", "-o", "bench"],
+        strip = ["-Cstrip=debuginfo"] if policy in MODERN else []
+        single("rust", ["rustc", "--edition=2021", *flags, "-Clto=thin", *strip, "main.rs", "-o", "bench"],
                "main.rs", "bench", {})
     return plans
 

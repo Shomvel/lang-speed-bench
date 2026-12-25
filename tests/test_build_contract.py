@@ -2,6 +2,7 @@
 import copy
 import json
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import tempfile
@@ -86,9 +87,23 @@ class BuildContract(unittest.TestCase):
         cpp = env["builds"]["cpp"]
         cpp["ldd"] = [line for line in cpp["ldd"] if "libc.so.6" in line]
         checked_plans(env)
-        env["builds"]["rust"]["plan"]["incremental"][0].remove("-Clto=thin")
-        with self.assertRaisesRegex(ValueError, "rust"):
-            checked_plans(env)
+        for option in ("-Clto=thin", "-Cstrip=debuginfo"):
+            changed = copy.deepcopy(env)
+            changed["builds"]["rust"]["plan"]["incremental"][0].remove(option)
+            with self.subTest(option=option), self.assertRaisesRegex(ValueError, "rust"):
+                checked_plans(changed)
+
+    @unittest.skipUnless(platform.system() == "Linux" and platform.machine() == "x86_64"
+                         and shutil.which("rustc") and shutil.which("readelf"), "requires x86-64 Linux Rust")
+    def test_rust_subset_keeps_symbols_without_standard_library_dwarf(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            plugin, _ = build.plugins()["rust"]
+            plan = plugin.prepare(work, {"raster2d": build.ROOT / "workloads/atomic/raster2d"}, "rust")
+            subprocess.run(plan["clean"][0], cwd=work, check=True, timeout=120)
+            binary = work / plan["binary"]
+            self.assertIn(".symtab", subprocess.check_output(["readelf", "-SW", binary], text=True))
+            self.assertEqual(build.inspect(binary)["debug_bytes"], 0)
 
     def test_unaligned_flags_and_driver(self):
         for name, change in [
