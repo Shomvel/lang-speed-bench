@@ -1,5 +1,10 @@
 # Fairness in cross-language benchmarks
 
+For Go, Java, Node and the two Bun builds, see the
+[runtime-v1 alignment notes](runtimes.md). That comparison allows the
+host runtime's allocator and JIT, retains the application algorithms and
+uses only shared, stable cases in each workload summary.
+
 The current [paired-v2 rules](rules.md#paired-comparisons-paired-v2)
 fix the work, safety constraints and build budget before collecting samples.
 The [implementation notes](alignment.md) cover all ten workloads.

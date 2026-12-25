@@ -4,6 +4,15 @@ Each dated directory contains a run from **one separate guest**. Keep the
 comparisons within that directory. The [measurement rules](../SPEC/rules.md)
 describe the current method. See also the [host requirements](../env/README.md).
 
+For a [runtime-v1](../SPEC/runtimes.md) receipt, pass its directory to
+`./bench verify`, `./bench summary`, `./bench charts` or `./bench export`.
+The same four artifacts and checksum file apply. The environment also
+records a runtime lock and executable identities. A rotation spans ten
+rounds, the BFS diagnostic has 1,500 invocations, and the speed summary
+uses shared cases. In the builds CSV, `artifact_bytes` includes JS modules;
+source and JAR sizes exclude the engine. Blank compilation times and
+application code sizes are intentional for inapplicable formats.
+
 | Run | Measured workloads | Rounds | Cases | Builds | Samples | Checks/build |
 |---|---|---:|---:|---:|---:|---:|
 | [Paired v2](20261224-linux-x86_64-v3-paired-v2/report.md) | All ten workloads | 25 | 36 | 5 | 4,500 | 98 |

@@ -2,7 +2,8 @@
 
 Each implementation reads the same binary script. It decodes and validates
 modules, lowers function bodies to instructions, links imports and interprets
-the result. No engine, assembler, JIT or host function runs in the benchmark.
+the result. No engine, assembler, JIT or host function may execute guest Wasm.
+In [runtime-v1](runtimes.md), a host VM may compile the interpreter itself.
 The decoder checks section order and lengths, LEB widths, UTF-8 names and
 indices. The validator tracks operand and control stacks, including unreachable
 code and branch result types. It resolves labels, jump tables, function and

@@ -17,7 +17,7 @@ locked Rust HTTP dependencies. Do not benchmark under CPU emulation.
 docker build --platform linux/amd64 -f env/Dockerfile -t lang-speed-bench:v1 .
 docker build --platform linux/amd64 -f env/extras.Dockerfile -t lang-speed-bench:full .
 docker run --rm --network=none --cpuset-cpus=0-7 --memory=16g \
-  -v "$PWD:/src:ro" -w /src lang-speed-bench:full python3 -B env/verify.py
+  -v "$PWD:/src:ro" -w /src lang-speed-bench:full python3 -B env/verify.py --runtimes
 docker run --rm --network=none --cpuset-cpus=0-7 --memory=16g \
   -v "$PWD:/src:ro" -w /src lang-speed-bench:full python3 -B env/extras.py verify
 ```
@@ -38,6 +38,21 @@ also supported, for example `env/extras.py verify --only btree mini-uv` via
 Python. See the individual specifications for upstream revisions, regeneration
 instructions, expected outputs and the exact supported subsets.
 
+The full layer also installs Go, Temurin, Node.js and Bun. The
+[runtime lock](runtimes.lock.json) pins the four Linux amd64 archives and
+eight installed files, including JVM modules and `libjvm.so`. The
+[installer](install-runtimes.py) accepts `--archives DIR` for a guest
+provisioned with the original archives offline. Place the `go`, `jdk`,
+`node` and `bun` bin directories under `/opt/langbench/runtimes` first
+on PATH as in [extras.Dockerfile](extras.Dockerfile).
+
+`./bench run --runtimes --pull` selects
+`full-recipe-<base SHA prefix>-rt-<runtime lock SHA prefix>`. The guest
+checks the actual executables and records their versions and hashes.
+If that tag is not yet published, or a local image predates the runtime
+layer, run `./bench image build` and omit `--pull`. Native runs still work
+with the original tools and fixtures.
+
 The launcher must isolate networking. A guest's route table is not evidence
 that the host blocks egress. The guest records the launcher's
 `LANGBENCH_NETWORK` declaration and checks the image against the checkout,
@@ -52,8 +67,8 @@ harness profiles the events in `perf.supported` even when the full set is
 unavailable. For example, a guest can count instructions, cycles and
 branch misses without supporting last-level cache misses. A `:u` suffix
 in the probe identifies user-mode counting. With no supported events the
-profiles are empty. Static disassembly is collected independently in all
-cases and is not a substitute for dynamic counts.
+profiles are empty. Static disassembly is collected independently for the
+native and Go ELFs and is not a substitute for dynamic counts.
 
 `--tools-only` skips the dataset and final image checks for development.
 `--dev` keeps full toolchain and dataset verification while relaxing the

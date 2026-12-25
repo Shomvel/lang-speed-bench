@@ -1,5 +1,10 @@
 # 03 · HTTP/1.1 over loopback
 
+For [runtime-v1](runtimes.md), the capacity limits below describe
+application buffers. A selector or a TCP stream may mediate epoll and
+buffer additional bytes internally. The server load check in that matrix
+uses the throughput window, with lifetime CPU also recorded.
+
 Start one process per worker with `http serve PORT`. Bind 127.0.0.1 with
 SO_REUSEADDR and SO_REUSEPORT and backlog 128; no other interfaces. One level
 triggered epoll loop per process. Each has 128 connection slots, each with
