@@ -76,9 +76,10 @@ For a separate, untimed regression, install WABT 1.0.41 and run
 [`python3 -B tests/wasm_edges.py BIN [BIN ...]`](../tests/wasm_edges.py)
 from the repository root. This generates two live instances locally. It
 checks all 23 scalar loads and stores, unaligned and end-of-page accesses,
-growth with a neighboring memory, branch tables, indirect calls, traps
-and the 1,024-frame boundary. The Python reference constructs the expected
-249 calls and four whole-memory snapshots independently. The test checks
+growth with a neighboring memory, branch tables, indirect calls, traps,
+the 1,024-frame boundary and direct unsigned i64-to-f32 rounding around an
+exact midpoint. The Python reference constructs the expected 252 calls and
+four whole-memory snapshots independently. The test checks
 the locked fixture digests, compares every output byte in `spec` mode and
 requires an empty output and exit status 2 on the first trap in `run` mode.
 It is separate from the two checks per build in the measured suite.
