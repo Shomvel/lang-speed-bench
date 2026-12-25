@@ -56,7 +56,7 @@ def builds(env, summary):
         yield dict(variant=variant, safety=build["safety"], clean_s=build["clean_s"],
                    debug_bytes=build.get("debug_bytes"), compile_jobs=build.get("plan", {}).get("compile_jobs"),
                    incremental_s=build["incremental_s"], stripped_bytes=build["stripped_bytes"],
-                   text_bytes=build["text_bytes"], binary_sha256=build["sha256"],
+                   text_bytes=build["text_bytes"], artifact_bytes=build["bytes"], binary_sha256=build["sha256"],
                    recounted_instructions=recount.get("instructions"),
                    allocator_imports=" ".join(build.get("allocator_imports", [])))
 
@@ -64,7 +64,8 @@ def builds(env, summary):
 def symbols(env, summary):
     for variant, build in env["builds"].items():
         recount = env.get("recounts", {}).get(variant, {})
-        for workload, matches in build["static"]["by_workload"].items():
+        by_workload = build.get("static", {}).get("by_workload", dict.fromkeys(env.get("workloads", []), {}))
+        for workload, matches in by_workload.items():
             # Preserve missing symbols (e.g. after inlining) as empty cells.
             if recount:
                 items = [(s[0], s[2], s[-1]) for s in recount["selected"][workload]]

@@ -19,5 +19,8 @@ COPY workloads/subsystems/mini-wasm/spec.expected.z /opt/langbench/workloads/sub
 COPY workloads/subsystems/mini-wasm/coremark.mw.z /opt/langbench/workloads/subsystems/mini-wasm/coremark.mw.z
 COPY workloads/subsystems/mini-wasm/coremark.expected.z /opt/langbench/workloads/subsystems/mini-wasm/coremark.expected.z
 RUN python3 /opt/langbench/env/extras.py prepare
+COPY env/install-runtimes.py env/runtimes.lock.json /opt/langbench/env/
+RUN python3 /opt/langbench/env/install-runtimes.py
+ENV PATH="/opt/langbench/runtimes/go/bin:/opt/langbench/runtimes/jdk/bin:/opt/langbench/runtimes/node/bin:/opt/langbench/runtimes/bun/bin:${PATH}"
 USER user
 WORKDIR /workspace

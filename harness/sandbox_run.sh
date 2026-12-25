@@ -48,6 +48,7 @@ main() {
             exit 1
         fi
         args=(python3 -Bu harness/run_all.py --revision "$revision" --rounds "$rounds")
+        if [[ ${LANGBENCH_RUNTIMES:-0} == 1 ]]; then args+=(--runtimes); fi
         if (( $# )); then args+=(--workloads "$@"); fi
         id=$(docker create --platform linux/amd64 --network none --cpuset-cpus 0-7 \
              --memory 16g --memory-swap 16g --env LANGBENCH_NETWORK=offline \

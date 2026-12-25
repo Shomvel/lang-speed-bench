@@ -6,8 +6,14 @@ import math
 
 V1 = "paired-v1"
 POLICY = "paired-v2"
-PAIRED = (V1, POLICY)
+RUNTIME = "runtime-v1"
+MODERN = (POLICY, RUNTIME)
+PAIRED = (V1, *MODERN)
 BFS_ROUNDS = 15
+
+
+def bfs_rounds(names):
+    return 3 * len(names)
 
 
 def orders(names, rounds, *, paired=False):
@@ -76,7 +82,7 @@ def bfs_costs(rows, names):
 def bfs_summary(rows, names, summary):
     """Keep raw samples, but withhold estimates across unstable timing regimes."""
     results = {}
-    for name, modes in bfs_series(rows, names, BFS_ROUNDS).items():
+    for name, modes in bfs_series(rows, names, bfs_rounds(names)).items():
         results[name] = {}
         for mode in ("decode", "1t", "4t"):
             series = [modes[mode]]
@@ -154,7 +160,7 @@ def compare(rows, baseline, metric, *, policy=POLICY):
         flags.append("spread")
     if at_least(abs(raw / paired["median"] - 1), .05):
         flags.append("drift")
-    if policy == POLICY:
+    if policy in MODERN:
         if unstable_probes(baseline, rows):
             flags.append("probe")
         if metric == "rps":
@@ -233,9 +239,11 @@ def markdown(summary, env):
             "Median ± MAD in ms or requests/s; parenthesized values are speedups vs C++. "
             + latency + "IQR and range are in summary.json.", "",
             f"| Case | Unit | {heading} |", "|---|---|" + "---:|" * len(builds)]
+    if env.get("comparison") == RUNTIME:
+        rows[0] = "# Runtime comparison"
     if env.get("comparison") in PAIRED:
         extra = ("tail = unstable batch p99; startup = process median under 5 ms. "
-                 if env["comparison"] == POLICY else "")
+                 if env["comparison"] in MODERN else "")
         rows[4:4] = ["Ratios use the median of same-round comparisons. A flagged cell shows "
                      "no ratio: split = separated timings; spread = noisy pairs; drift = "
                      "ratios disagree; probe = variable core speed; client = high client CPU; "
@@ -267,8 +275,8 @@ def markdown(summary, env):
                     cells.append(f"{scores['server_cores']['median']:.2f} / {scores['client_cores']['median']:.2f}")
                 rows.append("| " + " | ".join([case, *cells]) + " |")
     if "bfs_diagnostics" in env:
-        if env.get("comparison") == POLICY:
-            rows.extend(["", f"BFS: two warmups, {BFS_ROUNDS} diagnostic rounds. Flags replace unstable "
+        if env.get("comparison") in MODERN:
+            rows.extend(["", f"BFS: two warmups, {bfs_rounds(builds)} diagnostic rounds. Flags replace unstable "
                          "estimates; drift includes disagreement with the scored block."])
             costs = {name: {mode: ", ".join(s["flags"]) or f"{s['median_ms']:.2f}"
                             for mode, s in modes.items()}
@@ -285,6 +293,9 @@ def markdown(summary, env):
         for name in builds:
             c = costs[name]
             rows.append(f"| {name} | {c['decode']} | {c['1t']} | {c['4t']} |")
+    if env.get("comparison") == RUNTIME:
+        rows.extend(runtime_build_table(builds))
+        return "\n".join(rows) + "\n"
     if env.get("comparison") == POLICY:
         rows.extend(["", "Build budget: CPUs 0–7; up to eight C++ compiles before the link. "
                      "No DWARF debug sections in any measured executable."])
@@ -295,6 +306,24 @@ def markdown(summary, env):
         rows.append(f"| {name} | {r['clean_s']:.3f} | {r['incremental_s']:.3f} | "
                     f"{r['stripped_bytes']} | {r['text_bytes']} |")
     return "\n".join(rows) + "\n"
+
+
+def runtime_build_table(builds, *, dev=False):
+    def seconds(value):
+        return "—" if value is None else f"{value:.3f}"
+
+    rows = ["", "Build artifacts (bytes). Source and JAR sizes exclude their runtimes. "
+            "Bun standalone includes its engine and precompiled bytecode; JIT remains enabled. "
+            "Source runs have no compilation step.", ""]
+    rows += ["| Build | Format | Clean s | " + ("" if dev else "Rebuild s | ") + "Artifact B |",
+             "|---|---|---:|" + ("" if dev else "---:|") + "---:|"]
+    formats = {"js": "Node.js source", "js-bun": "Bun source", "js-bun-aot": "Bun standalone",
+               "java": "JAR", "go": "Go ELF"}
+    for name, row in builds.items():
+        rebuild = "" if dev else seconds(row["incremental_s"]) + " | "
+        rows.append(f"| {name} | {formats.get(name, 'ELF')} | {seconds(row['clean_s'])} | "
+                    f"{rebuild}{row['bytes']} |")
+    return rows
 
 
 def dev_orders(names, rounds):
@@ -365,6 +394,10 @@ def markdown_dev(summary, env):
                 cell += f", p99 {scores['p99_us']['median']:.1f} µs"
             line.append(cell)
         rows.append("| " + " | ".join(line) + " |")
+    if env.get("runtimes"):
+        rows[0] = "# Runtime comparison [DEV — NOT FOR PUBLICATION]"
+        rows.extend(runtime_build_table(builds, dev=True))
+        return "\n".join(rows) + "\n"
     rows.extend(["", "Clean build & size:", "",
                  "| Build | Clean s | Stripped B | .text B |",
                  "|---|---:|---:|---:|"])

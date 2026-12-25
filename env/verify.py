@@ -124,7 +124,24 @@ def perf_probe():
             "diagnostic": "" if ok else test.stderr.strip()[:500]}
 
 
-def verify(tools_only=False, dev=False):
+def runtime_fingerprint():
+    lock = HERE / "runtimes.lock.json"
+    records = {}
+    for package in json.loads(lock.read_text()).values():
+        for rel, expected in package["binaries"].items():
+            path = IMAGE / "runtimes" / rel
+            if not path.exists() or sha256(path) != expected:
+                raise RuntimeError(f"missing or changed {rel}; rebuild the full image with ./bench image build")
+            records[rel] = {"sha256": expected}
+            if path.parent.name == "bin":
+                if shutil.which(path.name) != str(path):
+                    raise RuntimeError(f"expected {path} on PATH")
+                flag = "version" if path.name == "go" else "--version"
+                records[rel]["version"] = subprocess.check_output([path, flag], text=True).splitlines()[0]
+    return dict(runtime_lock_sha256=sha256(lock), runtimes=records)
+
+
+def verify(tools_only=False, dev=False, runtimes=False):
     expected = json.loads(LOCK.read_text())
     actual = fingerprint()
     changed = sorted(k for k in actual.keys() | expected.keys() if actual.get(k) != expected.get(k))
@@ -135,6 +152,8 @@ def verify(tools_only=False, dev=False):
               "network_policy": os.environ.get("LANGBENCH_NETWORK", "unspecified")}
     if dev:
         result["mode"] = "dev"
+    if runtimes:
+        result.update(runtime_fingerprint())
     if not tools_only:
         result["image_recipe_sha256"] = recipe_digest()
         sys.path.insert(0, str(HERE.parent))
@@ -150,6 +169,7 @@ if __name__ == "__main__":
     mode.add_argument("--capture", action="store_true", help="emit candidate hashes, without verification")
     parser.add_argument("--dev", action="store_true",
                         help="relax 8-CPU / 16 GiB / 64 GiB production minimums for local dev or CI")
+    parser.add_argument("--runtimes", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(fingerprint() if args.capture else verify(args.tools_only, dev=args.dev),
+    print(json.dumps(fingerprint() if args.capture else verify(args.tools_only, dev=args.dev, runtimes=args.runtimes),
                      indent=2, sort_keys=True))

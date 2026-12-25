@@ -201,6 +201,8 @@ def cmd_dev(args):
     ]
     if args.variants:
         run_args.extend(["--variants", *args.variants])
+    if args.runtimes:
+        run_args.append("--runtimes")
     for pat in args.cases:
         run_args.extend(["--case", pat])
     if args.skip_checks:
@@ -248,6 +250,12 @@ def cmd_dev(args):
 def cmd_run(args):
     out = (args.out or Path(f"out-{time.strftime('%Y%m%d-%H%M%S')}")).resolve()
     env = dict(os.environ)
+    allowed = (30, 50) if args.runtimes else (15, 25)
+    if args.rounds is None:
+        args.rounds = 30 if args.runtimes else 25
+    if args.rounds not in allowed:
+        raise SystemExit(f"expected {allowed[0]} or {allowed[1]} rounds for the selected matrix")
+    env["LANGBENCH_RUNTIMES"] = "1" if args.runtimes else "0"
     if args.image:
         env["LANGBENCH_IMAGE"] = args.image
     elif args.pull:
@@ -319,7 +327,8 @@ def build_parser():
                        help="workload(s) to run (default: mini-wasm)")
     p_dev.add_argument("--rounds", type=int, default=1, help="measured rounds per case (default: 1)")
     p_dev.add_argument("--warmups", type=int, default=0, help="discarded warmup rounds (default: 0)")
-    p_dev.add_argument("--variants", nargs="+", help="subset of variants, e.g. --variants cpp rust")
+    p_dev.add_argument("--variants", nargs="+", help="e.g. --variants cpp go java js js-bun js-bun-aot")
+    p_dev.add_argument("--runtimes", action="store_true", help="include all five runtime variants")
     p_dev.add_argument("--case", dest="cases", action="append", default=[],
                        help="substring filter for case names (repeatable)")
     p_dev.add_argument("--skip-checks", action="store_true", help="skip oracle checks for fast inner loop")
@@ -333,7 +342,8 @@ def build_parser():
     p_run = sub.add_parser("run", help="strict offline benchmark of committed HEAD (published contract)")
     p_run.add_argument("workloads", nargs="*", choices=[*WORKLOADS, []], default=[],
                        help="optional subset of workloads (default: all 10)")
-    p_run.add_argument("--rounds", type=int, default=25, choices=(15, 25), help="15 or 25 rounds (default: 25)")
+    p_run.add_argument("--runtimes", action="store_true", help="compare all ten builds with runtime-v1")
+    p_run.add_argument("--rounds", type=int, help="15 or 25 (default); with --runtimes: 30 (default) or 50")
     p_run.add_argument("--out", type=Path, help="output directory")
     p_run.add_argument("--image", help="explicit Docker image tag/ID")
     p_run.add_argument("--pull", action="store_true", help="pull GHCR image before running")

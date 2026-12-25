@@ -2,7 +2,8 @@
 import math
 import re
 
-from harness.report import POLICY, V1
+from harness.report import MODERN, POLICY, RUNTIME, V1
+from harness.runtime_contract import RUNTIMES, plan_for
 
 SAFETY = {"blood": "safe", "cpp": "unchecked", "rust": "safe",
           "zig-safe": "safe", "zig-fast": "unchecked"}
@@ -55,7 +56,7 @@ def checked_host(env):
                 or not V3 <= flags or not flags.intersection({"abm", "lzcnt"})):
             raise ValueError("expected x86-64-v3 Ubuntu 24.04")
         cpus = r["affinity"]
-        if env.get("comparison") == POLICY and cpus != list(range(8)):
+        if env.get("comparison") in MODERN and cpus != list(range(8)):
             raise ValueError("paired-v2 builds require affinity limited to CPUs 0-7")
         if (any(type(n) is not int or n < 0 for n in cpus) or cpus != sorted(set(cpus))
                 or not set(range(8)) <= set(cpus) or type(r["nproc"]) is not int
@@ -109,7 +110,7 @@ def _cpp(workloads, sources, policy, root=""):
     rebuild = [flags + ["-c", "driver.cpp", "-o", "driver.o"],
                flags + ["-fuse-ld=lld", "driver.o", *objects, "-o", "bench"]]
     plan = dict(clean=commands + rebuild, incremental=rebuild, binary="bench", edit="driver.cpp")
-    if policy == POLICY:
+    if policy in MODERN:
         plan["compile_jobs"] = 8
     return plan
 
@@ -120,7 +121,7 @@ def _plans(workloads, sources, policy):
     def single(name, command, edit, binary, env):
         plans[name] = dict(clean=[command], incremental=[command], edit=edit, binary=binary, env=env)
 
-    if sources.get("harness/plugins/build.zig") != ZIG_BUILD[policy]:
+    if sources.get("harness/plugins/build.zig") != ZIG_BUILD[POLICY if policy in MODERN else policy]:
         raise ValueError("unexpected Zig build script")
     symbols = ["--symbols"] if policy == V1 else []
     single("blood", ["blood", "build", "--release", *symbols, "-o", "./bench"],
@@ -152,6 +153,8 @@ def _dependencies(name, lines):
         allowed.add("libgcc_s.so.1")
     if name == "cpp":
         allowed.update({"libm.so.6", "libstdc++.so.6"})
+    if name == "js-bun-aot":
+        allowed.update({"libpthread.so.0", "libdl.so.2", "libm.so.6"})
     permitted = {"linux-vdso.so.1", "/lib64/ld-linux-x86-64.so.2"}
     permitted.update(f"{lib} => /lib/x86_64-linux-gnu/{lib}" for lib in allowed)
     resolved = [re.sub(r" \(0x[0-9a-f]+\)$", "", line.strip()) for line in lines]
@@ -162,14 +165,60 @@ def _dependencies(name, lines):
     return sorted(resolved)
 
 
+def checked_runtimes(env):
+    runtimes = env["runtimes"]
+    files = {"go/bin/go", "jdk/bin/java", "jdk/bin/javac", "jdk/bin/jar", "jdk/lib/modules",
+             "jdk/lib/server/libjvm.so", "node/bin/node", "bun/bin/bun"}
+    if (set(runtimes) != files or not SHA256.fullmatch(env["runtime_lock_sha256"])
+            or env["runtime_lock_sha256"] != env["sources"]["env/runtimes.lock.json"]
+            or any(not SHA256.fullmatch(v["sha256"]) or ("/bin/" in k and not v["version"])
+                   for k, v in runtimes.items())):
+        raise ValueError("missing runtime identities")
+    result = {}
+    for name, safety in RUNTIMES.items():
+        row = env["builds"][name]
+        plan = plan_for(name, env["workloads"])
+        if row["safety"] != safety or row["plan"] != plan:
+            raise ValueError(f"unexpected {name} plan or safety label")
+        if type(row["bytes"]) is not int or row["bytes"] <= 0 or not SHA256.fullmatch(row["sha256"]):
+            raise ValueError(f"invalid {name} artifact")
+        for t in row["clean_s"], row["incremental_s"]:
+            if plan["clean"]:
+                if type(t) not in (float, int) or not math.isfinite(t) or t <= 0:
+                    raise ValueError(f"invalid {name} build time")
+            elif t is not None:
+                raise ValueError("source launches do not have a build time")
+        result[name] = dict(plan=plan, safety=safety)
+        if name == "go":
+            if (row["ldd"] or row["allocator_imports"] or row["debug_bytes"] != 0
+                    or not 0 < row["text_bytes"] <= min(row["stripped_bytes"], row["bytes"])):
+                raise ValueError("expected a static Go ELF without DWARF")
+        elif row["stripped_bytes"] is not None or row["text_bytes"] is not None:
+            raise ValueError(f"non-comparable application text size for {name}")
+        if name == "js-bun-aot":
+            result[name]["ldd"] = _dependencies(name, row["ldd"])
+        if name in ("js", "js-bun"):
+            modules = {path.split("/")[2] + "/" + path.split("/")[-1]: sha
+                       for path, sha in env["sources"].items()
+                       if path.startswith("workloads/") and "/js/" in path and path.endswith(".cjs")}
+            if (row["modules"] != modules or not all(s + "/main.cjs" in modules for s in env["workloads"])
+                    or row["sha256"] != env["builds"]["js"]["sha256"]):
+                raise ValueError("JavaScript sources differ across engines")
+    return result
+
+
 def checked_plans(env):
     """Validate a paired receipt; return comparable, JSON-ready build data."""
     try:
         builds, workloads, sources = env["builds"], env["workloads"], env["sources"]
-        if (not isinstance(workloads, list) or not workloads or len(set(workloads)) != len(workloads)
-                or set(workloads) - ATOMIC - SUBSYSTEMS or set(builds) != set(SAFETY)):
-            raise ValueError("wrong build matrix or workload list")
         policy = env["comparison"]
+        extended = policy == RUNTIME
+        if (not isinstance(workloads, list) or not workloads or len(set(workloads)) != len(workloads)
+                or set(workloads) - ATOMIC - SUBSYSTEMS
+                or set(builds) != set(SAFETY | RUNTIMES if extended else SAFETY)):
+            raise ValueError("wrong build matrix or workload list")
+        if extended != ("runtimes" in env):
+            raise ValueError("missing or unexpected runtime lock")
         expected = _plans(workloads, sources, policy)
         checkout, scratch = _directories(builds)
         result = {}
@@ -186,7 +235,7 @@ def checked_plans(env):
                    for t in (row["clean_s"], row["incremental_s"])):
                 raise ValueError(f"invalid {name} build duration")
             sizes = [row[k] for k in ("bytes", "stripped_bytes", "text_bytes")]
-            if policy == POLICY and (type(row["debug_bytes"]) is not int or row["debug_bytes"] != 0):
+            if policy in MODERN and (type(row["debug_bytes"]) is not int or row["debug_bytes"] != 0):
                 raise ValueError(f"unexpected {name} debug sections")
             if (not SHA256.fullmatch(row["sha256"]) or any(type(b) is not int or b <= 0 for b in sizes)
                     or sizes[2] > min(sizes[:2])):
@@ -197,6 +246,8 @@ def checked_plans(env):
                 raise ValueError(f"invalid allocator imports for {name}")
             result[name] = dict(safety=safety, plan=expected[name], ldd=_dependencies(name, row["ldd"]),
                                 allocator_imports=imports)
+        if extended:
+            result.update(checked_runtimes(env))
         return result
     except (KeyError, TypeError, AttributeError, IndexError, OverflowError) as exc:
         raise ValueError("malformed build receipt") from exc

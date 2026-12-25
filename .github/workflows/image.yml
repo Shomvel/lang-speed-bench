@@ -14,6 +14,8 @@ on:
       - env/Dockerfile
       - env/extras.Dockerfile
       - env/install-tools.sh
+      - env/install-runtimes.py
+      - env/runtimes.lock.json
       - env/tools.lock.json
       - env/extras.py
       - harness/datasets.py
@@ -100,7 +102,7 @@ jobs:
           docker run --rm --network=none \
             -v "$PWD:/src:ro" -w /src \
             "${{ steps.meta.outputs.image }}:full" \
-            python3 -B env/verify.py --dev
+            python3 -B env/verify.py --dev --runtimes
           docker run --rm --network=none \
             -v "$PWD:/src:ro" -w /src \
             "${{ steps.meta.outputs.image }}:full" \

@@ -10,10 +10,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from harness.verify_results import verify
 from harness.build_contract import checked_plans
-from harness.report import PAIRED
+from harness.report import PAIRED, RUNTIME
 
 
-def image_for(revision, workloads):
+def image_for(revision, workloads, *, runtimes=False):
     # Feed Docker the committed files, not an unrelated or dirty checkout.
     context = subprocess.check_output(
         ["git", "archive", revision, ".dockerignore", "env", "harness", "workloads"], cwd=ROOT)
@@ -21,7 +21,7 @@ def image_for(revision, workloads):
     image = base
     cmd = ["docker", "build", "--platform", "linux/amd64"]
     subprocess.run([*cmd, "-f", "env/Dockerfile", "-t", base, "-"], input=context, check=True)
-    if set(workloads) - {"zlib", "jq", "http"}:
+    if runtimes or set(workloads) - {"zlib", "jq", "http"}:
         image = "lang-speed-bench:" + revision + "-full"
         subprocess.run([*cmd, "--build-arg", "BASE=" + base, "-f", "env/extras.Dockerfile",
                         "-t", image, "-"], input=context, check=True)
@@ -35,7 +35,8 @@ def contract(receipt):
     # not a failure to reproduce the experiment.
     fixed = {k: receipt.get(k) for k in (
         "revision", "sources", "tools", "tool_lock_sha256", "image_recipe_sha256", "inputs",
-        "rounds", "warmups", "columns", "workloads", "case_order", "comparison")}
+        "rounds", "warmups", "columns", "workloads", "case_order", "comparison",
+        "runtimes", "runtime_lock_sha256")}
     client = receipt.get("latency_client", {})
     fixed["load"] = {k: client.get(k) for k in ("cases", "throughput_ns", "samples", "bucket_ns",
                                                "warmup_batches_per_connection", "client_cpus")}
@@ -51,7 +52,7 @@ DEFAULT_GHCR = "ghcr.io/shomvel/lang-speed-bench"
 
 def pull_image(baseline, workloads):
     recipe = baseline.get("image_recipe_sha256", "")
-    layer = "full" if (set(workloads) - {"zlib", "jq", "http"}) else "base"
+    layer = "full" if baseline.get("runtimes") or set(workloads) - {"zlib", "jq", "http"} else "base"
     candidates = ([f"{DEFAULT_GHCR}:{layer}-recipe-{recipe[:12]}"] if recipe else []) + [
         f"{DEFAULT_GHCR}:{layer}"
     ]
@@ -75,12 +76,13 @@ def main():
     baseline, _ = verify(args.baseline, git=True)
     revision = baseline["revision"]
     workloads = baseline.get("workloads") or list(dict.fromkeys(c["workload"] for c in baseline["checks"]))
-    env = dict(os.environ, LANGBENCH_REVISION=revision)
+    runtimes = baseline.get("comparison") == RUNTIME
+    env = dict(os.environ, LANGBENCH_REVISION=revision, LANGBENCH_RUNTIMES="1" if runtimes else "0")
     if not (env.get("LANGBENCH_ADAPTER") or env.get("LANGBENCH_IMAGE")):
         if args.pull or os.environ.get("LANGBENCH_PULL") == "1":
             env["LANGBENCH_IMAGE"] = pull_image(baseline, workloads)
         else:
-            env["LANGBENCH_IMAGE"] = image_for(revision, workloads)
+            env["LANGBENCH_IMAGE"] = image_for(revision, workloads, runtimes=runtimes)
     subprocess.run([ROOT / "harness/sandbox_run.sh", args.output.resolve(),
                     str(baseline["rounds"]), *workloads], cwd=ROOT, env=env, check=True)
     current, _ = verify(args.output, revision, baseline["rounds"], git=True)

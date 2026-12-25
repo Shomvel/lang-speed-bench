@@ -6,11 +6,13 @@ import importlib.util
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import time
 
 from harness.build_contract import ALLOCATOR
+from harness.runtime_contract import RUNTIMES
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -28,11 +30,13 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def plugins():
+def plugins(*, runtimes=False):
     result = {}
     for file in sorted((HERE / "plugins").glob("*.py")):
         loader = module(file)
         for name, safety in loader.VARIANTS.items():
+            if not runtimes and name in RUNTIMES:
+                continue
             if name in result:
                 raise ValueError(f"duplicate build id: {name}")
             result[name] = loader, safety
@@ -56,11 +60,13 @@ def run(commands, cwd, env, compile_jobs=1):
     return (time.monotonic_ns() - start) / 1e9
 
 
-def inspect(binary):
-    deps = subprocess.check_output(["ldd", binary], text=True)
-    if "libc.so.6" not in deps or re.search(
+def inspect(binary, *, static=False):
+    deps = "" if static else subprocess.check_output(["ldd", binary], text=True)
+    if static and "(NEEDED)" in subprocess.check_output(["readelf", "-d", binary], text=True):
+        raise ValueError("expected a statically linked Go executable")
+    if not static and ("libc.so.6" not in deps or re.search(
         r"not found|lib(z|deflate|yyjson|simdjson|uv|mimalloc|jemalloc|jq|json-c|sqlite3|zstd)\.", deps
-    ):
+    )):
         raise ValueError(f"unexpected dependency in {binary.name}: {deps}")
     size = subprocess.check_output(["size", "-A", binary], text=True)
     sections = {fields[0]: int(fields[1]) for line in size.splitlines()
@@ -69,7 +75,7 @@ def inspect(binary):
     debug = sum(n for k, n in sections.items() if k.startswith((".debug_", ".zdebug_")))
     stripped = binary.with_suffix(".stripped")
     subprocess.run(["strip", "-o", stripped, binary], check=True)
-    imports = subprocess.check_output(["nm", "-D", "--undefined-only", binary], text=True)
+    imports = "" if static else subprocess.check_output(["nm", "-D", "--undefined-only", binary], text=True)
     allocator = sorted({fields[-1] for line in imports.splitlines()
                         if (fields := line.split()) and ALLOCATOR.fullmatch(fields[-1])})
     return dict(bytes=binary.stat().st_size, stripped_bytes=stripped.stat().st_size, text_bytes=text,
@@ -120,10 +126,37 @@ def disassembly(binary, workloads):
                 largest_symbols={s: names[s] for s in ranked[:12]})
 
 
+def application(work, product, plan):
+    """Use exec so wait4, live HTTP PIDs and affinity include the actual JVM."""
+    if "runner" not in plan:
+        return product
+    wrapper = work / (product.name + ".sh")
+    command = shlex.join([*plan["runner"], str(product)])
+    wrapper.write_text(f'#!/bin/sh\nexec {command} "$@"\n')
+    wrapper.chmod(0o755)
+    return wrapper
+
+
+def payload(name, product):
+    """Source, bytecode and a bundled JS engine have no comparable application .text."""
+    if name in ("go", "cpp", "rust", "blood", "zig-safe", "zig-fast"):
+        return inspect(product, static=name == "go")
+    result = dict(bytes=product.stat().st_size, sha256=digest(product),
+                  stripped_bytes=None, text_bytes=None)
+    if name in ("js", "js-bun"):
+        files = {str(p.relative_to(product.parent)): digest(p)
+                 for p in sorted(product.parent.glob("*/*.cjs"))}
+        result["modules"] = files
+        result["bytes"] += sum((product.parent / f).stat().st_size for f in files)
+    elif name == "js-bun-aot":
+        result["ldd"] = subprocess.check_output(["ldd", product], text=True).splitlines()
+    return result
+
+
 def build_all(out, workloads, hot, *, selected=None, dev=False):
     bins, receipts = {}, {}
     out.mkdir()
-    available = plugins()
+    available = plugins(runtimes=bool(set(selected or ()) & RUNTIMES.keys()))
     if selected is not None:
         unknown = [n for n in selected if n not in available]
         if unknown:
@@ -137,16 +170,17 @@ def build_all(out, workloads, hot, *, selected=None, dev=False):
         work.mkdir()
         plan = plugin.prepare(work, workloads, name)
         env = {**os.environ, **plan.get("env", {}), "LC_ALL": "C"}
-        clean = run(plan["clean"], work, env, plan.get("compile_jobs", 1))
+        if name == "go":
+            env["GOCACHE"] = str(work / "cache")
+        clean = run(plan["clean"], work, env, plan.get("compile_jobs", 1)) if plan["clean"] else None
         product = work / plan["binary"]
-        binary = work / (name + ".elf")
-        shutil.copy2(product, binary)
+        saved = work / (name + (product.suffix or ".elf"))
+        shutil.copy2(product, saved)
+        binary = application(work, saved, plan)
         if subprocess.check_output([binary, "--build-id"]) != b"driver-v1\n":
             raise ValueError(f"{name} did not compile the clean driver")
-        if dev:
-            receipts[name] = dict(safety=safety, clean_s=clean, incremental_s=0.0, plan=plan,
-                                  **inspect(binary))
-        else:
+        incremental = None if not plan["incremental"] else 0.0
+        if not dev and plan["incremental"]:
             edit = work / plan["edit"]
             original = edit.read_bytes()
             if original.count(b"driver-v1") != 1:
@@ -154,11 +188,14 @@ def build_all(out, workloads, hot, *, selected=None, dev=False):
             edit.write_bytes(original.replace(b"driver-v1", b"driver-v2"))
             try:
                 incremental = run(plan["incremental"], work, env)
-                if subprocess.check_output([product, "--build-id"]) != b"driver-v2\n":
+                if subprocess.check_output([application(work, product, plan), "--build-id"]) != b"driver-v2\n":
                     raise ValueError(f"{name} did not rebuild the edited driver")
             finally:
                 edit.write_bytes(original)
-            receipts[name] = dict(safety=safety, clean_s=clean, incremental_s=incremental, plan=plan,
-                                  static=disassembly(binary, hot), **inspect(binary))
+        metadata = payload(name, saved)
+        if not dev and metadata["text_bytes"] is not None:
+            metadata["static"] = disassembly(saved, hot)
+        receipts[name] = dict(safety=safety, clean_s=clean, incremental_s=incremental, plan=plan,
+                              **metadata)
         bins[name] = binary
     return bins, receipts

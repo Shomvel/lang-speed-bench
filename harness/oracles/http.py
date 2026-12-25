@@ -81,6 +81,15 @@ def sockets(p):
     return {fd for fd in fds if fd.startswith("socket:")}, any("eventpoll" in x for x in fds)
 
 
+def established(workers, port):
+    # Runtime-internal socket pairs (e.g. the JVM's wakeup channel) are
+    # unrelated to this test. Count only live peers on this listener.
+    rows = [r.split() for r in Path("/proc/net/tcp").read_text().splitlines()[1:]]
+    peers = {"socket:[" + row[9] + "]" for row in rows
+             if row[1] == f"0100007F:{port:04X}" and row[3] == "01"}
+    return [len(sockets(p)[0] & peers) for p in workers]
+
+
 class Server:
     def __init__(self, binary, workers, *, dev=False):
         with socket.socket() as s:
@@ -178,7 +187,7 @@ def protocol(server):
             sock.sendall(request("health"))
         for sock in clients:
             transcript.update(read(sock, response("health")))
-        accepted = [len(sockets(p)[0]) - 1 for p in server.procs]
+        accepted = established(server.procs, port)
         if sum(accepted) != n or min(accepted) <= 0:
             raise ValueError(f"http distribution: {accepted}")
 

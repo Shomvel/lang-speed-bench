@@ -1,0 +1,30 @@
+#!/usr/bin/env node
+"use strict";
+const fs = require("node:fs");
+
+async function main(args) {
+  if (args.length === 1 && args[0] === "--build-id") {
+    fs.writeSync(1, "driver-v1\n");
+    return;
+  }
+  if (args.length < 3) process.exit(2);
+  const [slug, mode, ...paths] = args;
+  let run;
+  switch (slug) {
+@cases@
+    default:
+      process.exit(2);
+  }
+  for (const path of paths) {
+    const output = await run(mode, fs.readFileSync(path));
+    let offset = 0;
+    while (offset < output.length) {
+      offset += fs.writeSync(1, output, offset, output.length - offset);
+    }
+  }
+}
+
+main(process.argv.slice(2)).catch((err) => {
+  if (err instanceof RangeError || err.code) process.exit(2);
+  throw err;
+});

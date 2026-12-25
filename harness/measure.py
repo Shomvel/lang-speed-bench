@@ -134,7 +134,7 @@ def bfs_diagnostics(bins, cases):
             break
         for mode in order:
             sample(bins[variant], modes[mode])
-    for i, variant, order in report.bfs_schedule(sorted(bins), report.BFS_ROUNDS):
+    for i, variant, order in report.bfs_schedule(sorted(bins), report.bfs_rounds(bins)):
         rows.append(dict(round=i, variant=variant, measurements=[
             dict(mode=mode, **sample(bins[variant], modes[mode]), **probes(modes[mode]))
             for mode in order]))

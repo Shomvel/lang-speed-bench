@@ -1,0 +1,10 @@
+// Package input unwinds a malformed input without hiding programming errors.
+package input
+
+type Invalid struct{}
+
+func Require(ok bool) {
+	if !ok {
+		panic(Invalid{})
+	}
+}
