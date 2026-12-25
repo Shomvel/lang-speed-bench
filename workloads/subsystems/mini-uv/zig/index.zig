@@ -61,11 +61,10 @@ pub const Index = struct {
     }
 
     fn linkSpan(db: *Index, input: []const u8, deps: Span) !void {
-        var low_bound: usize = 0;
         const npkgs = db.packages.items.len;
         for (db.edges.items[deps.start..deps.end]) |*edge| {
             const target = edge.name.get(input);
-            var low = low_bound;
+            var low: usize = 0;
             var high = npkgs;
             while (low < high) {
                 const mid = low + (high - low) / 2;
@@ -75,7 +74,6 @@ pub const Index = struct {
             const p = db.packages.items[low];
             if (!std.mem.eql(u8, p.name.get(input), target)) return error.BadEdge;
             edge.pkg = @intCast(low);
-            low_bound = low + 1;
             const req = edge.req.get(input);
             if (std.mem.eql(u8, req, "*")) {
                 edge.allowed = p.universe ^ 1;

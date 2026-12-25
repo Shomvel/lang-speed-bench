@@ -53,25 +53,18 @@ fn assign(mut s: Solver, p: u32, mask: u64, cause: u32) {
     }
 }
 
-fn scan_clause(terms: [Term], domains: [u64], start: u64, end: u64, mut unit: Term) -> bool {
-    for i in start..end {
-        let t = terms[i]
-        let m = domains[t.pkg.to_u64()]
+// A forbidden conjunction with one inconclusive term forces that term false.
+fn propagate(mut s: Solver, id: u32) -> bool {
+    let span = s.clauses[id.to_u64()]
+    let unit = Term { pkg: NONE, mask: 0 }
+    for i in span.start.to_u64()..span.end.to_u64() {
+        let t = s.terms[i]
+        let m = s.trail.domains[t.pkg.to_u64()]
         if (m & t.mask) == 0 { return true }
         if (m & (t.mask ^ ALL_BITS)) != 0 {
             if unit.pkg != NONE { return true }
             unit = t
         }
-    }
-    false
-}
-
-// A forbidden conjunction with one inconclusive term forces that term false.
-fn propagate(mut s: Solver, id: u32) -> bool {
-    let span = s.clauses[id.to_u64()]
-    let unit = Term { pkg: NONE, mask: 0 }
-    if scan_clause(s.terms, s.trail.domains, span.start.to_u64(), span.end.to_u64(), mut unit) {
-        return true
     }
     if unit.pkg == NONE { return false }
     let remain = s.trail.domains[unit.pkg.to_u64()] & (unit.mask ^ ALL_BITS)

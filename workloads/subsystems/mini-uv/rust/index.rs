@@ -214,11 +214,10 @@ impl Index {
         input: &[u8],
         deps: Span,
     ) -> Result<(), ()> {
-        let mut low_bound = 0usize;
         let npkgs = packages.len();
         for edge in &mut edges[deps.range()] {
             let name = edge.name.get(input);
-            let mut low = low_bound;
+            let mut low = 0usize;
             let mut high = npkgs;
             while low < high {
                 let middle = low + (high - low) / 2;
@@ -233,7 +232,6 @@ impl Index {
                 return Err(());
             }
             edge.pkg = low as u32;
-            low_bound = low + 1;
             let req = edge.req.get(input);
             if req == b"*" {
                 edge.allowed = p.universe ^ 1;

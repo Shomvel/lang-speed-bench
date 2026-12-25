@@ -136,20 +136,18 @@ fn parse_project(input: [u8], mut pos: u64, mut db: Index) -> bool {
 }
 
 fn link_span(input: [u8], mut db: Index, deps: Span) -> bool {
-    let low_bound = 0u64
     let npkgs = db.packages.len()
     for i in deps.start.to_u64()..deps.end.to_u64() {
         let target = db.edges[i].name
-        let low = low_bound
+        let low = 0u64
         let high = npkgs
         while low < high {
-            let mid = low + (high - low) / 2
+            let mid = (low + high) / 2
             if before(input, db.packages[mid].name, target) { low = mid + 1 } else { high = mid }
         }
         if low == npkgs || !std.bytes.eq(get(input, db.packages[low].name), get(input, target)) {
             return false
         }
-        low_bound = low + 1
         let pkg = db.packages[low]
         let req = get(input, db.edges[i].req)
         if std.bytes.eq(req, b"*") {

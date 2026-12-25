@@ -49,7 +49,7 @@ struct Tree {
         }
     };
 
-    struct alignas(64) LeafPage {
+    struct LeafPage {
         std::array<Key, B> keys;
         std::array<uint64_t, B> values;
         uint32_t count;

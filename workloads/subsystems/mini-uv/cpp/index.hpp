@@ -35,12 +35,11 @@ struct Index {
     vector<Project> projects;
 
     bool link_span(string_view input, Span deps) {
-        uint32_t low_bound = 0;
         uint32_t npkgs = uint32_t(packages.size());
         for (uint32_t idx = deps.start; idx < deps.end; ++idx) {
             auto &edge = edges[idx];
             auto target = edge.name.get(input);
-            uint32_t low = low_bound, high = npkgs;
+            uint32_t low = 0, high = npkgs;
             while (low < high) {
                 uint32_t mid = low + (high - low) / 2;
                 if (packages[mid].name.get(input) < target)
@@ -51,7 +50,6 @@ struct Index {
             if (low == npkgs || packages[low].name.get(input) != target)
                 return false;
             edge.pkg = low;
-            low_bound = low + 1;
             const auto &pkg = packages[low];
             auto req = edge.req.get(input);
             if (req == "*") {

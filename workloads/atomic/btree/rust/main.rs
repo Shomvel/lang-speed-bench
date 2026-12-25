@@ -37,7 +37,7 @@ struct BranchPage<K> {
     count: u32,
 }
 
-#[repr(C, align(64))]
+#[repr(C)]
 #[derive(Default)]
 struct LeafPage<K> {
     keys: [K; B],

@@ -18,7 +18,7 @@ fn Tree(comptime Key: type) type {
         };
 
         const LeafPage = struct {
-            keys: [B]Key align(64),
+            keys: [B]Key,
             values: [B]u64,
             count: u32,
             next: u32,
