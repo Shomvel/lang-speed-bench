@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate clean, high-contrast SVG bar charts from verified Aligned Native receipts."""
+"""Generate clean, high-contrast SVG bar charts from verified receipts."""
 import argparse
 import math
 from pathlib import Path
@@ -18,13 +18,20 @@ DEFAULT_OUT = ROOT / "charts"
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif"
 MONO = "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
 
-# Editorial, colorblind-conscious palette
+# Authentic language brand colors
 PALETTE = {
-    "cpp": "#475569",       # Slate (baseline reference)
-    "zig-fast": "#0D9488",  # Teal
-    "rust": "#EA580C",      # Terracotta / Rust orange
-    "blood": "#BE185D",     # Crimson / Rose
-    "zig-safe": "#2563EB",  # Cobalt blue
+    "cpp": "#00599C",       # ISO C++ Blue
+    "zig-fast": "#F7A41D",  # Zig Gold/Amber
+    "rust": "#DE5B2B",      # Rust Terracotta Orange
+    "blood": "#991B1B",     # Deep Blood Crimson
+    "zig-safe": "#92400E",  # Deep Zig Amber-Bronze
+}
+BAR_TEXT = {
+    "cpp": "#FFFFFF",
+    "zig-fast": "#0F172A",
+    "rust": "#FFFFFF",
+    "blood": "#FFFFFF",
+    "zig-safe": "#FFFFFF",
 }
 LABELS = {
     "cpp": "C++",
@@ -42,29 +49,26 @@ GRID = "#E2E8F0"
 TRACK = "#F1F5F9"
 BG = "#FFFFFF"
 BORDER = "#CBD5E1"
-FASTER_BG = "#F0FDF4"
-ACCENT = "#0F766E"
+POS_GREEN = "#047857"
 
 WORKLOAD_META = {
-    "mini-wasm": ("mini-wasm", "CoreMark · 172 MVP opcodes"),
-    "raster2d": ("raster2d", "Ghostscript Tiger · 4×4 tiles"),
-    "mini-sql": ("mini-sql", "TPC-H SF 0.1 · vectorized"),
-    "cdcl-sat": ("cdcl-sat", "3col120_5_2 · 1st-UIP SAT"),
-    "zlib": ("zlib", "Silesia + synthetic · 2 cases"),
-    "bfs": ("bfs", "RMAT-20 1t · push/pull"),
-    "mini-uv": ("mini-uv", "10K crates · PubGrub"),
-    "jq": ("jq", "11 scored cases ≥ 5 ms"),
+    "mini-wasm": ("mini-wasm", "Bytecode VM · CoreMark"),
+    "raster2d": ("raster2d", "Numeric loops · Tiger"),
+    "mini-sql": ("mini-sql", "Query engine · TPC-H"),
+    "cdcl-sat": ("cdcl-sat", "Branch-heavy · SAT"),
+    "zlib": ("zlib", "Bit-level decode · 2 cases"),
+    "bfs": ("bfs", "Graph traversal · RMAT-20"),
+    "mini-uv": ("mini-uv", "Pkg resolver · 10K crates"),
+    "jq": ("jq", "Streaming JSON · 11 cases"),
     "http": ("http", "6 epoll HTTP/1.1 routes"),
     "btree": ("btree", "10M keys · u64 & key16"),
 }
 
-# Ordered from C++-favored -> parity -> challenger-favored for immediate visual clarity
 SPEED_ORDER = [
     "mini-wasm", "raster2d", "mini-sql", "cdcl-sat",
     "zlib", "bfs", "mini-uv", "jq",
 ]
 
-# Representative (heaviest/primary) case per workload for the memory overview
 PRIMARY_CASE = {
     "btree": "btree/ycsb10m-key16",
     "bfs": "bfs/rmat20-1t",
@@ -117,37 +121,68 @@ def line(parent, x1, y1, x2, y2, stroke=GRID, width=1, dash=None):
     return el(parent, "line", **attrs)
 
 
+def draw_lang_icon(parent, name, x, y, size=16):
+    """Draw a recognizable vector emblem for each language at (x, y)."""
+    c = PALETTE.get(name, MUTED)
+    scale = size / 20.0
+    g = el(parent, "g", transform=f"translate({x:.1f},{y:.1f}) scale({scale:.3f})")
+    if name == "cpp":
+        el(g, "polygon", points="10,1 18,5.5 18,14.5 10,19 2,14.5 2,5.5", fill=c)
+        el(g, "path", d="M11.3 12.2A3.2 3.2 0 1 1 11.3 7.8", fill="none",
+           stroke="#FFFFFF", stroke_width="2", stroke_linecap="round")
+        el(g, "path", d="M12.7 10h2.6M14 8.7v2.6", stroke="#FFFFFF",
+           stroke_width="1.4", stroke_linecap="round")
+    elif name == "rust":
+        el(g, "circle", cx="10", cy="10", r="6.2", fill="none", stroke=c, stroke_width="2.6")
+        for x1, y1, x2, y2 in [(10, 1.3, 10, 3.5), (10, 16.5, 10, 18.7),
+                               (1.3, 10, 3.5, 10), (16.5, 10, 18.7, 10),
+                               (3.8, 3.8, 5.4, 5.4), (14.6, 14.6, 16.2, 16.2),
+                               (16.2, 3.8, 14.6, 5.4), (5.4, 14.6, 3.8, 16.2)]:
+            el(g, "line", x1=str(x1), y1=str(y1), x2=str(x2), y2=str(y2),
+               stroke=c, stroke_width="2.2", stroke_linecap="round")
+        txt(g, 10, 13, "R", size=8.5, color=c, anchor="middle", weight=800)
+    elif name == "blood":
+        el(g, "path", d="M10 1.8 C10 1.8 4 8.8 4 12.8 A6 6 0 0 0 16 12.8 C16 8.8 10 1.8 10 1.8 Z", fill=c)
+        el(g, "path", d="M7.5 12.5 A2.6 2.6 0 0 0 9.6 15", fill="none",
+           stroke="#FCA5A5", stroke_width="1.3", stroke_linecap="round")
+    elif name == "zig-fast":
+        el(g, "rect", x="1", y="1", width="18", height="18", rx="4", fill=c)
+        el(g, "path", d="M5.2 6.2 H14.8 L7.4 13.8 H14.8", fill="none",
+           stroke="#0F172A", stroke_width="2.4", stroke_linecap="round", stroke_linejoin="round")
+    else:
+        el(g, "path", d="M10 1.5 L17.5 4.2 V10.2 C17.5 14.5 14.2 17.6 10 19 C5.8 17.6 2.5 14.5 2.5 10.2 V4.2 Z", fill=c)
+        el(g, "path", d="M6.4 7.2 H13.6 L7.8 13.0 H13.6", fill="none",
+           stroke="#FFFFFF", stroke_width="2", stroke_linecap="round", stroke_linejoin="round")
+
+
 def make_svg(width, height, title, desc):
     svg = et.Element("svg", xmlns="http://www.w3.org/2000/svg",
                      viewBox=f"0 0 {width} {height}", width=str(width), height=str(height),
                      role="img")
     el(svg, "title", title)
     el(svg, "desc", desc)
-    # Crisp white card with subtle rounded border so it works on GitHub light & dark modes
     rect(svg, 0.5, 0.5, width - 1, height - 1, BG, rx=12, stroke=BORDER, stroke_width=1)
     return svg
 
 
 def draw_header(svg, width, title, subtitle, badge):
-    rect(svg, 28, 26, 5, 34, ACCENT, rx=2.5)
-    txt(svg, 44, 46, title, size=22, weight=700, color=INK)
-    txt(svg, 44, 68, subtitle, size=13, color=SUB)
-    # Top-right metadata pill
+    txt(svg, 32, 46, title, size=22, weight=800, color=INK)
+    txt(svg, 32, 68, subtitle, size=13, color=SUB)
     bw = len(badge) * 7.2 + 24
     bx = width - 28 - bw
     rect(svg, bx, 26, bw, 28, "#F1F5F9", rx=14, stroke="#E2E8F0", stroke_width=1)
     txt(svg, bx + bw / 2, 44, badge, size=12, weight=600, color=SUB, anchor="middle", family=MONO)
 
 
-def draw_legend(svg, env, names, y, x_start=44):
+def draw_legend(svg, env, names, y, x_start=32):
     x = x_start
     for name in names:
         safety = env["builds"][name]["safety"]
         label = f"{LABELS.get(name, name)} [{safety}]"
-        w = len(label) * 7.4 + 34
-        rect(svg, x, y - 13, w, 24, "#F8FAFC", rx=12, stroke="#E2E8F0", stroke_width=1)
-        rect(svg, x + 9, y - 6, 10, 10, PALETTE.get(name, MUTED), rx=2.5)
-        txt(svg, x + 25, y + 3, label, size=12, weight=600, color=INK)
+        w = len(label) * 7.4 + 40
+        rect(svg, x, y - 14, w, 26, "#F8FAFC", rx=13, stroke="#E2E8F0", stroke_width=1)
+        draw_lang_icon(svg, name, x + 7, y - 9, size=16)
+        txt(svg, x + 29, y + 3, label, size=12, weight=700, color=INK)
         x += w + 10
 
 
@@ -159,10 +194,11 @@ def speed_chart(env, summary, names):
     withheld_wls = [w for w in ("http", "btree") if w in rows_by_wl and all(
         rows_by_wl[w]["variants"][n]["geomean"] is None for n in names)]
 
-    bar_h = 15
-    bar_gap = 4
-    group_h = len(names) * bar_h + (len(names) - 1) * bar_gap  # 91 px
-    row_step = group_h + 24  # 115 px per workload
+    bar_h = 17
+    bar_gap = 3
+    group_h = len(names) * bar_h + (len(names) - 1) * bar_gap  # 97 px
+    group_gap = 32  # generous gap so workloads never stick together
+    row_step = group_h + group_gap
 
     x_left = 236
     x_right = 980
@@ -172,88 +208,75 @@ def speed_chart(env, summary, names):
     def sx(val):
         return x_left + (val / max_val) * plot_w
 
-    y_header_end = 130
+    y_header_end = 128
     y_axis = y_header_end + 16
-    y_plot_top = y_axis + 12
-    y_plot_bottom = y_plot_top + len(scored_wls) * row_step - 10
+    y_plot_top = y_axis + 14
+    y_plot_bottom = y_plot_top + len(scored_wls) * row_step - group_gap + 10
     withheld_h = 104 if withheld_wls else 0
     height = int(y_plot_bottom + withheld_h + 36)
 
     title = "Speed Relative to C++ — 10 Real-World Workloads"
-    subtitle = (f"Higher is faster · C++ = 1.00× dashed baseline · {summary['rounds']} Williams-balanced rounds · "
+    subtitle = (f"Higher is faster · C++ = 1.00× dashed baseline · {summary['rounds']} rounds · "
                 f"{len(env['checks'])} independent oracles · zero outliers dropped")
     badge = f"{env['revision'][:7]} · x86-64-v3 · {summary['count']:,} samples"
     svg = make_svg(width, height, title, subtitle)
     draw_header(svg, width, title, subtitle, badge)
-    draw_legend(svg, env, names, y=104)
+    draw_legend(svg, env, names, y=102)
 
-    # Subtle green highlight for > 1.00x ("faster than C++")
-    rect(svg, sx(1.0), y_plot_top - 4, sx(max_val) - sx(1.0), y_plot_bottom - y_plot_top + 4,
-         FASTER_BG, rx=0)
-
-    # Direction cue above axis
     txt(svg, sx(0.50), y_axis - 4, "← Slower than C++", size=11, weight=600, color=MUTED, anchor="middle")
-    txt(svg, sx(1.15), y_axis - 4, "Faster than C++ →", size=11, weight=600, color=ACCENT, anchor="middle")
+    txt(svg, sx(1.15), y_axis - 4, "Faster than C++ →", size=11, weight=700, color=INK, anchor="middle")
 
-    # Vertical gridlines
-    ticks = [0.0, 0.25, 0.50, 0.75, 1.00, 1.25]
-    for t in ticks:
+    for t in (0.0, 0.25, 0.50, 0.75, 1.00, 1.25):
         tx = sx(t)
         is_ref = math.isclose(t, 1.0)
         line(svg, tx, y_plot_top - 4, tx, y_plot_bottom,
-             stroke="#0F172A" if is_ref else GRID,
+             stroke=INK if is_ref else GRID,
              width=1.6 if is_ref else 1,
              dash="5,4" if is_ref else None)
         txt(svg, tx, y_plot_bottom + 18, f"{t:.2f}×", size=11,
             weight=700 if is_ref else 500, color=INK if is_ref else MUTED,
             anchor="middle", family=MONO)
 
-    # Draw each workload group
     for idx, wl in enumerate(scored_wls):
         gy = y_plot_top + idx * row_step
         if idx > 0:
-            line(svg, 28, gy - 12, width - 28, gy - 12, stroke="#F1F5F9", width=1)
+            line(svg, 28, gy - group_gap / 2, width - 28, gy - group_gap / 2, stroke=GRID, width=1)
         label, desc = WORKLOAD_META.get(wl, (wl, ""))
         row = rows_by_wl[wl]
-        # Left workload title & subtitle vertically centered in group
         cy = gy + group_h / 2
-        txt(svg, 218, cy - 3, label, size=15, weight=700, color=INK, anchor="end")
+        txt(svg, 218, cy - 3, label, size=15, weight=800, color=INK, anchor="end")
         txt(svg, 218, cy + 15, desc, size=11, color=MUTED, anchor="end")
 
         for j, name in enumerate(names):
             by = gy + j * (bar_h + bar_gap)
             v = row["variants"][name]
             gm = v["geomean"]
-            # Faint background track
-            rect(svg, x_left, by, plot_w, bar_h, TRACK, rx=3, opacity=0.55)
+            rect(svg, x_left, by, plot_w, bar_h, TRACK, rx=3.5, opacity=0.6)
             if gm is None:
-                # Withheld single variant (e.g. rust on bfs)
-                rect(svg, x_left + 1, by + 1, 140, bar_h - 2, "#FFFFFF", rx=2.5,
+                rect(svg, x_left + 1, by + 1, 185, bar_h - 2, "#FFFFFF", rx=3,
                      stroke="#CBD5E1", stroke_width=1, dash="3,3")
-                txt(svg, x_left + 10, by + 11.5, "withheld (spread)", size=10.5,
-                    color=MUTED, style="italic")
+                txt(svg, x_left + 10, by + 12.5, f"{LABELS.get(name, name)} · withheld (spread)",
+                    size=10.5, weight=600, color=MUTED)
             else:
                 bw = sx(min(gm, max_val)) - x_left
                 color = PALETTE.get(name, MUTED)
-                rect(svg, x_left, by, bw, bar_h, color, rx=3)
-                # Direct numeric label + % delta right outside the bar, with subtle halo
-                # so the 1.00x dashed baseline never strikes through digits.
+                rect(svg, x_left, by, bw, bar_h, color, rx=3.5)
+                # Language name rendered directly inside the bar
+                txt(svg, x_left + 9, by + 12.5, LABELS.get(name, name),
+                    size=11, weight=700, color=BAR_TEXT.get(name, "#FFFFFF"))
                 lx = x_left + bw + 8
                 val_str = f"{gm:.2f}×"
                 if name == "cpp":
-                    delta_str = "ref"
-                    delta_col = MUTED
+                    delta_str, delta_col = "ref", MUTED
                 else:
                     pct = round((gm - 1.0) * 100)
                     delta_str = f"{pct:+d}%" if pct != 0 else "0%"
-                    delta_col = ACCENT if pct > 0 else ("#B91C1C" if pct <= -15 else MUTED)
+                    delta_col = POS_GREEN if pct > 0 else ("#B91C1C" if pct <= -15 else MUTED)
                 halo_w = 48 + len(delta_str) * 7.0 + 6
-                halo_bg = FASTER_BG if lx >= sx(1.0) - 2 else BG
-                rect(svg, lx - 4, by + 0.5, halo_w, bar_h - 1, halo_bg, rx=3, opacity=0.92)
-                txt(svg, lx, by + 11.5, val_str, size=12, weight=700, color=INK, family=MONO)
-                txt(svg, lx + 48, by + 11.5, delta_str, size=11, weight=600, color=delta_col, family=MONO)
+                rect(svg, lx - 4, by + 0.5, halo_w, bar_h - 1, BG, rx=3, opacity=0.96)
+                txt(svg, lx, by + 12.5, val_str, size=12, weight=700, color=INK, family=MONO)
+                txt(svg, lx + 48, by + 12.5, delta_str, size=11, weight=600, color=delta_col, family=MONO)
 
-    # Withheld workloads footer box (scientific honesty without cluttering ratios)
     if withheld_wls:
         fy = y_plot_bottom + 32
         rect(svg, 28, fy, width - 56, 68, "#F8FAFC", rx=8, stroke="#E2E8F0", stroke_width=1)
@@ -264,7 +287,7 @@ def speed_chart(env, summary, names):
             res = summary["results"].get("http/plaintext/4w", {}).get("variants", {})
             vals = [res[n]["rps"]["median"] / 1e6 for n in names if n in res]
             span = f"{min(vals):.2f}–{max(vals):.2f}M req/s" if vals else ""
-            notes.append(f"• http (6 routes): withheld (tail p99 jitter) — 4-worker plaintext reached {span} at 3.95–3.96 server cores")
+            notes.append(f"• http (6 routes): withheld (tail p99 jitter) — 4-worker plaintext reached {span}")
         if "btree" in withheld_wls:
             u64 = summary["results"].get("btree/ycsb10m-u64", {}).get("variants", {})
             k16 = summary["results"].get("btree/ycsb10m-key16", {}).get("variants", {})
@@ -280,37 +303,40 @@ def speed_chart(env, summary, names):
 
 def builds_chart(env, summary, names):
     width = 1120
-    height = 468
+    height = 486
     title = "Build Speed & Binary Size — Combined 10-Workload Executable"
-    subtitle = "Shorter / smaller is better · 8-CPU build budget (up to 8 parallel C++ compiles) · zero DWARF debug sections"
+    subtitle = "Shorter / smaller is better · 8-CPU build budget · zero DWARF debug sections"
     badge = f"{env['revision'][:7]} · 1 binary / config"
     svg = make_svg(width, height, title, subtitle)
     draw_header(svg, width, title, subtitle, badge)
-    draw_legend(svg, env, names, y=104)
+    draw_legend(svg, env, names, y=102)
 
     panels = [
-        ("clean_s", "Clean Release Build (seconds)", lambda v: f"{v:.2f} s", 28, 134),
-        ("incremental_s", "1-File Incremental Rebuild (seconds)", lambda v: f"{v:.2f} s", 574, 134),
-        ("stripped_bytes", "Stripped Binary Size (KiB)", lambda v: f"{v / 1024:.0f} KiB", 28, 300),
-        ("text_bytes", ".text Code Section (KiB)", lambda v: f"{v / 1024:.0f} KiB", 574, 300),
+        ("clean_s", "Clean Release Build (seconds)", lambda v: f"{v + 1e-9:.2f} s", 28, 132),
+        ("incremental_s", "1-File Incremental Rebuild (seconds)", lambda v: f"{v + 1e-9:.2f} s", 574, 132),
+        ("stripped_bytes", "Stripped Binary Size (KiB)", lambda v: f"{v / 1024:.0f} KiB", 28, 308),
+        ("text_bytes", ".text Code Section (KiB)", lambda v: f"{v / 1024:.0f} KiB", 574, 308),
     ]
-    pw, ph = 518, 148
+    pw, ph = 518, 158
     for key, ptitle, fmt, px, py in panels:
         rect(svg, px, py, pw, ph, "#F8FAFC", rx=10, stroke="#E2E8F0", stroke_width=1)
-        txt(svg, px + 16, py + 24, ptitle, size=13.5, weight=700, color=INK)
+        txt(svg, px + 16, py + 24, ptitle, size=13.5, weight=800, color=INK)
         vals = {n: env["builds"][n][key] for n in names}
         ceil_v = max(vals.values()) or 1
-        bx = px + 92
-        bw_max = pw - 182
+        bx = px + 16
+        bw_max = pw - 108
         for i, name in enumerate(names):
-            ry = py + 38 + i * 21
+            ry = py + 38 + i * 22
             v = vals[name]
-            txt(svg, px + 82, ry + 11.5, LABELS.get(name, name), size=12, weight=600,
-                color=INK, anchor="end")
-            rect(svg, bx, ry, bw_max, 14, "#E2E8F0", rx=3, opacity=0.55)
+            rect(svg, bx, ry, bw_max, 16, "#E2E8F0", rx=3.5, opacity=0.55)
             w = max(4.0, (v / ceil_v) * bw_max)
-            rect(svg, bx, ry, w, 14, PALETTE.get(name, MUTED), rx=3)
-            txt(svg, bx + w + 8, ry + 11.5, fmt(v), size=11.5, weight=700, color=INK, family=MONO)
+            rect(svg, bx, ry, w, 16, PALETTE.get(name, MUTED), rx=3.5)
+            label = LABELS.get(name, name)
+            if w >= len(label) * 7.5 + 14:
+                txt(svg, bx + 8, ry + 12, label, size=10.5, weight=700, color=BAR_TEXT.get(name, "#FFFFFF"))
+            else:
+                txt(svg, bx + w + 7, ry + 12, label, size=10.5, weight=700, color=INK)
+            txt(svg, px + pw - 16, ry + 12, fmt(v), size=11.5, weight=700, color=INK, anchor="end", family=MONO)
     return svg
 
 
@@ -319,7 +345,7 @@ def memory_chart(env, summary, names):
     cases = summary["results"]
     rows = [(wl, PRIMARY_CASE[wl]) for wl in PRIMARY_CASE if PRIMARY_CASE[wl] in cases]
 
-    row_h = 36
+    row_h = 38
     y_top = 148
     height = y_top + len(rows) * row_h + 36
     title = "Median Peak Memory (RSS, MiB) — Primary Case per Workload"
@@ -337,15 +363,15 @@ def memory_chart(env, summary, names):
         label = LABELS.get(name, name)
         cx = x_cols + (i + 0.5) * col_w
         lw = len(label) * 7.8
-        sx_box = cx - (lw + 16) / 2
-        rect(svg, sx_box, y_top - 25, 10, 10, PALETTE.get(name, MUTED), rx=2.5)
-        txt(svg, sx_box + 16, y_top - 15, label, size=13, weight=700, color=INK, anchor="start")
+        sx_box = cx - (lw + 22) / 2
+        draw_lang_icon(svg, name, sx_box, y_top - 28, size=16)
+        txt(svg, sx_box + 22, y_top - 15, label, size=13, weight=700, color=INK, anchor="start")
     line(svg, 28, y_top - 4, width - 28, y_top - 4, stroke=GRID, width=1.2)
 
     for idx, (wl, case) in enumerate(rows):
-        ry = y_top + idx * row_h + 4
+        ry = y_top + idx * row_h + 5
         if idx > 0:
-            line(svg, 28, ry - 4, width - 28, ry - 4, stroke="#F1F5F9", width=1)
+            line(svg, 28, ry - 5, width - 28, ry - 5, stroke="#F1F5F9", width=1)
         txt(svg, x_case, ry + 19, case, size=13, weight=600, color=INK, family=MONO)
         peaks = {n: cases[case]["variants"][n]["peak_rss_kib"]["median"] / 1024 for n in names}
         hi = max(peaks.values()) or 1
@@ -355,8 +381,7 @@ def memory_chart(env, summary, names):
             cw = col_w - 12
             val = peaks[name]
             rect(svg, cx, ry + 2, cw, 26, "#F1F5F9", rx=5)
-            rect(svg, cx, ry + 2, cw * (val / hi), 26, PALETTE.get(name, MUTED), rx=5, opacity=0.22)
-            # Crisp colored bottom accent bar
+            rect(svg, cx, ry + 2, cw * (val / hi), 26, PALETTE.get(name, MUTED), rx=5, opacity=0.18)
             rect(svg, cx, ry + 24, cw * (val / hi), 4, PALETTE.get(name, MUTED), rx=2)
             is_best = math.isclose(val, lo, rel_tol=0.01)
             txt(svg, cx + cw / 2, ry + 19, f"{val:,.1f} MiB", size=12,
