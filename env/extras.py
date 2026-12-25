@@ -25,6 +25,16 @@ def discover():
     return found
 
 
+def case_files(case):
+    """Return ordered (filename, sha256) pairs for single- or multi-file cases."""
+    if "files" in case:
+        digests = case["sha256s"]
+        if not case["files"] or set(case["files"]) != set(digests):
+            raise ValueError(f"{case['name']}: files/sha256s mismatch")
+        return [(f, digests[f]) for f in case["files"]]
+    return [(case["file"], case["sha256"])]
+
+
 def load(path, root, prepare=False):
     slug = path.parent.name
     spec = importlib.util.spec_from_file_location("data_" + slug.replace("-", "_"), path)
@@ -45,15 +55,17 @@ def load(path, root, prepare=False):
         name = case["name"]
         if not name.startswith(slug + "/") or name in checked:
             raise ValueError(f"invalid or duplicate case: {name}")
-        file = root / case["file"]
-        if not file.resolve().is_relative_to(root.resolve()):
-            raise ValueError(f"case file outside {root}: {file}")
-        if file not in files:
-            with file.open("rb") as stream:
-                files[file] = hashlib.file_digest(stream, "sha256").hexdigest()
-        if files[file] != case["sha256"]:
-            raise ValueError(f"{name}: unexpected input SHA-256 for {file}")
-        checked[name] = files[file]
+        pairs = case_files(case)
+        for fname, expected_sha in pairs:
+            file = root / fname
+            if not file.resolve().is_relative_to(root.resolve()):
+                raise ValueError(f"case file outside {root}: {file}")
+            if file not in files:
+                with file.open("rb") as stream:
+                    files[file] = hashlib.file_digest(stream, "sha256").hexdigest()
+            if files[file] != expected_sha:
+                raise ValueError(f"{name}: unexpected input SHA-256 for {file}")
+        checked[name] = case["sha256"]
         if (case["cores"] not in (1, 4) or case.get("reject") and case["timed"]
                 or not case["hot"] or not case["mode"]):
             raise ValueError(f"{name}: invalid workload parameters")

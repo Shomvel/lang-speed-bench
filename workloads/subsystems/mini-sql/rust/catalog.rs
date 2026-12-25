@@ -155,7 +155,7 @@ impl<'a> Catalog<'a> {
             let rows = r.int()?;
             let count = r.int()?;
             if name.is_empty()
-                || !(1..=1_000_000).contains(&rows)
+                || !(1..=2_000_000).contains(&rows)
                 || !(1..=32).contains(&count)
                 || db.columns.len() + count > 64
                 || db.tables.iter().any(|t| t.name.eq_ignore_ascii_case(name))

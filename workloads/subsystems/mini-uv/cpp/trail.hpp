@@ -21,11 +21,10 @@ struct Trail {
     uint32_t level = 0;
 
     explicit Trail(const Index &db)
-        : expanded(db.packages.size()), seen(db.packages.size()),
-          heads(db.packages.size(), none) {
-        domains.reserve(db.packages.size());
-        for (const auto &p : db.packages)
-            domains.push_back(p.universe);
+        : domains(db.packages.size()), expanded(db.packages.size()),
+          seen(db.packages.size()), heads(db.packages.size(), none) {
+        for (size_t i = 0; i < db.packages.size(); ++i)
+            domains[i] = db.packages[i].universe;
     }
     void assign(uint32_t p, uint64_t mask, uint32_t cause) {
         if (!seen[p]) {

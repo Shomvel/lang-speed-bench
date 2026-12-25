@@ -22,13 +22,14 @@ REVISION = "32f1c1b92d1664dba542e927d23d86ffa57aa253"
 URL = "https://codeload.github.com/electrum/tpch-dbgen/tar.gz/" + REVISION
 ARCHIVE = "01d8a4fa0fff4be83a9f43dbdc5a69f560d34f5ff0b4dbff1fc3a5320baf6318"
 TABLES = {
-    "lineitem": "6fe51474be8c04e04737c83f1cea2feaf3179e4f3bd6ba08c5065928d96ee60b",
-    "orders": "5e9fabe33d7f15596225a00da871f8c18b3da76f515c91119840c7115c50d101",
-    "customer": "952d7f4ee8787657c94e488aae78524439f904fde9113382943ced58ba7895fa",
-    "part": "f262984f0a5063d20b2aff651c5ac8ca1eea182b3ee75b6a5dab3854eb471997",
-    "partsupp": "9a50586162af988723fa2c64969454ca34840e9a602bb9fbc974b9c3808f6620",
-    "supplier": "75d5d11bd57607c5386295e74bb8edec4af5dd08d43c5831b67c224473be9a08",
+    "lineitem": "efcce1ad16c6346f0b8ed4eecdd889c048d4d8a36f8883623d053a2493732c32",
+    "orders": "0f0c883fc713dee80786eb060ac5e11d07dcdde2c72ae055fc6cbc342641b5a8",
+    "customer": "d526af61611e76e5bdbd97cfc567b7d363a8f78418e9e3a018a0e4ac0e5eafd3",
+    "part": "68bf5ab2e2d8b7c46361897f889098575c0b7de86cb5847863cd51c48702fa48",
+    "partsupp": "0e87e5872617c1b445c2f70399bee85c35d58285bcd26e5760cf781db7b385b5",
+    "supplier": "3a3ec6cba92b68db0e7a916c1efaf2c85bb0164dea1af063539d107c4258c806",
     "nation": "66f96949939fa8fdf1c4ffed1e5f6c2842fe11a14b51fdc6ed1e17460031e8c5",
+    "region": "6022658d673924389b54dcb70fa8c3d6da1b0d7afa3c1c017bab62a019df404f",
 }
 
 # DBGen column ordinals. The raw hashes protect against upstream/build drift.
@@ -37,17 +38,18 @@ SCHEMA = {
                  (5, "l_extendedprice"), (6, "l_discount"), (7, "l_tax"), (8, "l_returnflag"),
                  (9, "l_linestatus"), (10, "l_shipdate")],
     "orders": [(0, "o_orderkey"), (1, "o_custkey"), (4, "o_orderdate"), (7, "o_shippriority")],
-    "customer": [(0, "c_custkey"), (6, "c_mktsegment")],
+    "customer": [(0, "c_custkey"), (3, "c_nationkey"), (6, "c_mktsegment")],
     "part": [(0, "p_partkey"), (1, "p_name")],
     "partsupp": [(0, "ps_partkey"), (1, "ps_suppkey"), (3, "ps_supplycost")],
     "supplier": [(0, "s_suppkey"), (3, "s_nationkey")],
-    "nation": [(0, "n_nationkey"), (1, "n_name")],
+    "nation": [(0, "n_nationkey"), (1, "n_name"), (2, "n_regionkey")],
+    "region": [(0, "r_regionkey"), (1, "r_name")],
 }
-TEXT = {"l_returnflag", "l_linestatus", "c_mktsegment", "n_name", "p_name"}
+TEXT = {"l_returnflag", "l_linestatus", "c_mktsegment", "n_name", "p_name", "r_name"}
 
 # SQL is supplied in the input, not selected by any implementation.
-QUERIES = [
-    """SELECT l_returnflag, l_linestatus,
+# Split SF 0.25 by operator family: scan-agg (Q1+Q6), hash-join (Q3+Q5), string-join (Q9).
+Q1 = """SELECT l_returnflag, l_linestatus,
               SUM(l_quantity) AS sum_qty, SUM(l_extendedprice) AS sum_base_price,
               SUM(l_extendedprice * (100 - l_discount)) AS sum_disc_price,
               SUM(l_extendedprice * (100 - l_discount) * (100 + l_tax)) AS sum_charge,
@@ -56,20 +58,31 @@ QUERIES = [
        FROM lineitem
        WHERE l_shipdate <= 19980902
        GROUP BY l_returnflag, l_linestatus
-       ORDER BY l_returnflag ASC, l_linestatus""",
-    """SELECT l_orderkey, SUM(l_extendedprice * (100 - l_discount)) AS revenue,
+       ORDER BY l_returnflag ASC, l_linestatus"""
+Q3 = """SELECT l_orderkey, SUM(l_extendedprice * (100 - l_discount)) AS revenue,
               o_orderdate, o_shippriority
        FROM lineitem
        JOIN orders ON o_orderkey = l_orderkey
        JOIN customer ON c_custkey = o_custkey
        WHERE c_mktsegment = 'BUILDING' AND o_orderdate < 19950315 AND l_shipdate > 19950315
        GROUP BY l_orderkey, o_orderdate, o_shippriority
-       ORDER BY revenue DESC, o_orderdate, l_orderkey LIMIT 10""",
-    """SELECT SUM(l_extendedprice * l_discount) AS revenue
+       ORDER BY revenue DESC, o_orderdate, l_orderkey LIMIT 10"""
+Q5 = """SELECT n_name AS nation,
+                   SUM(l_extendedprice * (100 - l_discount)) AS revenue
+            FROM lineitem
+            JOIN orders ON o_orderkey = l_orderkey
+            JOIN customer ON c_custkey = o_custkey
+            JOIN supplier ON s_suppkey = l_suppkey AND s_nationkey = c_nationkey
+            JOIN nation ON n_nationkey = s_nationkey
+            JOIN region ON r_regionkey = n_regionkey
+            WHERE r_name = 'ASIA' AND o_orderdate >= 19940101 AND o_orderdate < 19950101
+            GROUP BY nation
+            ORDER BY revenue DESC, nation"""
+Q6 = """SELECT SUM(l_extendedprice * l_discount) AS revenue
        FROM lineitem
        WHERE l_shipdate >= 19940101 AND l_shipdate < 19950101
-         AND l_discount >= 5 AND l_discount <= 7 AND l_quantity < 24""",
-    """SELECT n_name AS nation, o_orderdate / 10000 AS o_year,
+         AND l_discount >= 5 AND l_discount <= 7 AND l_quantity < 24"""
+Q9 = """SELECT n_name AS nation, o_orderdate / 10000 AS o_year,
               SUM(l_extendedprice * (100 - l_discount) - ps_supplycost * l_quantity * 100) AS sum_profit
        FROM lineitem
        JOIN part ON p_partkey = l_partkey
@@ -79,7 +92,12 @@ QUERIES = [
        JOIN nation ON n_nationkey = s_nationkey
        WHERE p_name LIKE '%green%'
        GROUP BY nation, o_year
-       ORDER BY nation, o_year DESC""",
+       ORDER BY nation, o_year DESC"""
+
+SPLITS = [
+    ("scan-agg", ["lineitem"], [Q1, Q6]),
+    ("hash-join", ["lineitem", "orders", "customer", "supplier", "nation", "region"], [Q3, Q5]),
+    ("string-join", ["lineitem", "part", "supplier", "partsupp", "orders", "nation"], [Q9]),
 ]
 
 # Different schema, grouping, join direction, key order, and predicates. No
@@ -139,7 +157,7 @@ def file_hash(path):
 
 
 def project(folder):
-    tables = []
+    tables = {}
     for name, schema in SCHEMA.items():
         source = folder / (name + ".tbl")
         if file_hash(source) != TABLES[name]:
@@ -153,7 +171,7 @@ def project(folder):
                     s = row[i]
                     values.append(s.decode("ascii") if kind == 1 else
                                   int(s.replace(b"-", b"").replace(b".", b"")))
-        tables.append((name, cols))
+        tables[name] = cols
     return tables
 
 
@@ -180,11 +198,13 @@ def fixture(path):
     write_database(path, tables, CHECK_QUERIES)
 
 
-def generate(path):
+def generate(root):
     with tempfile.TemporaryDirectory(prefix="sql-dbgen-") as scratch:
         cache = os.environ.get("LANGBENCH_DBGEN_ARCHIVE")
         if cache:
             archive = Path(cache).read_bytes()
+        elif (root / "dbgen.tar.gz").exists():
+            archive = (root / "dbgen.tar.gz").read_bytes()
         else:
             with urllib.request.urlopen(URL, timeout=120) as res:
                 archive = res.read()
@@ -198,23 +218,29 @@ def generate(path):
         # DBGen 2.14's tbl_open reads st_mode even if stat returns ENOENT.
         # Precreate regular files in this new scratch directory so neither an
         # interactive overwrite prompt nor the named-pipe branch is reachable.
-        for table in (*TABLES, "region"):
+        for table in TABLES:
             (source / (table + ".tbl")).touch(exist_ok=False)
-        subprocess.run(["./dbgen", "-f", "-s", "0.1"], cwd=source, check=True,
+        subprocess.run(["./dbgen", "-f", "-s", "0.25"], cwd=source, check=True,
                        env={"LC_ALL": "C"}, stdin=subprocess.DEVNULL, timeout=300)
-        write_database(path, project(source), QUERIES)
+        tables = project(source)
+        for label, names, queries in SPLITS:
+            write_database(root / (label + ".sql1"), [(n, tables[n]) for n in names], queries)
 
 
 LOCK = {
-    "tpch": "facbad737a1e899765c39075f775fad93cfc8aade4da34674b0022dc7f5a248c",
+    "scan-agg": "197e2d42cdf1599542114ff4709ac0b3ce182f5ad23393e33ec328cf08570154",
+    "hash-join": "0a7493cfed520887db31d71c787f30dcb668514413889192ad47f7fb9a4fd147",
+    "string-join": "5aa03d01762d0e671ede3b7169a64a763ba11f8f5d746aca4a4b3c13a079fe45",
     "operators": "e044123b2059cb2028e45b8b82e92f638bf00dd64b2e63fd0ea3d8cb996d4b15",
 }
 
 
 def prepare(root: Path):
     root.mkdir(exist_ok=True, parents=True)
-    generate(root / "tpch.sql1")
-    fixture(root / "operators.sql1")
+    if not all((root / (label + ".sql1")).exists() for label, _, _ in SPLITS):
+        generate(root)
+    if not (root / "operators.sql1").exists():
+        fixture(root / "operators.sql1")
     cases(root)
 
 
@@ -225,7 +251,7 @@ def cases(root: Path):
         if file_hash(root / filename) != expected:
             raise ValueError(f"{filename}: database or query text changed")
         result.append({"name": "mini-sql/" + name, "file": filename, "mode": "query",
-                       "sha256": expected, "cores": 1, "timed": name == "tpch",
+                       "sha256": expected, "cores": 1, "timed": name != "operators",
                        "hot": ["sql_scan", "sql_execute", "sql_probe", "sql_evaluate", "sql_aggregate"]})
     return result
 

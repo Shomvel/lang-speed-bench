@@ -9,15 +9,18 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from harness.report import MODERN, POLICY, PAIRED, V1, bfs_summary, summarize, markdown
+from harness.report import MODERN, POLICY, PAIRED, TAIL_DECOUPLED, V1, bfs_summary, summarize, markdown
 from harness.build_contract import checked_host, checked_plans
-from harness.oracles.http import (CASES, LATENCY_COUNT, LATENCY_WARMUPS, WINDOW_NS,
+from harness.oracles.http import (ALL_CASES, CASES, LATENCY_COUNT, LATENCY_WARMUPS, WINDOW_NS,
                                   parse_throughput, parse_wrk, percentile)
 
 
 def checked_cases(env, timed=None):
     """Bind the timed commands to the full oracle set, not just a workload name."""
-    lock = json.loads((Path(__file__).parent / "oracles" / "paired-v1.json").read_bytes())
+    policy = env.get("comparison")
+    manifest = "paired-v4.json" if policy in TAIL_DECOUPLED else "paired-v1.json"
+    http_cases = CASES if policy in TAIL_DECOUPLED else ALL_CASES
+    lock = json.loads((Path(__file__).parent / "oracles" / manifest).read_bytes())
     gates = {}
     for slug in env["workloads"]:
         expected = lock[slug]
@@ -41,7 +44,7 @@ def checked_cases(env, timed=None):
             name = case["name"]
             gate = gates[name]
             if gate["workload"] == "http":
-                matches = all(case.get(k) == v for k, v in next(c for c in CASES if c["name"] == name).items())
+                matches = all(case.get(k) == v for k, v in next(c for c in http_cases if c["name"] == name).items())
             else:
                 shards = case.get("shards") or []
                 expected_shards = []
@@ -198,9 +201,10 @@ def verify(directory, revision=None, rounds=None, *, git=False, include_samples=
     client = env.get("latency_client", {})
     native = "throughput_ns" in client
     if native:
+        http_cases = CASES if policy in TAIL_DECOUPLED else ALL_CASES
         expected = {c["name"]: dict(connections=c["connections"], pipeline=c["pipeline"],
                                     latency_pipeline=c["latency_pipeline"], threads=min(c["connections"], 4))
-                    for c in CASES}
+                    for c in http_cases}
         if (client["throughput_ns"] != WINDOW_NS or client["cases"] != expected
                 or client["samples"] != LATENCY_COUNT or client["bucket_ns"] != 100):
             raise ValueError("wrong HTTP load configuration")

@@ -54,28 +54,24 @@ fn shift_signed(lhs: u64, rhs: u64, width: u64) -> u64 {
 }
 
 fn rotate(lhs: u64, rhs: u64, width: u64) -> u64 {
-    let shift: u64 = (rhs & (width - 1))
-    if shift == 0 {
-        return lhs
+    if width == 32 {
+        std.u32.rotate_left(lhs.to_u32(), (rhs & 31).to_u32()).to_u64()
+    } else {
+        std.u64.rotate_left(lhs, rhs & 63)
     }
-    let mask: u64 = (if width == 32 { 0xffffffffu64 } else { 0xffffffffffffffffu64 })
-    return (((lhs << shift) | (lhs >> (width - shift))) & mask)
 }
 
 fn count_bits(value: u64, width: u64, operation: u64) -> u64 {
-    let n: u64 = 0
-    for i in 0u64 .. width {
-        let shift: u64 = (if operation == 0 { ((width - i) - 1) } else { i })
-        let bit: u64 = ((value >> shift) & 1)
-        if operation == 2 {
-            n += bit
-        } else if bit != 0 {
-            return i
-        } else {
-            n += 1
-        }
+    if width == 32 {
+        let x = value.to_u32()
+        if operation == 0 { std.u32.leading_zeros(x).to_u64() }
+        else if operation == 1 { std.u32.trailing_zeros(x).to_u64() }
+        else { std.u32.popcount(x).to_u64() }
+    } else {
+        if operation == 0 { std.u64.leading_zeros(value) }
+        else if operation == 1 { std.u64.trailing_zeros(value) }
+        else { std.u64.popcount(value) }
     }
-    return n
 }
 
 fn nearest(bits: u64, fraction: u64, exponent: u64) -> u64 {

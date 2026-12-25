@@ -13,9 +13,10 @@ import sys
 SCALE = 20
 FACTOR = 16
 SEED = 0xBEEFB305
-# The first file is timed; the second exercises islands and long thin paths.
+# rmat20 and road-grid are timed; islands exercises disconnected components and paths.
 INPUTS = {
     "rmat20.csr": "ead3c195bad9e4d9dcd99a1d3ebafdc140eae1b0ca30aaf27589f983eecd4c3a",
+    "road-grid.csr": "7abc16268124b6a7c0ac2650e61dd364a194b42b480f2011a4c00fb2f466be79",
     "islands.csr": "c64de0cdc9d5ced92c883aa2b1f383793455a6bf483fbda2860bfcdc27a325bf",
 }
 
@@ -98,24 +99,67 @@ def _islands() -> bytes:
     return _pack(201, sorted((u << 32) | v for u, v in pairs), [0, 65, 131, 200])
 
 
+def _road_grid(side: int = 720, seed: int = 0x520AD91D) -> bytes:
+    """High-diameter planar road-like grid (pure top-down long-queue BFS)."""
+    rng = random.Random(seed)
+    n = side * side
+    edges = []
+    for r in range(side):
+        row = r * side
+        for c in range(side):
+            u = row + c
+            if c + 1 < side and rng.randrange(100) >= 8:
+                edges.append((u << 32) | (u + 1))
+            if r + 1 < side and rng.randrange(100) >= 8:
+                edges.append((u << 32) | (u + side))
+            if r + 2 < side and c + 2 < side and rng.randrange(200) < 3:
+                v = (r + 2) * side + (c + 2)
+                edges.append((u << 32) | v)
+    perm = list(range(n))
+    rng.shuffle(perm)
+    remapped = []
+    for e in edges:
+        u = perm[e >> 32]
+        v = perm[e & 0xFFFFFFFF]
+        if u > v:
+            u, v = v, u
+        remapped.append((u << 32) | v)
+    remapped.sort()
+    coords = [
+        (10, 10), (10, side - 11), (side - 11, 10), (side - 11, side - 11),
+        (side // 2, 10), (side // 2, side - 11), (10, side // 2), (side // 2, side // 2),
+    ]
+    roots = [perm[r * side + c] for r, c in coords]
+    return _pack(n, remapped, roots)
+
+
 def prepare(root: Path) -> None:
     root.mkdir(parents=True, exist_ok=True)
     for name, expected in INPUTS.items():
         path = root / name
         if not path.is_file():
-            raw = _islands() if name == "islands.csr" else _pack(1 << SCALE, _rmat(SCALE, FACTOR, SEED))
+            if name == "islands.csr":
+                raw = _islands()
+            elif name == "road-grid.csr":
+                raw = _road_grid()
+            else:
+                raw = _pack(1 << SCALE, _rmat(SCALE, FACTOR, SEED))
             path.write_bytes(raw)
         if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
             raise ValueError(f"Unexpected graph digest: {path}")
 
 
 def cases(root: Path) -> list[dict]:
-    return [
-        dict(name=f"bfs/{Path(name).stem}-{threads}t", mode=f"{threads}t", file=name,
-             sha256=digest, cores=threads, hot=["bfs_step", "bfs_walk"],
-             timed=name == "rmat20.csr")
-        for name, digest in INPUTS.items() for threads in (1, 4)
-    ]
+    result = []
+    for name, digest in INPUTS.items():
+        threads_list = (1,) if name == "road-grid.csr" else (1, 4)
+        for threads in threads_list:
+            result.append(dict(
+                name=f"bfs/{Path(name).stem}-{threads}t", mode=f"{threads}t", file=name,
+                sha256=digest, cores=threads, hot=["bfs_step", "bfs_walk"],
+                timed=name in ("rmat20.csr", "road-grid.csr"),
+            ))
+    return result
 
 
 def diagnostic_cases(root: Path) -> list[dict]:

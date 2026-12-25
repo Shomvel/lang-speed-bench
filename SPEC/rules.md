@@ -32,6 +32,10 @@ overrides, PGO, host-specific flags or output caches.
    must parse, route, serialize and manage buffering and connections.
 4. Use the system allocator (glibc; explicit C allocator in Zig). Record linked
    libraries, code sizes, command lines, compiler identities and input hashes.
+   The unit of comparison is the whole stack (language implementation, compiler,
+   and default release runtime, including Blood's default runtime allocator
+   cache); do not pass allocator-disabling environment overrides unless running
+   an isolated diagnostic outside the main standings.
 5. Validate every variant before any score. Successful invocations must exit
    zero with empty stderr and byte-identical SHA-256 against an independent
    oracle. Any mismatch, missing sample or failed command invalidates the run.
@@ -50,7 +54,35 @@ Keep profiling separate from timing. Never present a count of static instruction
 as dynamic hardware events. Include both a clean release build and the rebuild
 after the same observable, single-source driver change.
 
-## Paired comparisons (paired-v3 / paired-v2)
+## Paired comparisons (paired-v4 / paired-v3 / paired-v2)
+
+Version 4 (`paired-v4`) retains the exact `paired-v3` balanced Williams
+schedule, compiler build plans (including Blood `--lto thin`), primary metrics,
+ratio estimator, and per-CPU probe rules, while upgrading the benchmark suite
+to **33 balanced timed cases and 111 independent checks** spanning 400+ real
+public samples (see [SPEC/alignment.md](alignment.md)):
+
+- **HTTP `tail` decoupling**: batch `p99_us` jitter marks the latency column
+  via `latency_flags: ["tail"]` rather than withholding a stable throughput
+  ratio; throughput stability remains governed by `split`, `spread`, `drift`,
+  `probe`, `client`, and `load`. Single-connection `http/health/{1w,4w}` is
+  retired from the main scored table while remaining verified in the HTTP wire
+  protocol checks.
+- **Zero sub-5 ms timed cases**: `jq` is consolidated from 17 cases (6 under
+  5 ms) to 5 timed cases including a multi-file `jq/corpus-batch/compact/1t`;
+  `cdcl-sat/3col60_5_9` is retained as a correctness-only check while the
+  timed SAT suite expands to 100 real SAT Competition formulas (`crafted-40`,
+  `industrial-40`, `unsat-20`).
+- **Balanced multi-sample corpora**: `raster2d` expands to 4 cases (105 SVGs),
+  `mini-wasm` to 4 cases (101 Wasm 1.0 MVP modules), `mini-sql` to 3 TPC-H
+  SF 0.25 operator-family splits (`scan-agg`, `hash-join`, `string-join`),
+  `mini-uv` to 3 cases (`crates-100`, `pypi-100`, `pypi-backtrack`), `bfs`
+  adds a high-diameter planar `road-grid-1t`, and `btree` resizes to 4M-key
+  traces (`ycsb4m-u64`, `ycsb4m-key16`).
+
+Historical `paired-v1`, `paired-v2`, and `paired-v3` receipts remain verifiable
+under their original oracle manifests (`harness/oracles/paired-v1.json`) and
+rules.
 
 Version 3 (`paired-v3`) retains the exact `paired-v2` balanced Williams
 schedule, primary metrics, ratio estimator, probes, sensitivity flags and
@@ -93,8 +125,10 @@ a comparison meeting any of these predeclared sensitivity checks:
   change can trip the last two tests without a single large step. This is
   a speed indicator, not a clock frequency measurement or a time correction.
 - **tail**: in either HTTP series the separately measured batch p99s have a
-  central split, P80/P20 − 1 ≥ 20%, or IQR/median ≥ 10%. Keep p99 and
-  throughput observations but withhold that comparison's throughput ratio.
+  central split, P80/P20 − 1 ≥ 20%, or IQR/median ≥ 10%. In `paired-v4`, `tail`
+  is recorded in `latency_flags` and marks the p99 latency column without
+  withholding a stable throughput ratio; in `paired-v2` and `paired-v3`, it
+  withholds the throughput ratio as well.
 - **startup**: the median full file invocation on either side is below 5 ms.
   Report process times only. This covers short SAT and JSON commands alike;
   it does not estimate or subtract any particular loader cost.

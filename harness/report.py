@@ -6,9 +6,12 @@ import math
 
 V1 = "paired-v1"
 V2 = "paired-v2"
-POLICY = "paired-v3"
-MODERN = (V2, POLICY)
-PAIRED = (V1, V2, POLICY)
+V3 = "paired-v3"
+POLICY = "paired-v4"
+MODERN = (V2, V3, POLICY)
+PAIRED = (V1, V2, V3, POLICY)
+LTO_BLOOD = (V3, POLICY)
+TAIL_DECOUPLED = (POLICY,)
 BFS_ROUNDS = 15
 
 
@@ -156,13 +159,17 @@ def compare(rows, baseline, metric, *, policy=POLICY):
         flags.append("spread")
     if at_least(abs(raw / paired["median"] - 1), .05):
         flags.append("drift")
+    latency_flags = []
     if policy in MODERN:
         if unstable_probes(baseline, rows):
             flags.append("probe")
         if metric == "rps":
             if any(variable([r["p99_us"] for r in side], width=.20, spread=.10)
                    for side in (baseline, rows)):
-                flags.append("tail")
+                if policy in TAIL_DECOUPLED:
+                    latency_flags.append("tail")
+                else:
+                    flags.append("tail")
         elif min(stats.median(a), stats.median(b)) < .005:
             flags.append("startup")
     elif "probe_ns" in rows[0]:
@@ -178,7 +185,10 @@ def compare(rows, baseline, metric, *, policy=POLICY):
         workers = 4 if rows[0]["case"].endswith("/4w") else 1
         if any(stats.median(r["server_cores"] for r in side) < .95 * workers for side in (baseline, rows)):
             flags.append("load")
-    return dict(paired=paired, ratio_of_medians=raw, center_gap=gap, flags=flags)
+    result = dict(paired=paired, ratio_of_medians=raw, center_gap=gap, flags=flags)
+    if policy in TAIL_DECOUPLED and metric == "rps":
+        result["latency_flags"] = latency_flags
+    return result
 
 
 def summarize(samples, cases, names, rounds, *, policy=None):
@@ -236,8 +246,12 @@ def markdown(summary, env):
             + latency + "IQR and range are in summary.json.", "",
             f"| Case | Unit | {heading} |", "|---|---|" + "---:|" * len(builds)]
     if env.get("comparison") in PAIRED:
-        extra = ("tail = unstable batch p99; startup = process median under 5 ms. "
-                 if env["comparison"] in MODERN else "")
+        if env["comparison"] in TAIL_DECOUPLED:
+            extra = "tail = unstable batch p99 (marks latency only, does not withhold throughput ratio); startup = process median under 5 ms. "
+        elif env["comparison"] in MODERN:
+            extra = "tail = unstable batch p99; startup = process median under 5 ms. "
+        else:
+            extra = ""
         rows[4:4] = ["Ratios use the median of same-round comparisons. A flagged cell shows "
                      "no ratio: split = separated timings; spread = noisy pairs; drift = "
                      "ratios disagree; probe = variable core speed; client = high client CPU; "
@@ -253,7 +267,9 @@ def markdown(summary, env):
             ratio = (", ".join(scores["flags"]) if scores.get("flags") else f"{scores['speedup']:.2f}×")
             value = f"{data['median']*scale:.2f} ± {data['mad']*scale:.2f} ({ratio})"
             if "p99_us" in scores:
-                value += f", p99 {scores['p99_us']['median']:.1f} µs"
+                p99_suffix = (f" ({', '.join(scores['latency_flags'])})"
+                              if scores.get("latency_flags") else "")
+                value += f", p99 {scores['p99_us']['median']:.1f} µs{p99_suffix}"
             line.append(value)
         rows.append("| " + " | ".join(line) + " |")
     if env.get("comparison") in PAIRED and "latency_client" in env:

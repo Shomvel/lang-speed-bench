@@ -2,7 +2,7 @@
 import math
 import re
 
-from harness.report import MODERN, POLICY, V1, V2
+from harness.report import LTO_BLOOD, MODERN, POLICY, V1, V2, V3 as P3
 
 SAFETY = {"blood": "safe", "cpp": "unchecked", "rust": "safe",
           "zig-safe": "safe", "zig-fast": "unchecked"}
@@ -18,11 +18,18 @@ V3 = set("cx16 lahf_lm popcnt sse4_1 sse4_2 ssse3 avx avx2 bmi1 bmi2 f16c fma mo
 # These choices are not visible in the compiler argv. The Git verifier checks
 # the reported digests against the source tree; archive replay has only harness/.
 RUST_DRIVER = "b721a913bdbc88a05387ee0a4b0e0ecab4605f357e5582662ba8a7b7b95f5bfe"  # forbid(unsafe_code)
+RUST_DRIVERS = {
+    V1: {RUST_DRIVER},
+    V2: {RUST_DRIVER},
+    P3: {RUST_DRIVER},
+    POLICY: {RUST_DRIVER, "9da8c5937585f955cfe3f035829ecb03338933d13202d6a11dbab3744f7f35dd"},
+}
 HTTP_PROFILE = "b1065ead2fa876dae50a6ff94b2b7c91702d2bc706682d3dcf2eff811690036b"  # thin LTO
 HTTP_LOCK = "4261039ead7ada94a61ebcfb966c6cffa4cfd4efb7d2bc7c39dc805086852b1e"
 ZIG_BUILD = {
     V1: "25e20f76a8620320c3a4cb280ed8c9e37c86eff74064aa03a9b731bbc798be8b",
     V2: "b76a580e84dfd250cbf60fca773bf9671eab64ee0f207e291ca28d164ded1b45",
+    P3: "b76a580e84dfd250cbf60fca773bf9671eab64ee0f207e291ca28d164ded1b45",
     POLICY: "b76a580e84dfd250cbf60fca773bf9671eab64ee0f207e291ca28d164ded1b45",
 }
 
@@ -124,14 +131,14 @@ def _plans(workloads, sources, policy):
     if sources.get("harness/plugins/build.zig") != ZIG_BUILD[policy]:
         raise ValueError("unexpected Zig build script")
     symbols = ["--symbols"] if policy == V1 else []
-    lto = ["--lto", "thin"] if policy == POLICY else []
+    lto = ["--lto", "thin"] if policy in LTO_BLOOD else []
     single("blood", ["blood", "build", "--release", *symbols, *lto, "-o", "./bench"],
            "main.blood", "bench", {"BLOOD_CPU": "x86-64-v3"})
     for name, mode in [("zig-safe", "ReleaseSafe"), ("zig-fast", "ReleaseFast")]:
         single(name, ["zig", "build", "-Doptimize=" + mode, "-Dcpu=x86_64_v3"],
                "main.zig", "zig-out/bin/bench", {"ZIG_GLOBAL_CACHE_DIR": f"build/{name}/global-cache"})
 
-    if sources.get("harness/plugins/driver.rs.in") != RUST_DRIVER:
+    if sources.get("harness/plugins/driver.rs.in") not in RUST_DRIVERS[policy]:
         raise ValueError("unexpected Rust safety driver")
     flags = ["-Copt-level=3", "-Ctarget-cpu=x86-64-v3", "-Cpanic=abort", "-Ccodegen-units=1"]
     if "http" in workloads:

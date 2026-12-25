@@ -20,10 +20,12 @@ CLIENT = Path(__file__).resolve().parents[1] / "latency.cpp"
 WINDOW_NS = 2_000_000_000
 LATENCY_COUNT = 16384
 LATENCY_WARMUPS = 32
-CASES = [dict(name=f"http/{route}/{workers}w", slug="http", cores=workers, route=route,
-              connections=1 if route == "health" else 64, pipeline=1 if route == "health" else 32,
-              latency_pipeline=1 if route == "health" else 16)
-         for workers in (1, 4) for route in ("plaintext", "json", "health")]
+ALL_CASES = [dict(name=f"http/{route}/{workers}w", slug="http", cores=workers, route=route,
+                  connections=1 if route == "health" else 64, pipeline=1 if route == "health" else 32,
+                  latency_pipeline=1 if route == "health" else 16)
+             for workers in (1, 4) for route in ("plaintext", "json", "health")]
+CASES = [c for c in ALL_CASES if c["route"] != "health"]
+DIAGNOSTIC_CASES = [c for c in ALL_CASES if c["route"] == "health"]
 
 
 def request(route, close=False):

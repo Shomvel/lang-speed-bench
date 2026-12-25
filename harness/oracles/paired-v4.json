@@ -1,0 +1,95 @@
+{
+  "zlib": {
+    "checks": 42,
+    "sha256": "a9e4f565f951a28853f499f5eda69f88ed56bc0ebfea4316e594b28fd38ba9ca",
+    "timed_checks": {
+      "zlib/silesia": 41,
+      "zlib/synthetic": 42
+    }
+  },
+  "jq": {
+    "checks": 32,
+    "sha256": "4f32c9a0aa0f4a1acb328859567b9a26f172ad45100e30b90210765f179c183a",
+    "timed_checks": {
+      "jq/access/name/1t": 1,
+      "jq/access/name/4t": 2,
+      "jq/access/compact/1t": 5,
+      "jq/access/compact/4t": 6,
+      "jq/corpus-batch/compact/1t": 18
+    }
+  },
+  "http": {
+    "checks": 2,
+    "sha256": "ab5905455a4dc7fb7ea06574c95d5bb1c9d5799899939678edf1307d751fbdcb",
+    "timed_checks": {
+      "http/plaintext/1w": 1,
+      "http/json/1w": 1,
+      "http/plaintext/4w": 2,
+      "http/json/4w": 2
+    }
+  },
+  "btree": {
+    "checks": 4,
+    "sha256": "5b8346e60a8b4b9af5b6debf57a9df3958784826a5a1f966f0f22e2a36a6450e",
+    "timed_checks": {
+      "btree/ycsb4m-u64": 1,
+      "btree/ycsb4m-key16": 2
+    }
+  },
+  "bfs": {
+    "checks": 8,
+    "sha256": "27d726518081692a5a0090f00a7b39d9798a7e04da2fa45ef27c6b676105e005",
+    "timed_checks": {
+      "bfs/rmat20-1t": 1,
+      "bfs/rmat20-4t": 2,
+      "bfs/road-grid-1t": 3
+    }
+  },
+  "raster2d": {
+    "checks": 5,
+    "sha256": "22296e5b92484da0591450d5171578f20fb6735aaca0fa6652110156fca56572",
+    "timed_checks": {
+      "raster2d/tiger": 1,
+      "raster2d/noto-emoji-50": 3,
+      "raster2d/resvg-alpha-50": 4,
+      "raster2d/vgcpu-dense": 5
+    }
+  },
+  "cdcl-sat": {
+    "checks": 4,
+    "sha256": "13e2892915dc6db99d0fbc226e7bb87bdbc3136a4f6899ad8140cf739a85e7fb",
+    "timed_checks": {
+      "cdcl-sat/crafted-40": 1,
+      "cdcl-sat/industrial-40": 2,
+      "cdcl-sat/unsat-20": 3
+    }
+  },
+  "mini-wasm": {
+    "checks": 5,
+    "sha256": "ebdf23a0538d7b0587016e111ac13161126b6ca18574ceaaea1b8e238563383e",
+    "timed_checks": {
+      "mini-wasm/coremark": 2,
+      "mini-wasm/polybench-30": 3,
+      "mini-wasm/algorithms-45": 4,
+      "mini-wasm/systems-25": 5
+    }
+  },
+  "mini-sql": {
+    "checks": 4,
+    "sha256": "b63ae4708bd433e795cd1dfd10d3b98dda24910403d545b91545eaed3ce7dc6a",
+    "timed_checks": {
+      "mini-sql/scan-agg": 1,
+      "mini-sql/hash-join": 2,
+      "mini-sql/string-join": 3
+    }
+  },
+  "mini-uv": {
+    "checks": 5,
+    "sha256": "d1ad4010570d67521130aeae854a432529da8b448a29a41b9110c528fa9ade56",
+    "timed_checks": {
+      "mini-uv/crates-100": 1,
+      "mini-uv/pypi-100": 2,
+      "mini-uv/pypi-backtrack": 3
+    }
+  }
+}

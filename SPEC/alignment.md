@@ -1,6 +1,9 @@
 # Alignment of the ten implementations
 
-Scope: the **paired-v3** implementation. See also the
+Scope: the **paired-v4** suite (built on the `paired-v3` idiomatic
+implementations, with one symmetric 1-line row-cap increase to `2,000,000` in
+`mini-sql` catalog validation to support TPC-H SF 0.25). See also the
+[paired-v3 receipt](../results/20261225-linux-x86_64-v3-paired-v3/report.md),
 [paired-v2 notes](https://github.com/Shomvel/lang-speed-bench/blob/10a4969/SPEC/alignment.md)
 and [paired-v1 notes](https://github.com/Shomvel/lang-speed-bench/blob/e4a77dbfbab0a2c6fed03d8b00a4c2a6f1bd8525/SPEC/alignment.md).
 For the previous, mechanically
@@ -13,7 +16,7 @@ source structure, the independent output checks and the compiled programs.
 
 ## Source and oracle cross-check
 
-The counts are per build: **36 timed cases, 98 checks**, including 26
+The counts are per build: **33 timed cases, 111 checks**, including 26
 intentional clean rejections. One invocation can contain multiple files,
 threads, queries, protocol exchanges or specification assertions. Neither
 the input generator nor the independent reference is linked into a contender.
@@ -21,17 +24,18 @@ the input generator nor the independent reference is linked into a contender.
 | Source | Cases / checks | Work shared across implementations | Independent observation |
 |---|---:|---|---|
 | [Inflate](../workloads/atomic/zlib) | 2 / 42 | 64-bit bit reader, 512 primary Huffman entries plus suffix tables, forward overlap copies and a CRC32 pass | [Raw bytes and gzip](../harness/oracles/inflate.py) for 16 files, both batches and 24 edge cases |
-| [JSON](../workloads/atomic/jq) | 17 / 31 | Iterative parser, four-word tokens, decoded-string arena, fixed filters, ordered serialization | [jq](../harness/oracles/queries.py) runs on the whole document, including for the four-process projections; depth 512 uses a known compact fixture |
-| [HTTP](../workloads/atomic/http) | 6 / 2 | Nonblocking epoll, 128 slots per process, 8 KiB input and 4 KiB output, 16-response batches, user code handles framing, routes and writes | [Wire transcript](../harness/oracles/http.py) at each worker count, including fragmented and invalid requests, slow reader and reuse-port distribution |
-| [B+ tree](../workloads/atomic/btree) | 2 / 4 | 32 slots per page, two key widths, split before descent, borrow then merge, free list and root collapse | [Direct addressing](../workloads/atomic/btree/bench.py), ordered scans and seven folds over each trace |
-| [BFS](../workloads/atomic/bfs) | 2 / 7 | CSR decode, queue/bitmap switching, scout thresholds 15 and 18, private frontiers and atomic discovery in four-lane mode | [FIFO traversal](../workloads/atomic/bfs/bench.py) checks whole distance histograms, including unreachable vertices, plus separate decode and repeated-traversal modes |
-| [Raster](../workloads/atomic/raster2d) | 1 / 2 | FP32 cubic subdivision, active edges, 4 × 4 coverage, 16 × 16 premultiplied tiles | [Integer Bernstein evaluation](../workloads/atomic/raster2d/bench.py) and full RGBA frame, including a translucent test scene |
-| [CDCL](../workloads/atomic/cdcl-sat) | 3 / 3 | Two watches in a clause arena, first UIP, integer VSIDS heap, phase saving, restarts and stable compaction | [Clause and proof checker](../workloads/atomic/cdcl-sat/bench.py) validates two assignments and 788 RUP steps for UNSAT |
-| [Wasm](../workloads/subsystems/mini-wasm) | 1 / 2 | Decode, validate, lower, link, interpret 172 MVP opcodes using explicit frames and a value stack | [Spec and V8](08-mini-wasm.md): 18,903 records, then fixed-clock CoreMark result plus full exported memory; no text parser |
-| [SQL](../workloads/subsystems/mini-sql) | 1 / 2 | Build B+ indexes, parse and bind SQL, operate on 1,024-row batches, hash joins and grouping, top-N heap | [SQLite](09-mini-sql.md) executes the same supplied queries, checking 190 rows from SF 0.1 plus five operator cases |
-| [Resolver](../workloads/subsystems/mini-uv) | 1 / 3 | Parse projected JSON, SemVer sets, PubGrub propagation, learning and backjumping, heap-ordered installation plan | [Independent PubGrub](10-mini-uv.md) with its own SemVer parser: exact output for 50 manifests, a boundary file and one malformed input |
+| [JSON](../workloads/atomic/jq) | 5 / 32 | Iterative parser, four-word tokens, decoded-string arena, fixed filters, ordered serialization | [jq](../harness/oracles/queries.py) on whole documents, four-process projections, multi-file `corpus-batch` (`twitter`+`citm_catalog`+`canada`+`entries`), edge/negative checks |
+| [HTTP](../workloads/atomic/http) | 4 / 2 | Nonblocking epoll, 128 slots per process, 8 KiB input and 4 KiB output, 16-response batches, user code handles framing, routes and writes | [Wire transcript](../harness/oracles/http.py) at 1 and 4 workers (`plaintext`, `json`, `health`, `missing`, malformed, fragmented, slow reader, reuse-port) |
+| [B+ tree](../workloads/atomic/btree) | 2 / 4 | 32 slots per page, two key widths (`ycsb4m-u64`, `ycsb4m-key16`), split before descent, borrow then merge, free list and root collapse | [Direct addressing](../workloads/atomic/btree/bench.py), ordered scans and seven folds over 4M-key trace plus `collapse` check |
+| [BFS](../workloads/atomic/bfs) | 3 / 8 | CSR decode, queue/bitmap switching (`rmat20` 1t/4t), pure top-down long-queue traversal (`road-grid-1t`, 720×720 planar road network, 1,419 max hops), private frontiers | [FIFO traversal](../workloads/atomic/bfs/bench.py) checks whole distance histograms, unreachable vertices, `islands` checks, plus separate decode and 8-pass diagnostics |
+| [Raster](../workloads/atomic/raster2d) | 4 / 5 | FP32 cubic subdivision, active edges, 4 × 4 coverage, 16 × 16 premultiplied tiles across 105 SVGs (`tiger`, `noto-emoji-50`, `resvg-alpha-50`, `vgcpu-dense`) | [Integer Bernstein evaluation](../workloads/atomic/raster2d/bench.py) over full RGBA frames for all 105 scenes plus translucent `cross` check |
+| [CDCL](../workloads/atomic/cdcl-sat) | 3 / 4 | Two watches in a clause arena, first UIP, integer VSIDS heap, phase saving, restarts and stable compaction across 100 verbatim GBD SAT Competition CNFs (`crafted-40`, `industrial-40`, `unsat-20`) | [Clause and RUP checker](../workloads/atomic/cdcl-sat/bench.py) validates all 80 SAT assignments and 20 trimmed UNSAT RUP proofs plus `3col60_5_9` |
+| [Wasm](../workloads/subsystems/mini-wasm) | 4 / 5 | Decode, validate, lower, link, interpret 172 MVP opcodes across 101 Wasm 1.0 MVP modules (`coremark`, `polybench-30`, `algorithms-45`, `systems-25`) | [Spec and V8](08-mini-wasm.md): 18,903 spec records, CoreMark + memory, and Node 22/V8 return checksums for all 100 MVP modules (all verified by WABT `wasm-validate`) |
+| [SQL](../workloads/subsystems/mini-sql) | 3 / 4 | Build B+ indexes, parse and bind SQL, 1,024-row vectorized batches, hash joins and grouping, top-N heap over TPC-H SF 0.25 split by operator family (`scan-agg` Q1+Q6, `hash-join` Q3+Q5, `string-join` Q9) | [SQLite](09-mini-sql.md) executes the exact supplied SQL over all three SF 0.25 databases plus five `operators` checks |
+| [Resolver](../workloads/subsystems/mini-uv) | 3 / 5 | Parse projected JSON, SemVer sets, PubGrub propagation, learning and backjumping across `crates-100` (10K crates), real `pypi-100` (764 pkgs, 5.7K conflicts), and `pypi-backtrack` (628 pkgs, 22.8K conflicts) | [Independent PubGrub](10-mini-uv.md) (`pubgrub = "=0.4.0"`) exact lockfiles for all 300 projects plus `boundary` and `invalid` checks |
 
-[The oracle manifest](../harness/oracles/paired-v1.json) maps each scored
+[The paired-v4 oracle manifest](../harness/oracles/paired-v4.json) (and the
+historical [paired-v1..v3 manifest](../harness/oracles/paired-v1.json)) maps each scored
 case to a one-based check number within its workload. The digest covers
 all ordered check records except the per-build observations: compact
 UTF-8 JSON with sorted object keys and no whitespace. The harness reruns

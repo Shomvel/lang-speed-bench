@@ -341,6 +341,18 @@ fn wasm_execute(mut s: Store, mut vm: Machine, entry: u64) -> u64 {
                 let top = vm.stack.len() - 1
                 vm.stack[top] = vm.stack[top].to_u32().wrapping_mul(rhs.to_u32()).to_u64()
             },
+            0x67 => {
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u32.leading_zeros(vm.stack[top].to_u32()).to_u64()
+            },
+            0x68 => {
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u32.trailing_zeros(vm.stack[top].to_u32()).to_u64()
+            },
+            0x69 => {
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u32.popcount(vm.stack[top].to_u32()).to_u64()
+            },
             0x71 | 0x83 => {
                 let rhs = vm.stack.pop() ?? 0u64
                 let top = vm.stack.len() - 1
@@ -376,12 +388,24 @@ fn wasm_execute(mut s: Store, mut vm: Machine, entry: u64) -> u64 {
             0x77 => {
                 let rhs = vm.stack.pop() ?? 0u64
                 let top = vm.stack.len() - 1
-                vm.stack[top] = rotate(vm.stack[top], rhs, 32)
+                vm.stack[top] = std.u32.rotate_left(vm.stack[top].to_u32(), (rhs & 31).to_u32()).to_u64()
             },
             0x78 => {
                 let rhs = vm.stack.pop() ?? 0u64
                 let top = vm.stack.len() - 1
-                vm.stack[top] = rotate(vm.stack[top], 32 - (rhs & 31), 32)
+                vm.stack[top] = std.u32.rotate_right(vm.stack[top].to_u32(), (rhs & 31).to_u32()).to_u64()
+            },
+            0x79 => {
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u64.leading_zeros(vm.stack[top])
+            },
+            0x7a => {
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u64.trailing_zeros(vm.stack[top])
+            },
+            0x7b => {
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u64.popcount(vm.stack[top])
             },
             0x7c => {
                 let rhs = vm.stack.pop() ?? 0u64
@@ -418,12 +442,12 @@ fn wasm_execute(mut s: Store, mut vm: Machine, entry: u64) -> u64 {
             0x89 => {
                 let rhs = vm.stack.pop() ?? 0u64
                 let top = vm.stack.len() - 1
-                vm.stack[top] = rotate(vm.stack[top], rhs, 64)
+                vm.stack[top] = std.u64.rotate_left(vm.stack[top], rhs & 63)
             },
             0x8a => {
                 let rhs = vm.stack.pop() ?? 0u64
                 let top = vm.stack.len() - 1
-                vm.stack[top] = rotate(vm.stack[top], 64 - (rhs & 63), 64)
+                vm.stack[top] = std.u64.rotate_right(vm.stack[top], rhs & 63)
             },
             0xa7 => {
                 let top = vm.stack.len() - 1
