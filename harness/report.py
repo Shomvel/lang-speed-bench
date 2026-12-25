@@ -263,9 +263,12 @@ def markdown(summary, env):
             line.append(value)
         rows.append("| " + " | ".join(line) + " |")
     if env.get("comparison") in PAIRED and "latency_client" in env:
-        rows.extend(["", "HTTP CPU use in cores (median server / client). Server CPU includes setup and "
-                     "teardown and is divided by client wall time. Client CPU covers the two-second "
-                     "throughput window. Health uses one connection, even with four listeners.", "",
+        window = ("Both CPU clocks cover the two-second throughput window. "
+                  if env["comparison"] == RUNTIME else
+                  "Server CPU includes setup and teardown and is divided by client wall time. "
+                  "Client CPU covers the two-second throughput window. ")
+        rows.extend(["", "HTTP CPU use in cores (median server / client). " + window +
+                     "Health uses one connection, even with four listeners.", "",
                      f"| Case | {heading} |", "|---|" + "---:|" * len(builds)])
         for case, group in summary["results"].items():
             if group["metric"] == "rps":

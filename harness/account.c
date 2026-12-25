@@ -27,26 +27,16 @@ static long micros(struct timeval tv) {
     return tv.tv_sec * 1000000L + tv.tv_usec;
 }
 
-static void launch(char **args, int lane, int lanes, int parallel, int output, pid_t parent) {
+static void launch(char **args, int lane, int lanes, int parallel, int output, pid_t parent,
+                   const int cpus[4]) {
     if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(125);
-    const char *dev = getenv("LANGBENCH_DEV");
-    int is_dev = dev && !strcmp(dev, "1");
     cpu_set_t mask;
     CPU_ZERO(&mask);
-    if (lanes == 4) CPU_SET(lane, &mask);
+    if (lanes == 4) CPU_SET(cpus[lane], &mask);
     else if (parallel) {
-        for (int i = 0; i < 4; ++i) CPU_SET(i, &mask);
-    } else CPU_SET(2, &mask);
-    if (is_dev) {
-        cpu_set_t avail, clipped;
-        CPU_ZERO(&avail);
-        if (!sched_getaffinity(0, sizeof(avail), &avail)) {
-            CPU_AND(&clipped, &mask, &avail);
-            if (CPU_COUNT(&clipped) > 0) (void)sched_setaffinity(0, sizeof(clipped), &clipped);
-        }
-    } else if (sched_setaffinity(0, sizeof(mask), &mask)) {
-        _exit(125);
-    }
+        for (int i = 0; i < 4; ++i) CPU_SET(cpus[i], &mask);
+    } else CPU_SET(cpus[2], &mask);
+    if (sched_setaffinity(0, sizeof(mask), &mask)) _exit(125);
     if (dup2(output, STDOUT_FILENO) < 0) _exit(125);
     if (lanes == 4) {
         args[3] = args[3 + lane];
@@ -73,9 +63,21 @@ static int probe(void) {
     return fflush(stdout) != 0 || ns <= 0;
 }
 
-// Usage: account serial|threads|shards /abs/path/to/binary slug mode file ...
+// Usage: account [--dev-cpus a,b,c,d] serial|threads|shards /abs/path/to/binary slug mode file ...
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "probe")) return probe();
+    // The launcher inherits the client mask, not the available worker CPUs.
+    // Use the same mapping as the oracle, including small or sparse cpusets.
+    int cpus[4] = {0, 1, 2, 3};
+    if (argc > 2 && !strcmp(argv[1], "--dev-cpus")) {
+        char extra;
+        if (sscanf(argv[2], "%d,%d,%d,%d%c", &cpus[0], &cpus[1], &cpus[2], &cpus[3], &extra) != 4)
+            return 2;
+        for (int i = 0; i < 4; ++i)
+            if (cpus[i] < 0 || cpus[i] >= CPU_SETSIZE) return 2;
+        argc -= 2;
+        argv += 2;
+    }
     if (argc < 6) return 2;
     int lanes = !strcmp(argv[1], "shards") ? 4 : 1;
     int parallel = !strcmp(argv[1], "threads");
@@ -90,7 +92,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < lanes; ++i) {
         children[i] = fork();
         if (children[i] < 0) return 1;
-        if (!children[i]) launch(argv + 2, i, lanes, parallel, output, parent);
+        if (!children[i]) launch(argv + 2, i, lanes, parallel, output, parent, cpus);
     }
     for (int i = 0; i < lanes; ++i) {
         int status;

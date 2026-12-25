@@ -1,4 +1,5 @@
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -7,7 +8,15 @@ final class Driver {
         if (!valid) throw new IllegalArgumentException();
     }
 
-    static byte[] runFile(String slug, String mode, byte[] input) {
+    static void write(byte[] bytes) {
+        System.out.write(bytes, 0, bytes.length);
+    }
+
+    static void write(ByteBuffer bytes) {
+        System.out.write(bytes.array(), bytes.arrayOffset() + bytes.position(), bytes.remaining());
+    }
+
+    static void runFile(String slug, String mode, byte[] input) {
         switch (slug) {
 @cases@
             default -> throw new IllegalArgumentException();
@@ -24,7 +33,7 @@ final class Driver {
 @http@
             for (int i = 2; i < args.length; ++i) {
                 byte[] input = Files.readAllBytes(Path.of(args[i]));
-                System.out.write(runFile(args[0], args[1], input));
+                runFile(args[0], args[1], input);
                 if (System.out.checkError()) System.exit(2);
             }
         } catch (IOException | IllegalArgumentException e) {

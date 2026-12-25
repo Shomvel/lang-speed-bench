@@ -39,7 +39,7 @@ def prepare(work, workloads, variant):
                      '                require(args.length == 3 && args[1].equals("serve"));',
                      '                Http.serve(args[2]);', '                return;', '            }']
                if server else [],
-               cases=[f'            case "{s}" -> {{ return {s.title().replace("-", "")}.run(mode, input); }}'
+               cases=[f'            case "{s}" -> write({s.title().replace("-", "")}.run(mode, input));'
                       for s in files])
     else:
         for slug, src in workloads.items():

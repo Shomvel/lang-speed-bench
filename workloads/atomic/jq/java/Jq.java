@@ -1,3 +1,4 @@
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 final class Jq {
@@ -46,10 +47,6 @@ final class Jq {
       if (length + n > buf.length) grow(length + n);
       System.arraycopy(src, pos, buf, length, n);
       length += n;
-    }
-
-    byte[] toByteArray() {
-      return length == buf.length ? buf : Arrays.copyOf(buf, length);
     }
 
     byte[] data() {
@@ -359,7 +356,7 @@ final class Jq {
     out.write('\n');
   }
 
-  static byte[] run(String mode, byte[] src) {
+  static ByteBuffer run(String mode, byte[] src) {
     Jq p = new Jq(src, mode.equals("name") || mode.equals("select") ? src.length / 8 : src.length);
     p.ws();
     while (p.pos < src.length) {
@@ -369,6 +366,6 @@ final class Jq {
       p.ws();
       Driver.require(end != p.pos || p.pos == src.length);
     }
-    return p.out.toByteArray();
+    return ByteBuffer.wrap(p.out.buf, 0, p.out.length);
   }
 }

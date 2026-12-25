@@ -324,21 +324,23 @@ def latency(binary, case, *, dev=False):
     return dict(p99_us=percentile(histogram), latency_100ns=histogram)
 
 
-def parse_throughput(raw, case):
+def parse_throughput(raw, case, *, window_cpu=False):
     """The native client drains and validates one unscored batch per connection."""
-    m = re.fullmatch(r"([1-9]\d*) ([1-9]\d*) ([1-9]\d*)\n", raw)
+    pattern = r"([1-9]\d*) ([1-9]\d*) ([1-9]\d*)"
+    m = re.fullmatch(pattern + (r" ([1-9]\d*)" if window_cpu else "") + "\n", raw)
     if not m:
         raise ValueError("invalid throughput receipt")
-    batches, window, cpu = map(int, m.groups())
+    batches, window, cpu, *server = map(int, m.groups())
     if window != WINDOW_NS:
         raise ValueError("wrong throughput window")
     requests = batches * case["pipeline"]
-    return dict(requests=requests, rps=requests * 1e9 / window,
+    usage = dict(server_window_ns=server[0], server_cores=server[0] / window) if window_cpu else {}
+    return dict(requests=requests, rps=requests * 1e9 / window, **usage,
                 client_cpu_s=cpu / 1e9, client_cores=cpu / window,
                 drained_requests=case["connections"] * case["pipeline"])
 
 
-def sample(binary, case, events=None, *, dev=False):
+def sample(binary, case, events=None, *, dev=False, window_cpu=False):
     client_cpus = cpu_list(map_cpus([4, 5, 6, 7], dev=dev)) if dev else "4-7"
     with Server(binary, case["cores"], dev=dev) as server, tempfile.TemporaryFile() as perf_data:
         proc = None
@@ -350,6 +352,8 @@ def sample(binary, case, events=None, *, dev=False):
         clients = case["connections"]
         args = ["taskset", "-c", client_cpus, case["client"], str(server.port), str(min(clients, 4)),
                 str(clients), "throughput", case["throughput_request"], case["throughput_response"]]
+        if window_cpu:
+            args.extend(str(p.pid) for p in server.procs)
         try:
             start = time.monotonic_ns()
             job = subprocess.run(args, text=True, capture_output=True, timeout=15, check=True)
@@ -360,7 +364,7 @@ def sample(binary, case, events=None, *, dev=False):
                 proc.wait(timeout=10)
         if job.stderr:
             raise ValueError(f"throughput diagnostic: {job.stderr}")
-        load = parse_throughput(job.stdout, case)
+        load = parse_throughput(job.stdout, case, window_cpu=window_cpu)
         if proc:
             perf_data.seek(0)
             text = perf_data.read().decode()
@@ -372,7 +376,8 @@ def sample(binary, case, events=None, *, dev=False):
             load["requests"] += load["drained_requests"]
             load["throughput"] = job.stdout
             return {key: counters[key] for key in events}, load
-    cores = (server.stats["user_s"] + server.stats["system_s"]) / elapsed
+    if not window_cpu:
+        load["server_cores"] = (server.stats["user_s"] + server.stats["system_s"]) / elapsed
     extra = probes(case, dev=dev) if not dev else {}
-    return dict(wall_s=elapsed, server_cores=cores, **load, **server.stats,
+    return dict(wall_s=elapsed, **load, **server.stats,
                 throughput=job.stdout, **extra, **latency(binary, case, dev=dev))

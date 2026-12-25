@@ -31,6 +31,16 @@ class NativeReceipts(unittest.TestCase):
                     self.assertEqual(case[field].read_bytes(), payload * latency)
                     self.assertEqual(case["throughput_" + field].read_bytes(), payload * burst)
 
+    def test_runtime_client_receipt_uses_the_same_window_for_both_clocks(self):
+        case = dict(connections=64, pipeline=16)
+        raw = "125000 2000000000 5600000000 3800000000\n"
+        load = parse_throughput(raw, case, window_cpu=True)
+        self.assertEqual((load["client_cores"], load["server_cores"]), (2.8, 1.9))
+        with self.assertRaises(ValueError):
+            parse_throughput(raw, case)
+        with self.assertRaises(ValueError):
+            parse_throughput("125000 2000000000 5600000000\n", case, window_cpu=True)
+
     def test_only_completed_batches_count_towards_throughput(self):
         case = dict(connections=64, pipeline=16)
         load = parse_throughput("125000 2000000000 5600000000\n", case)

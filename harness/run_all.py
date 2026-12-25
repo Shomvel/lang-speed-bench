@@ -201,7 +201,7 @@ def execute(args):
                     diagnostics = []
                 print("Timing", case["name"], flush=True)
                 if case["slug"] == "http":
-                    sample_fn = lambda b, c: http.sample(b, c, dev=dev)
+                    sample_fn = lambda b, c: http.sample(b, c, dev=dev, window_cpu=extended)
                 else:
                     sample_fn = lambda b, c: measure.sample(b, c, dev=dev)
                 warmup_orders = (list(report.dev_orders(names, warmups)) if dev

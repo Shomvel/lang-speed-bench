@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from harness.report import MODERN, PAIRED, V1, bfs_summary, summarize, markdown
+from harness.report import MODERN, PAIRED, RUNTIME, V1, bfs_summary, summarize, markdown
 from harness.build_contract import checked_host, checked_plans
 from harness.oracles.http import (CASES, LATENCY_COUNT, LATENCY_WARMUPS, WINDOW_NS,
                                   parse_throughput, parse_wrk, percentile)
@@ -106,7 +106,7 @@ def verify_sample(row, cores, policy=V1):
         raise ValueError("wrong number of measured workers or invalid peak")
     if not http:
         if row.keys() & {"rps", "throughput", "client_cores", "client_cpu_s", "requests",
-                         "server_cores", "worker_cpu_s",
+                         "server_cores", "worker_cpu_s", "server_window_ns",
                          "drained_requests", "p99_us", "latency_100ns", "wrk"}:
             raise ValueError("HTTP metric on file workload")
     if policy in MODERN:
@@ -137,10 +137,20 @@ def verify_sample(row, cores, policy=V1):
             raise ValueError("HTTP elapsed time shorter than throughput window")
         cpu = row["user_s"] + row["system_s"]
         by_worker = row.get("worker_cpu_s")
+        cores_used = cpu / row["wall_s"]
+        if policy == RUNTIME:
+            usage = row.get("server_window_ns")
+            # wait4 reports microseconds; process clocks report nanoseconds.
+            if (type(usage) is not int or usage <= 0 or usage > cpu * 1e9 + 2000 * workers
+                    or usage > workers * row["wall_s"] * 1e9):
+                raise ValueError("invalid HTTP server CPU window")
+            cores_used = usage / WINDOW_NS
+        elif "server_window_ns" in row:
+            raise ValueError("unexpected HTTP server CPU window")
         if (not isinstance(by_worker, list) or len(by_worker) != workers
                 or any(not _finite(v) or v < 0 for v in by_worker)
                 or not math.isclose(sum(by_worker), cpu, rel_tol=1e-12)
-                or not _finite(row.get("server_cores")) or row["server_cores"] != cpu / row["wall_s"]):
+                or not _finite(row.get("server_cores")) or row["server_cores"] != cores_used):
             raise ValueError("inconsistent HTTP server CPU accounting")
 
 
@@ -217,7 +227,8 @@ def verify(directory, revision=None, rounds=None, *, git=False, include_samples=
         if row["case"].startswith("http/"):
             if not _finite(row["p99_us"]) or percentile(row["latency_100ns"]) != row["p99_us"]:
                 raise ValueError("HTTP latency differs from histogram")
-            load = (parse_throughput(row["throughput"], client["cases"][row["case"]])
+            load = (parse_throughput(row["throughput"], client["cases"][row["case"]],
+                                     window_cpu=policy == RUNTIME)
                     if native else parse_wrk(row["wrk"]))
             if not _matches_load(row, load):
                 raise ValueError("HTTP throughput differs from client log")

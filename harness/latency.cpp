@@ -29,9 +29,9 @@ constexpr unsigned max_clients = 128;
 constexpr size_t max_payload = 8192;
 constexpr auto window = 2s;
 
-uint64_t process_cpu_ns() {
+uint64_t process_cpu_ns(clockid_t id = CLOCK_PROCESS_CPUTIME_ID) {
     timespec ts{};
-    if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts))
+    if (clock_gettime(id, &ts))
         return 0;
     return uint64_t(ts.tv_sec) * 1'000'000'000 + uint64_t(ts.tv_nsec);
 }
@@ -64,6 +64,7 @@ struct File {
 };
 
 struct Run {
+    std::array<int, 4> cpus{};
     Payload request, expected;
     sockaddr_in address{};
     const Clock::time_point deadline = Clock::now() + 10s;
@@ -263,7 +264,7 @@ void probe(Run &run, unsigned lane, size_t count, unsigned warmups,
            std::span<uint64_t> samples, uint64_t &total) {
     cpu_set_t mask;
     CPU_ZERO(&mask);
-    CPU_SET(4 + lane, &mask);
+    CPU_SET(run.cpus[lane], &mask);
     std::vector<Client> clients(count);
     for (auto &c : clients)
         c.warmups = warmups;
@@ -291,18 +292,41 @@ bool number(const char *src, unsigned &value) {
 } // namespace
 
 int main(int argc, char **argv) {
-    if (argc != 7 && argc != 8)
+    if (argc != 7 && argc != 8 && argc != 11)
         return 2;
     const bool throughput = std::strcmp(argv[4], "throughput") == 0;
     unsigned port, threads, connections, batches = 0, warmups = 0;
-    if (throughput ? argc != 7 : (argc != 8 || !number(argv[7], warmups) || warmups > 16384))
+    if (!throughput && (argc != 8 || !number(argv[7], warmups) || warmups > 16384))
         return 2;
+    // runtime-v1 passes one PID per listener. Read process clocks around
+    // the client window, excluding VM startup, connection setup and drain.
+    std::array<clockid_t, 4> server_clocks{};
+    std::array<uint64_t, 4> server_start{};
+    const int servers = throughput ? argc - 7 : 0;
+    for (int i = 0; i < servers; ++i) {
+        unsigned pid;
+        if (!number(argv[7 + i], pid) || pid > INT32_MAX ||
+            clock_getcpuclockid(static_cast<pid_t>(pid), &server_clocks[i]))
+            return 2;
+    }
     if (!number(argv[1], port) || port > 65535 ||
         !number(argv[2], threads) || threads > 4 || !number(argv[3], connections) ||
         connections > max_clients || connections % threads ||
         (!throughput && (!number(argv[4], batches) || batches > 16384 / connections)))
         return 2;
     Run run(threads);
+    // taskset supplies 4-7 in scored runs and a mapped set in dev mode.
+    cpu_set_t allowed;
+    if (sched_getaffinity(0, sizeof(allowed), &allowed))
+        return 1;
+    unsigned found = 0;
+    for (int i = 0; i < CPU_SETSIZE && found < threads; ++i)
+        if (CPU_ISSET(i, &allowed))
+            run.cpus[found++] = i;
+    if (!found)
+        return 1;
+    for (unsigned i = found; i < threads; ++i)
+        run.cpus[i] = run.cpus[i % found];
     run.address.sin_family = AF_INET;
     run.address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     run.address.sin_port = htons(uint16_t(port));
@@ -320,12 +344,22 @@ int main(int argc, char **argv) {
         workers.emplace_back([&, out, i] { probe(run, i, connections / threads, warmups, out, completed[i]); });
     }
     run.ready.wait();
+    for (int i = 0; i < servers; ++i)
+        server_start[i] = process_cpu_ns(server_clocks[i]);
     const auto cpu_start = throughput ? process_cpu_ns() : 0;
     run.cutoff = Clock::now() + window;
     run.start.count_down();
     if (throughput && !run.failed)
         std::this_thread::sleep_until(run.cutoff);
     const auto cpu_end = throughput ? process_cpu_ns() : 0;
+    uint64_t server_cpu = 0;
+    for (int i = 0; i < servers; ++i) {
+        const auto end = process_cpu_ns(server_clocks[i]);
+        if (!server_start[i] || end < server_start[i])
+            run.failed = true;
+        else
+            server_cpu += end - server_start[i];
+    }
     for (auto &thread : workers)
         thread.join();
     if (run.failed)
@@ -337,8 +371,10 @@ int main(int argc, char **argv) {
         if (!count || !cpu_start || cpu_end <= cpu_start)
             return 1;
         const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(window);
-        if (std::printf("%llu %lld %llu\n", count, static_cast<long long>(ns.count()),
-                        static_cast<unsigned long long>(cpu_end - cpu_start)) < 0 || std::fflush(stdout))
+        if (std::printf("%llu %lld %llu", count, static_cast<long long>(ns.count()),
+                        static_cast<unsigned long long>(cpu_end - cpu_start)) < 0 ||
+            (servers && std::printf(" %llu", static_cast<unsigned long long>(server_cpu)) < 0) ||
+            std::putchar('\n') == EOF || std::fflush(stdout))
             return 1;
         return 0;
     }

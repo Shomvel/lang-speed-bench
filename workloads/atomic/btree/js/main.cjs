@@ -251,7 +251,8 @@ module.exports = function replay(mode, data) {
     t.reset();
     for (let i = 0; i < n; i++) {
       const r = pass ? data.readUInt32LE(24 + 4 * i) : i;
-      check(r < n && t.put(BigInt(r >>> 8), t.suffix(r), BigInt(r + 1)) === 0n);
+      const hi = t.high ? BigInt(r >>> 8) : 0n;
+      check(r < n && t.put(hi, t.suffix(r), BigInt(r + 1)) === 0n);
     }
     out.writeBigUInt64LE(t.scan(0n, 0n, limit), pass * 8);
   }
@@ -263,7 +264,7 @@ module.exports = function replay(mode, data) {
       const op = data.readUInt32LE(24 + 4 * index),
         r = op & 0x0fffffff;
       check(r < limit);
-      const hi = BigInt(r >>> 8),
+      const hi = t.high ? BigInt(r >>> 8) : 0n,
         lo = t.suffix(r);
       let v;
       switch (op >>> 28) {

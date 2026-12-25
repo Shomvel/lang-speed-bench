@@ -222,7 +222,7 @@ module.exports = function serve(port) {
   if (!/^\d+$/.test(port) || +port < 1 || +port > 65535)
     throw new RangeError("bad port");
   const slots = Array.from({ length: 128 }, () => new Client());
-  const server = net.createServer((socket) => {
+  const server = net.createServer({ highWaterMark: 8192 }, (socket) => {
     const slot = slots.find((c) => c.socket === null);
     if (slot) slot.attach(socket);
     else socket.destroy();

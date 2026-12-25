@@ -106,10 +106,10 @@ def sample(binary, case, *, dev=False):
     paths = case.get("shards") or case["paths"]
     mode = "shards" if case.get("shards") else ("threads" if case["cores"] == 4 else "serial")
     launcher_cpus = cpu_list(map_cpus([4, 5, 6, 7], dev=dev)) if dev else "4-7"
-    cmd = ["taskset", "-c", launcher_cpus, case["account"], mode, binary, case["slug"], case["mode"],
+    mapping = ["--dev-cpus", ",".join(map(str, map_cpus(range(4), dev=True)))] if dev else []
+    cmd = ["taskset", "-c", launcher_cpus, case["account"], *mapping, mode, binary, case["slug"], case["mode"],
            *(p.name for p in paths)]
-    env = {**os.environ, "LANGBENCH_DEV": "1"} if dev else None
-    job = subprocess.run(cmd, cwd=paths[0].parent, timeout=300, capture_output=True, env=env)
+    job = subprocess.run(cmd, cwd=paths[0].parent, timeout=300, capture_output=True)
     if job.returncode or job.stderr:
         raise RuntimeError(f"{cmd}: {job.returncode} {job.stderr[:1024]!r}")
     wall, *rows = job.stdout.splitlines()

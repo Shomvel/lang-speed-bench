@@ -67,15 +67,22 @@ print('stdout from contender')
         cls.base = dict(slug="probe", paths=[cls.root / name for name in ("first", "second")])
         measure.prepare(cls.root, [cls.base])
 
-    def test_file_order_sharding_and_affinity(self):
+    def check_placement(self, dev):
         for mode in ["serial", "threads", "shards"]:
             case = dict(self.base, mode=mode, cores=1 if mode == "serial" else 4)
             if mode == "shards":
                 case["shards"] = [self.root / str(i) for i in range(4)]
-            row = measure.sample(self.probe, case)
+            row = measure.sample(self.probe, case, dev=dev)
             self.assertEqual(len(row["worker_peaks_kib"]), 4 if mode == "shards" else 1)
             self.assertGreater(row["peak_rss_kib"], 0)
         self.assertTrue(all(f.is_file() for f in case["shards"]))
+        for p in case["shards"]:
+            p.unlink()
+
+    def test_file_order_sharding_and_affinity(self):
+        for dev in (False, True):
+            with self.subTest(dev=dev):
+                self.check_placement(dev)
 
     def test_fixed_work_probe_runs_separately(self):
         for cores, cpus in [(1, {"2"}), (4, set("0123"))]:
