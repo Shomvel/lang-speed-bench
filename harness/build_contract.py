@@ -2,7 +2,7 @@
 import math
 import re
 
-from harness.report import MODERN, POLICY, V1, V2
+from harness.report import LTO_BLOOD, MODERN, POLICY, V1, V2, V3 as P3
 
 SAFETY = {"blood": "safe", "cpp": "unchecked", "rust": "safe",
           "zig-safe": "safe", "zig-fast": "unchecked"}
@@ -23,6 +23,7 @@ HTTP_LOCK = "4261039ead7ada94a61ebcfb966c6cffa4cfd4efb7d2bc7c39dc805086852b1e"
 ZIG_BUILD = {
     V1: "25e20f76a8620320c3a4cb280ed8c9e37c86eff74064aa03a9b731bbc798be8b",
     V2: "b76a580e84dfd250cbf60fca773bf9671eab64ee0f207e291ca28d164ded1b45",
+    P3: "b76a580e84dfd250cbf60fca773bf9671eab64ee0f207e291ca28d164ded1b45",
     POLICY: "b76a580e84dfd250cbf60fca773bf9671eab64ee0f207e291ca28d164ded1b45",
 }
 
@@ -124,7 +125,7 @@ def _plans(workloads, sources, policy):
     if sources.get("harness/plugins/build.zig") != ZIG_BUILD[policy]:
         raise ValueError("unexpected Zig build script")
     symbols = ["--symbols"] if policy == V1 else []
-    lto = ["--lto", "thin"] if policy == POLICY else []
+    lto = ["--lto", "thin"] if policy in LTO_BLOOD else []
     single("blood", ["blood", "build", "--release", *symbols, *lto, "-o", "./bench"],
            "main.blood", "bench", {"BLOOD_CPU": "x86-64-v3"})
     for name, mode in [("zig-safe", "ReleaseSafe"), ("zig-fast", "ReleaseFast")]:

@@ -135,7 +135,7 @@ pub const Catalog = struct {
             const name = try r.text();
             const rows = try r.int();
             const count = try r.int();
-            if (name.len == 0 or rows == 0 or rows > 1000000 or count == 0 or count > 32 or db.columns.items.len + count > 64) return bad;
+            if (name.len == 0 or rows == 0 or rows > 2000000 or count == 0 or count > 32 or db.columns.items.len + count > 64) return bad;
             for (db.tables.items) |prev| if (std.ascii.eqlIgnoreCase(prev.name, name)) return bad;
             try db.tables.append(a, .{ .name = name, .count = rows });
             for (0..count) |_| {

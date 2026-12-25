@@ -114,7 +114,8 @@ def execute(args):
             registered[slug] = extras.load(modules[slug], DATA / slug)
             _, records = registered[slug]
             for record in records:
-                env["inputs"][slug + "/" + record["file"]] = record["sha256"]
+                for fname, sha in extras.case_files(record):
+                    env["inputs"][slug + "/" + fname] = sha
             hot[slug] = sorted({hint for rec in records for hint in rec["hot"]})
     env["sources"] = {str(p.relative_to(ROOT)): build.digest(p)
                       for d in [ROOT / "env", ROOT / "harness", *src.values()] for p in sorted(d.rglob("*"))
@@ -146,18 +147,16 @@ def execute(args):
             folder = DATA / slug
             extra = workload.diagnostic_cases(folder) if (slug == "bfs" and not dev) else []
             for record in [*records, *extra]:
+                paths = [folder / fname for fname, _ in extras.case_files(record)]
                 if not (dev and args.skip_checks):
                     print("Checking", record["name"], flush=True)
                     expected = None if record.get("reject") else workload.oracle(folder, record)
-                    paths = [folder / record["file"]]
                     gate(slug, record["mode"], paths, expected, cores=record["cores"])
-                else:
-                    paths = [folder / record["file"]]
                 case = dict(name=record["name"], slug=slug, mode=record["mode"],
                             paths=paths, cores=record["cores"])
                 if record["timed"]:
                     cases.append(case)
-                if slug == "bfs" and not dev and (record["timed"] or record in extra):
+                if slug == "bfs" and not dev and (record["name"].startswith("bfs/rmat20-") or record in extra):
                     diagnostics.append(case)
         if dev and args.cases:
             cases = [c for c in cases if any(pat in c["name"] for pat in args.cases)]

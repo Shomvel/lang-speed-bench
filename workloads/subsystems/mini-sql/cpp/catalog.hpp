@@ -140,7 +140,7 @@ struct Catalog {
         for (Id t = 0; t < nt; ++t) {
             Text name = r.text();
             Id rows = r.integer(), count = r.integer();
-            if (name.empty() || !rows || rows > 1000000 ||
+            if (name.empty() || !rows || rows > 2000000 ||
                 !count || count > 32 || columns.size() + count > 64) return false;
             for (auto prev : tables) if (same(prev.name, name)) return false;
             tables.push_back({name, rows});

@@ -157,7 +157,7 @@ fn Catalog.load(mut db: Catalog, mut r: Reader, src: [u8]) -> bool {
         let name = r.text(src)
         let rows = r.uint(src)
         let count = r.uint(src)
-        if name.size == 0 || rows == 0 || rows > 1000000 || count == 0 ||
+        if name.size == 0 || rows == 0 || rows > 2000000 || count == 0 ||
             count > 32 || db.columns.len()+count > 64 { return false }
         if db.table_id(src, name) != NONE { return false }
         db.tables.push(Table { name, count: rows })

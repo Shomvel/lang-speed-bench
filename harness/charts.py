@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 from harness import report
 from harness.verify_results import verify
 
-DEFAULT_RUN = ROOT / "results" / "20261225-linux-x86_64-v3-paired-v3"
+DEFAULT_RUN = ROOT / "results" / "20261225-linux-x86_64-v3-paired-v4"
 DEFAULT_OUT = ROOT / "charts"
 
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif"
@@ -51,7 +51,7 @@ BG = "#FFFFFF"
 BORDER = "#CBD5E1"
 POS_GREEN = "#047857"
 
-WORKLOAD_META = {
+WORKLOAD_META_V3 = {
     "mini-wasm": ("mini-wasm", "Bytecode VM · CoreMark"),
     "raster2d": ("raster2d", "Numeric loops · Tiger"),
     "mini-sql": ("mini-sql", "Query engine · TPC-H"),
@@ -64,22 +64,35 @@ WORKLOAD_META = {
     "btree": ("btree", "10M keys · u64 & key16"),
 }
 
+WORKLOAD_META_V4 = {
+    "mini-wasm": ("mini-wasm", "Bytecode VM · 101 modules"),
+    "raster2d": ("raster2d", "2D raster · 105 SVGs"),
+    "mini-sql": ("mini-sql", "Query engine · TPC-H SF0.25"),
+    "cdcl-sat": ("cdcl-sat", "CDCL SAT · 100 formulas"),
+    "zlib": ("zlib", "Bit-level decode · 2 cases"),
+    "bfs": ("bfs", "Graph BFS · RMAT + Road"),
+    "mini-uv": ("mini-uv", "Pkg resolver · Crates + PyPI"),
+    "jq": ("jq", "Streaming JSON · 5 cases"),
+    "http": ("http", "Loopback HTTP/1.1 · 4 routes"),
+    "btree": ("btree", "4M keys · u64 & key16"),
+}
+
 SPEED_ORDER = [
     "mini-wasm", "raster2d", "mini-sql", "cdcl-sat",
     "btree", "zlib", "bfs", "http", "mini-uv", "jq",
 ]
 
 PRIMARY_CASE = {
-    "btree": "btree/ycsb10m-key16",
-    "bfs": "bfs/rmat20-1t",
-    "zlib": "zlib/silesia",
-    "mini-sql": "mini-sql/tpch",
-    "jq": "jq/access/compact/4t",
-    "mini-uv": "mini-uv/crates-10k",
-    "http": "http/plaintext/4w",
-    "raster2d": "raster2d/tiger",
-    "mini-wasm": "mini-wasm/coremark",
-    "cdcl-sat": "cdcl-sat/3col120_5_2",
+    "btree": ("btree/ycsb4m-key16", "btree/ycsb10m-key16"),
+    "bfs": ("bfs/rmat20-1t",),
+    "zlib": ("zlib/silesia",),
+    "mini-sql": ("mini-sql/hash-join", "mini-sql/tpch"),
+    "jq": ("jq/access/compact/4t",),
+    "mini-uv": ("mini-uv/pypi-backtrack", "mini-uv/crates-10k"),
+    "http": ("http/plaintext/4w",),
+    "raster2d": ("raster2d/vgcpu-dense", "raster2d/tiger"),
+    "mini-wasm": ("mini-wasm/algorithms-45", "mini-wasm/coremark"),
+    "cdcl-sat": ("cdcl-sat/industrial-40", "cdcl-sat/3col120_5_2"),
 }
 
 
@@ -237,11 +250,12 @@ def speed_chart(env, summary, names):
             weight=700 if is_ref else 500, color=INK if is_ref else MUTED,
             anchor="middle", family=MONO)
 
+    meta = WORKLOAD_META_V4 if env.get("comparison") in report.TAIL_DECOUPLED else WORKLOAD_META_V3
     for idx, wl in enumerate(scored_wls):
         gy = y_plot_top + idx * row_step
         if idx > 0:
             line(svg, 28, gy - group_gap / 2, width - 28, gy - group_gap / 2, stroke=GRID, width=1)
-        label, desc = WORKLOAD_META.get(wl, (wl, ""))
+        label, desc = meta.get(wl, (wl, ""))
         row = rows_by_wl[wl]
         cy = gy + group_h / 2
         txt(svg, 218, cy - 3, label, size=15, weight=800, color=INK, anchor="end")
@@ -289,8 +303,8 @@ def speed_chart(env, summary, names):
             span = f"{min(vals):.2f}–{max(vals):.2f}M req/s" if vals else ""
             notes.append(f"• http (6 routes): withheld (tail p99 jitter) — 4-worker plaintext reached {span}")
         if "btree" in withheld_wls:
-            u64 = summary["results"].get("btree/ycsb10m-u64", {}).get("variants", {})
-            k16 = summary["results"].get("btree/ycsb10m-key16", {}).get("variants", {})
+            u64 = (summary["results"].get("btree/ycsb4m-u64") or summary["results"].get("btree/ycsb10m-u64") or {}).get("variants", {})
+            k16 = (summary["results"].get("btree/ycsb4m-key16") or summary["results"].get("btree/ycsb10m-key16") or {}).get("variants", {})
             u64_v = [u64[n]["wall_s"]["median"] for n in names if n in u64]
             k16_v = [k16[n]["wall_s"]["median"] for n in names if n in k16]
             span = f"u64 {min(u64_v):.2f}–{max(u64_v):.2f} s, key16 {min(k16_v):.2f}–{max(k16_v):.2f} s"
@@ -343,7 +357,11 @@ def builds_chart(env, summary, names):
 def memory_chart(env, summary, names):
     width = 1120
     cases = summary["results"]
-    rows = [(wl, PRIMARY_CASE[wl]) for wl in PRIMARY_CASE if PRIMARY_CASE[wl] in cases]
+    rows = []
+    for wl, candidates in PRIMARY_CASE.items():
+        match = next((c for c in candidates if c in cases), None)
+        if match is not None:
+            rows.append((wl, match))
 
     row_h = 38
     y_top = 148
