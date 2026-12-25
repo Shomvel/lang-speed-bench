@@ -2,10 +2,17 @@
 "use strict";
 const fs = require("node:fs");
 
+// Worker initialization can put stdout into nonblocking mode. Keep each
+// buffer alive until the stream has flushed it, including pipe backpressure.
+function write(bytes) {
+  return new Promise((resolve, reject) => {
+    process.stdout.write(bytes, (error) => error ? reject(error) : resolve());
+  });
+}
+
 async function main(args) {
   if (args.length === 1 && args[0] === "--build-id") {
-    fs.writeSync(1, "driver-v1\n");
-    return;
+    return write("driver-v1\n");
   }
   if (args.length < 3) process.exit(2);
   const [slug, mode, ...paths] = args;
@@ -17,13 +24,11 @@ async function main(args) {
   }
   for (const path of paths) {
     const output = await run(mode, fs.readFileSync(path));
-    let offset = 0;
-    while (offset < output.length) {
-      offset += fs.writeSync(1, output, offset, output.length - offset);
-    }
+    await write(output);
   }
 }
 
+process.stdout.on("error", () => process.exit(2));
 main(process.argv.slice(2)).catch((err) => {
   if (err instanceof RangeError || err.code) process.exit(2);
   throw err;
