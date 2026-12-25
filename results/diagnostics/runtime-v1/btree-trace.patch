@@ -1,0 +1,441 @@
+--- a/go/main.go
++++ b/go/main.go
+@@ -6,4 +6,17 @@
+ )
+
++// Diagnostic only. The suite driver invokes replay serially.
++var trace []byte
++
++func emit(tag, value uint64) {
++	trace = binary.LittleEndian.AppendUint64(trace, tag)
++	trace = binary.LittleEndian.AppendUint64(trace, value)
++}
++
++func pair(page, slot int) uint64 {
++	input.Require(page > 0 && page < 65536 && slot >= 0 && slot < 65536)
++	return uint64(page)<<16 | uint64(slot)
++}
++
+ const width = 32
+ const initial uint64 = 0xcbf29ce484222325
+@@ -25,4 +38,5 @@
+ type page[K key[K]] struct {
+ 	n, next int
++	traceID int
+ 	keys    [width]K
+ 	values  [width]uint64
+@@ -36,9 +50,12 @@
+ 	p := t.free
+ 	if p != 0 {
++		emit(3, uint64(p))
+ 		t.free = t.pages[p].next
+ 	} else {
+ 		p = t.cursor
++		emit(2, uint64(p))
+ 		t.cursor++
+ 	}
++	t.pages[p].traceID = p
+ 	t.pages[p].n, t.pages[p].next = 0, 0
+ 	return p
+@@ -46,4 +63,5 @@
+
+ func (t *tree[K]) recycle(p int) {
++	emit(4, uint64(p))
+ 	t.pages[p].next = t.free
+ 	t.free = p
+@@ -75,5 +93,10 @@
+ 	}
+ 	if branch && lo > 0 {
+-		return lo - 1
++		lo--
++	}
++	if branch {
++		emit(18, uint64(p.n*64+lo))
++	} else {
++		emit(17, uint64(p.n*64+lo))
+ 	}
+ 	return lo
+@@ -81,4 +104,5 @@
+ func (t *tree[K]) split(id int) int {
+ 	r := t.alloc()
++	emit(6, pair(id, r))
+ 	a, b := &t.pages[id], &t.pages[r]
+ 	copy(b.keys[:], a.keys[width/2:])
+@@ -96,4 +120,5 @@
+ }
+ func (t *tree[K]) get(k K) uint64 {
++	emit(14, 0)
+ 	p := t.leaf(k)
+ 	i := p.find(k, false)
+@@ -104,4 +129,5 @@
+ }
+ func (t *tree[K]) put(k K, v uint64) uint64 {
++	emit(11, v)
+ 	if t.pages[t.root].n == width {
+ 		old := t.root
+@@ -109,4 +135,5 @@
+ 		t.pages[t.root].insert(0, t.pages[old].keys[0], uint64(old))
+ 		t.height++
++		emit(5, uint64(t.height))
+ 	}
+ 	p := &t.pages[t.root]
+@@ -130,4 +157,5 @@
+ 	if i < p.n && p.keys[i] == k {
+ 		old := p.values[i]
++		emit(12, v)
+ 		p.values[i] = v
+ 		return old
+@@ -143,7 +171,9 @@
+ 	if a.n+b.n >= width {
+ 		if i == 0 {
++			emit(8, pair(a.traceID, right))
+ 			a.insert(a.n, b.keys[0], b.values[0])
+ 			b.remove(0)
+ 		} else {
++			emit(9, pair(a.traceID, right))
+ 			a.n--
+ 			b.insert(0, a.keys[a.n], a.values[a.n])
+@@ -151,4 +181,5 @@
+ 		parent.keys[j+1] = b.keys[0]
+ 	} else {
++		emit(10, pair(a.traceID, right))
+ 		copy(a.keys[a.n:], b.keys[:b.n])
+ 		copy(a.values[a.n:], b.values[:b.n])
+@@ -161,4 +192,5 @@
+ }
+ func (t *tree[K]) erase(k K) uint64 {
++	emit(13, 0)
+ 	var path [8]*page[K]
+ 	var slots [8]int
+@@ -195,14 +227,18 @@
+ 		t.recycle(oldRoot)
+ 		t.height--
++		emit(7, uint64(t.height))
+ 	}
+ 	return old
+ }
+ func (t *tree[K]) scan(k K, n int) uint64 {
++	emit(15, uint64(n))
+ 	h := initial
+ 	p := t.leaf(k)
+ 	i := p.find(k, false)
+ 	for {
++		emit(16, pair(p.traceID, i))
+ 		stop := min(p.n, i+n)
+ 		for _, v := range p.values[i:stop] {
++			emit(19, v)
+ 			h = fold(h, v)
+ 		}
+@@ -223,6 +259,8 @@
+ 	limit := n + e
+ 	t := tree[K]{pages: make([]page[K], limit/15+18)}
++	trace = trace[:0]
+ 	out := make([]byte, 0, 56)
+ 	for pass := range 2 {
++		emit(1, 0)
+ 		t.cursor, t.height, t.free = 1, 0, 0
+ 		t.root = t.alloc()
+@@ -241,4 +279,5 @@
+ 		for range count {
+ 			op := word(6 + index)
++			emit(20, uint64(op))
+ 			rank := op & 0x0fffffff
+ 			input.Require(rank < limit)
+@@ -262,5 +301,6 @@
+ 		out = binary.LittleEndian.AppendUint64(out, h)
+ 	}
+-	return binary.LittleEndian.AppendUint64(out, t.scan(makeKey(0), limit))
++	out = binary.LittleEndian.AppendUint64(out, t.scan(makeKey(0), limit))
++	return append(out, trace...)
+ }
+
+--- a/java/Btree.java
++++ b/java/Btree.java
+@@ -5,4 +5,25 @@
+   static final int WIDTH = 32;
+   static final long INITIAL = 0xcbf29ce484222325L;
++
++  // Diagnostic only. Convert arena offsets to the one-based logical page IDs.
++  ByteBuffer trace = ByteBuffer.allocate(65536).order(ByteOrder.LITTLE_ENDIAN);
++
++  static int page(int offset) {
++    Driver.require(offset > 0 && offset % WIDTH == 0 && offset / WIDTH < 65536);
++    return offset / WIDTH;
++  }
++
++  static long pair(int left, int right) {
++    return ((long) page(left) << 16) | page(right);
++  }
++
++  void emit(long tag, long value) {
++    if (trace.remaining() < 16) {
++      ByteBuffer larger = ByteBuffer.allocate(trace.capacity() * 2).order(ByteOrder.LITTLE_ENDIAN);
++      larger.put(trace.flip());
++      trace = larger;
++    }
++    trace.putLong(tag).putLong(value);
++  }
+
+   static long fold(long h, long v) {
+@@ -27,4 +48,5 @@
+   int alloc() {
+     int p = free;
++    emit(p != 0 ? 3 : 2, page(p != 0 ? p : cursor));
+     if (p != 0) free = next[p / WIDTH];
+     else {
+@@ -37,4 +59,5 @@
+
+   void recycle(int p) {
++    emit(4, page(p));
+     next[p / WIDTH] = free;
+     free = p;
+@@ -69,5 +92,7 @@
+       else right = m;
+     }
+-    return branch && left > p ? left - 1 : left;
++    int result = branch && left > p ? left - 1 : left;
++    emit(branch ? 18 : 17, count[p / WIDTH] * 64 + (result - p));
++    return result;
+   }
+
+@@ -86,4 +111,5 @@
+   int split(int p) {
+     int r = alloc();
++    emit(6, pair(p, r));
+     copy(r, p + WIDTH / 2, WIDTH / 2);
+     count[p / WIDTH] = count[r / WIDTH] = WIDTH / 2;
+@@ -100,4 +126,5 @@
+
+   long get(long hi, long lo) {
++    emit(14, 0);
+     int p = leaf(hi, lo), i = find(p, hi, lo, false);
+     return i < p + count[p / WIDTH] && compare(i, hi, lo) == 0 ? values[i] : 0;
+@@ -105,8 +132,10 @@
+
+   long put(long hi, long lo, long value) {
++    emit(11, value);
+     if (count[root / WIDTH] == WIDTH) {
+       int old = root;
+       root = alloc();
+       height++;
++      emit(5, height);
+       copyKey(root, old);
+       values[root] = old;
+@@ -127,4 +156,5 @@
+     if (i < p + count[p / WIDTH] && compare(i, hi, lo) == 0) {
+       long old = values[i];
++      emit(12, value);
+       values[i] = value;
+       return old;
+@@ -140,8 +170,10 @@
+     if (ln + rn >= WIDTH) {
+       if (slot == parent) {
++        emit(8, pair(left, right));
+         copy(left + ln, right, 1);
+         count[left / WIDTH]++;
+         remove(right, right);
+       } else {
++        emit(9, pair(left, right));
+         int last = left + ln - 1;
+         insert(right, right, high == null ? 0 : high[last], low[last], values[last]);
+@@ -150,4 +182,5 @@
+       copyKey(j + 1, right);
+     } else {
++      emit(10, pair(left, right));
+       copy(left + ln, right, rn);
+       count[left / WIDTH] += rn;
+@@ -160,4 +193,5 @@
+
+   long erase(long hi, long lo) {
++    emit(13, 0);
+     int p = root;
+     for (int d = 0; d < height; d++) {
+@@ -185,4 +219,5 @@
+       recycle(prev);
+       height--;
++      emit(7, height);
+     }
+     return old;
+@@ -190,10 +225,15 @@
+
+   long scan(long hi, long lo, int n) {
++    emit(15, n);
+     int p = leaf(hi, lo), i = find(p, hi, lo, false);
+     long h = INITIAL;
+     while (p != 0 && n > 0) {
++      emit(16, ((long) page(p) << 16) | (i - p));
+       int end = Math.min(p + count[p / WIDTH], i + n);
+       n -= end - i;
+-      while (i < end) h = fold(h, values[i++]);
++      while (i < end) {
++        emit(19, values[i]);
++        h = fold(h, values[i++]);
++      }
+       p = next[p / WIDTH];
+       i = p;
+@@ -225,4 +265,5 @@
+     ByteBuffer out = ByteBuffer.allocate(56).order(ByteOrder.LITTLE_ENDIAN);
+     for (int pass = 0; pass < 2; pass++) {
++      tree.emit(1, 0);
+       tree.cursor = WIDTH;
+       tree.free = tree.height = 0;
+@@ -239,4 +280,5 @@
+       for (int j = 0; j < count; j++, index++) {
+         int op = in.getInt(), r = op & 0x0fffffff;
++        tree.emit(20, Integer.toUnsignedLong(op));
+         Driver.require(r < limit);
+         long hi = r >>> 8, lo = tree.suffix(r);
+@@ -253,5 +295,6 @@
+       out.putLong(h);
+     }
+-    return out.putLong(tree.scan(0, 0, limit)).array();
++    out.putLong(tree.scan(0, 0, limit));
++    return ByteBuffer.allocate(56 + tree.trace.position()).put(out.flip()).put(tree.trace.flip()).array();
+   }
+ }
+--- a/js/main.cjs
++++ b/js/main.cjs
+@@ -11,6 +11,17 @@
+ // Page links are numeric slot offsets; keys and values retain all 64 bits.
+ // Only a checked, arena-local child offset is ever converted back to Number.
++// Diagnostic only. Convert flat offsets to the old one-based page numbering.
++function page(offset) {
++  check(offset > 0 && offset % WIDTH === 0 && offset / WIDTH < 65536);
++  return offset / WIDTH;
++}
++function pair(left, right) {
++  return page(left) * 65536 + page(right);
++}
++
+ class Tree {
+   constructor(limit, wide) {
++    this.trace = Buffer.alloc(65536);
++    this.used = 0;
+     const pages = Math.floor(limit / 15) + 18;
+     this.high = wide ? new BigUint64Array(pages * WIDTH) : null;
+@@ -22,5 +33,16 @@
+     this.slots = new Uint32Array(8);
+   }
++  emit(tag, value) {
++    if (this.used === this.trace.length) {
++      const larger = Buffer.alloc(this.trace.length * 2);
++      larger.set(this.trace);
++      this.trace = larger;
++    }
++    this.trace.writeBigUInt64LE(BigInt(tag), this.used);
++    this.trace.writeBigUInt64LE(BigInt(value), this.used + 8);
++    this.used += 16;
++  }
+   reset() {
++    this.emit(1, 0);
+     this.free = this.height = 0;
+     this.cursor = WIDTH;
+@@ -29,4 +51,5 @@
+   alloc() {
+     let p = this.free;
++    this.emit(p ? 3 : 2, page(p || this.cursor));
+     if (p) this.free = this.next[p >>> 5];
+     else {
+@@ -39,4 +62,5 @@
+   }
+   recycle(p) {
++    this.emit(4, page(p));
+     this.next[p >>> 5] = this.free;
+     this.free = p;
+@@ -68,5 +92,7 @@
+       else right = m;
+     }
+-    return branch && left > p ? left - 1 : left;
++    const result = branch && left > p ? left - 1 : left;
++    this.emit(branch ? 18 : 17, this.count[p >>> 5] * 64 + (result - p));
++    return result;
+   }
+   insert(p, i, hi, lo, value) {
+@@ -83,4 +109,5 @@
+   split(p) {
+     const r = this.alloc();
++    this.emit(6, pair(p, r));
+     this.copy(r, p + 16, 16);
+     this.count[p >>> 5] = this.count[r >>> 5] = 16;
+@@ -96,4 +123,5 @@
+   }
+   get(hi, lo) {
++    this.emit(14, 0);
+     const p = this.leaf(hi, lo),
+       i = this.find(p, hi, lo, false);
+@@ -103,4 +131,5 @@
+   }
+   put(hi, lo, v) {
++    this.emit(11, v);
+     if (this.count[this.root >>> 5] === WIDTH) {
+       const old = this.root;
+@@ -110,4 +139,5 @@
+       this.count[this.root >>> 5] = 1;
+       this.height++;
++      this.emit(5, this.height);
+     }
+     let p = this.root;
+@@ -135,4 +165,5 @@
+     if (i < p + this.count[p >>> 5] && this.compare(i, hi, lo) === 0) {
+       const old = this.values[i];
++      this.emit(12, v);
+       this.values[i] = v;
+       return old;
+@@ -149,8 +180,10 @@
+     if (ln + rn >= WIDTH) {
+       if (i === parent) {
++        this.emit(8, pair(l, r));
+         this.copy(l + ln, r, 1);
+         this.count[l >>> 5]++;
+         this.remove(r, r);
+       } else {
++        this.emit(9, pair(l, r));
+         const last = l + ln - 1;
+         this.insert(
+@@ -165,4 +198,5 @@
+       this.key(j + 1, r);
+     } else {
++      this.emit(10, pair(l, r));
+       this.copy(l + ln, r, rn);
+       this.count[l >>> 5] += rn;
+@@ -175,4 +209,5 @@
+
+   erase(hi, lo) {
++    this.emit(13, 0);
+     let p = this.root;
+     for (let d = 0; d < this.height; d++) {
+@@ -206,15 +241,21 @@
+       this.recycle(oldRoot);
+       this.height--;
++      this.emit(7, this.height);
+     }
+     return old;
+   }
+   scan(hi, lo, n) {
++    this.emit(15, n);
+     let p = this.leaf(hi, lo),
+       i = this.find(p, hi, lo, false),
+       h = INITIAL;
+     while (p && n) {
++      this.emit(16, page(p) * 65536 + (i - p));
+       const end = Math.min(p + this.count[p >>> 5], i + n);
+       n -= end - i;
+-      while (i < end) h = fold(h, this.values[i++]);
++      while (i < end) {
++        this.emit(19, this.values[i]);
++        h = fold(h, this.values[i++]);
++      }
+       p = this.next[p >>> 5];
+       i = p;
+@@ -264,4 +305,5 @@
+       const op = data.readUInt32LE(24 + 4 * index),
+         r = op & 0x0fffffff;
++      t.emit(20, op);
+       check(r < limit);
+       const hi = t.high ? BigInt(r >>> 8) : 0n,
+@@ -290,4 +332,4 @@
+   }
+   out.writeBigUInt64LE(t.scan(0n, 0n, limit), 48);
+-  return out;
++  return Buffer.concat([out, t.trace.subarray(0, t.used)]);
+ };

@@ -100,10 +100,13 @@ sources. The following choices matter when interpreting time or RSS:
 | [SQL](09-mini-sql.md) | Build the same indexes, parse and bind statements, execute the 1,024-row vector pipeline, hash joins, aggregation and bounded TopK. JS uses exact 64-bit arithmetic for wide values, including values above 2⁵³. |
 | [Resolver](10-mini-uv.md) | Decode the index, use the same capacity hints and finite-domain conflict resolution, and start each project with fresh solver state. No external package manager. |
 
-An untimed trace of the five new builds at `3a519ec` matched the [native
+The [untimed replay](../results/diagnostics/runtime-v1/) at `c9513a7`
+matched the [native
 CoreMark trace](../results/diagnostics/implementation/wasm-trace.md):
 14,922,339 events (opcode, PC, stack height, frame depth), SHA-256
 `2abd3b3d03814b00e40bc1dd7b18a833bcc892a2e7792ef6621a52fc71030a91`.
 The spec decoder encountered all 172 MVP opcodes; CoreMark executed 56.
-The trace used instrumented copies on macOS arm64, separate from the
-Linux measurements. It tests work alignment, not performance.
+Both B+ tree key widths also matched the 20 event categories on 18 inputs
+(3,305,855 events counting each input once). The traces used instrumented
+copies on macOS arm64, separate from the Linux measurements. They test
+work alignment, not performance.
