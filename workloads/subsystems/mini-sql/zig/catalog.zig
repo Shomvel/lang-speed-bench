@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 pub const A = std.mem.Allocator;
 pub const Text = []const u8;
 pub const List = std.ArrayListUnmanaged;
@@ -134,7 +135,7 @@ pub const Catalog = struct {
             const name = try r.text();
             const rows = try r.int();
             const count = try r.int();
-            if (name.len == 0 or rows == 0 or rows > 1000000 or count == 0 or count > 32 or db.columns.items.len + count > 64) return bad;
+            if (name.len == 0 or rows == 0 or rows > 2000000 or count == 0 or count > 32 or db.columns.items.len + count > 64) return bad;
             for (db.tables.items) |prev| if (std.ascii.eqlIgnoreCase(prev.name, name)) return bad;
             try db.tables.append(a, .{ .name = name, .count = rows });
             for (0..count) |_| {
@@ -146,10 +147,14 @@ pub const Catalog = struct {
                 errdefer col.deinit(a);
                 const bytes = r.data[0 .. rows * 4];
                 r.data = r.data[bytes.len..];
-                for (col.cells, 0..) |*v, i| {
-                    v.* = std.mem.readInt(u32, bytes[i * 4 ..][0..4], .little);
-                    col.high = @max(col.high, v.*);
+                if (comptime builtin.cpu.arch.endian() == .little) {
+                    @memcpy(std.mem.sliceAsBytes(col.cells), bytes);
+                } else {
+                    for (col.cells, 0..) |*v, i| {
+                        v.* = std.mem.readInt(u32, bytes[i * 4 ..][0..4], .little);
+                    }
                 }
+                col.high = std.mem.max(u32, col.cells);
                 if (kind == 1 and col.high >= nd) return bad;
                 if (kind == 2) try col.index.build(a, col.cells, col.high);
                 try db.columns.append(a, col);

@@ -22,7 +22,9 @@ on:
       - workloads/atomic/http/rust/Cargo.lock
       - workloads/**/bench.py
       - workloads/atomic/cdcl-sat/3col60_5_9.rup
-      - workloads/subsystems/mini-uv/snapshot.json.xz
+      - workloads/atomic/cdcl-sat/unsat_proofs.tar.xz
+      - workloads/atomic/raster2d/svg_to_r2d1.py
+      - workloads/subsystems/mini-uv/*.json.xz
       - workloads/subsystems/mini-uv/oracle/*.lock
       - workloads/subsystems/mini-wasm/*.z
       - .github/workflows/image.yml

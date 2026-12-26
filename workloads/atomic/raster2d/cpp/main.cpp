@@ -94,10 +94,12 @@ struct Canvas {
     }
 
     void subdivide(Point a, Point b, Point c, Point d) {
+        const float ax = float(a.x), bx = float(b.x), cx = float(c.x), dx = float(d.x);
+        const float ay = float(a.y), by = float(b.y), cy = float(c.y), dy = float(d.y);
         Point p = a;
         for (int step = 1; step <= 8; ++step) {
             float t = float(step) * 0.125f;
-            Point q{cubic(a.x, b.x, c.x, d.x, t), cubic(a.y, b.y, c.y, d.y, t)};
+            Point q{cubic(ax, bx, cx, dx, t), cubic(ay, by, cy, dy, t)};
             add(p, q);
             p = q;
         }
@@ -139,6 +141,7 @@ struct Canvas {
             link = edges[link - 1].next;
         }
         events.clear();
+        events.reserve(active.size());
         // Retire expired edges in place, keeping live IDs in insertion order.
         const int sy = int(y * 4 + 2);
         size_t keep = 0;
@@ -148,7 +151,7 @@ struct Canvas {
             active[keep++] = id;
             // Quantize X only after the exact, signed intersection calculation.
             int num = (e.x0 + 2) * e.dy + (sy - e.y0) * e.dx;
-            Crossing hit{uint32_t(num / (4 * e.dy)), e.winding};
+            Crossing hit{uint32_t(num) / (uint32_t(e.dy) * 4), e.winding};
             size_t j = events.size();
             events.push_back(hit);
             while (j > 0 && events[j - 1].x > hit.x) {
@@ -164,35 +167,70 @@ struct Canvas {
     void span(uint32_t y, uint32_t begin, uint32_t end) {
         left = std::min(left, begin / 64);
         right = std::max(right, (end + 63) / 64);
-        auto *hits = coverage.data();
-        while (begin < end) {
-            uint32_t x = begin / 4;
-            uint32_t stop = std::min(end, x * 4 + 4);
-            uint32_t index = (x / 16) * 256 + (y % 16) * 16 + x % 16;
-            hits[index] += uint8_t(stop - begin);
-            begin = stop;
+        const uint32_t ty_off = (y % 16) * 16;
+        const uint32_t px0 = begin / 4, rem0 = begin % 4;
+        const uint32_t px1 = end / 4, rem1 = end % 4;
+        if (px0 == px1) {
+            coverage[(px0 / 16) * 256 + ty_off + (px0 % 16)] += uint8_t(end - begin);
+            return;
+        }
+        uint32_t px = px0;
+        if (rem0 != 0) {
+            coverage[(px0 / 16) * 256 + ty_off + (px0 % 16)] += uint8_t(4 - rem0);
+            px = px0 + 1;
+        }
+        std::span<uint8_t> cov(coverage);
+        while (px < px1) {
+            const uint32_t tile = px / 16;
+            const uint32_t tx = px % 16;
+            const uint32_t run = std::min(px1 - px, 16 - tx);
+            for (uint8_t& c : cov.subspan(tile * 256 + ty_off + tx, run)) c += 4;
+            px += run;
+        }
+        if (rem1 != 0) {
+            coverage[(px1 / 16) * 256 + ty_off + (px1 % 16)] += uint8_t(rem1);
         }
     }
 
-    static uint8_t over(uint32_t src, uint32_t dst, uint32_t a) {
-        return uint8_t((src * a + dst * (255 - a) + 127) / 255);
+    // Bit-exact floor((n + 127) / 255) for all n in 0..=65025.
+    static uint8_t div255(uint32_t n) {
+        const uint32_t t = n + 128;
+        return uint8_t((t + (t >> 8)) >> 8);
     }
 
-    void blend_tiles(size_t band, Color color, std::span<uint8_t> frame) {
+    static uint8_t over(uint32_t src, uint32_t dst, uint32_t a) {
+        return div255(src * a + dst * (255 - a));
+    }
+
+    template <bool Opaque>
+    void blend_tiles_impl(size_t band, Color color, std::span<uint8_t> frame) {
         // One band at a time: tile-major coverage, row-major destination.
-        auto *samples = coverage.data();
-        auto *pixels = frame.data();
+        std::span<uint8_t> cov(coverage);
         const size_t stride = width, end = right;
         for (size_t tile = left; tile < end; ++tile) {
             for (size_t y = 0; y < 16; ++y) {
                 const size_t base = tile * 256 + y * 16;
+                std::span<uint8_t, 16> samples = cov.subspan(base).template first<16>();
+                bool any = false;
+                for (uint8_t h : samples) any |= (h != 0);
+                if (!any) continue;
                 const size_t row = ((band * 16 + y) * stride + tile * 16) * 4;
+                std::span<uint8_t, 64> pixels = frame.subspan(row).template first<64>();
                 for (size_t x = 0; x < 16; ++x) {
-                    uint32_t hits = samples[base + x];
+                    uint32_t hits = samples[x];
                     if (!hits) continue;
-                    samples[base + x] = 0;
+                    samples[x] = 0;
+                    const size_t i = 4 * x;
+                    if constexpr (Opaque) {
+                        if (hits == 16) {
+                            pixels[i] = color.r;
+                            pixels[i + 1] = color.g;
+                            pixels[i + 2] = color.b;
+                            pixels[i + 3] = 255;
+                            continue;
+                        }
+                    }
                     uint32_t a = (color.opacity * hits + 8) / 16;
-                    const size_t i = row + 4 * x;
                     pixels[i] = over(color.r, pixels[i], a);
                     pixels[i + 1] = over(color.g, pixels[i + 1], a);
                     pixels[i + 2] = over(color.b, pixels[i + 2], a);
@@ -202,7 +240,14 @@ struct Canvas {
         }
     }
 
+    void blend_tiles(size_t band, Color color, std::span<uint8_t> frame) {
+        if (left >= right) return;
+        if (color.opacity == 255) blend_tiles_impl<true>(band, color, frame);
+        else blend_tiles_impl<false>(band, color, frame);
+    }
+
     void rasterize(Color color, std::span<uint8_t> frame) {
+        if (first >= last) return;
         active.clear();
         left = width / 16;
         right = 0;

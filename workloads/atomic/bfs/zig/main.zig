@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 const Mark = std.atomic.Value(u32);
 const Queue = std.ArrayList(u32);
@@ -14,100 +15,117 @@ const Graph = struct {
     fn size(g: Graph) usize {
         return g.offsets.len - 1;
     }
+    fn degree(g: Graph, v: usize) usize {
+        return g.offsets[v + 1] - g.offsets[v];
+    }
     fn adjacent(g: Graph, v: usize) []const u32 {
         return g.neighbors[g.offsets[v]..g.offsets[v + 1]];
     }
 };
 
 const Batch = struct {
-    found: Queue,
+    found: Queue align(64),
     work: usize = 0,
 };
 
 const Level = struct {
-    allocator: Allocator,
     graph: Graph,
     marks: []Mark,
     frontier: []const u32,
     bits: []const u64,
     depth: u32,
     bottom: bool,
-    threads: usize,
 
-    fn claim(level: Level, v: usize) bool {
+    fn claim(level: Level, comptime parallel: bool, v: usize) bool {
         const cell = &level.marks[v];
         if (cell.load(.monotonic) != 0) return false;
-        if (level.threads == 1) {
+        if (!parallel) {
             cell.store(level.depth, .monotonic);
             return true;
         }
         return cell.cmpxchgStrong(0, level.depth, .monotonic, .monotonic) == null;
     }
 
-    fn bfs_step(level: Level, lane: usize) !Batch {
+    fn top_down(level: Level, comptime parallel: bool, lane: usize, batch: *Batch) !void {
         const g = level.graph;
-        const count = if (level.bottom) g.size() else level.frontier.len;
-        const begin = count * lane / level.threads;
-        const end = count * (lane + 1) / level.threads;
-        var batch = Batch{ .found = try Queue.initCapacity(level.allocator, 256) };
-        errdefer batch.found.deinit();
-        if (level.bottom) {
-            for (begin..end) |v| {
-                if (level.marks[v].load(.monotonic) != 0) continue;
-                for (g.adjacent(v)) |u| {
+        const threads: usize = if (parallel) 4 else 1;
+        const count = level.frontier.len;
+        const begin = count * lane / threads;
+        const end = count * (lane + 1) / threads;
+        var work: usize = 0;
+        for (level.frontier[begin..end]) |u| {
+            for (g.adjacent(u)) |v| {
+                if (level.claim(parallel, v)) {
+                    try batch.found.append(v);
+                    work += g.degree(v);
+                }
+            }
+        }
+        batch.work = work;
+    }
+
+    fn bottom_up(level: Level, comptime parallel: bool, lane: usize, batch: *Batch) !void {
+        const g = level.graph;
+        const threads: usize = if (parallel) 4 else 1;
+        const count = g.size();
+        const begin = count * lane / threads;
+        const end = count * (lane + 1) / threads;
+        if (begin == end) return;
+        var edge_start: usize = g.offsets[begin];
+        for (begin..end) |v| {
+            const edge_end: usize = g.offsets[v + 1];
+            if (level.marks[v].load(.monotonic) == 0) {
+                for (g.neighbors[edge_start..edge_end]) |u| {
                     if ((level.bits[u / 64] >> @truncate(u)) & 1 == 1) {
-                        if (level.claim(v)) try batch.found.append(@intCast(v));
+                        const won = if (parallel)
+                            level.marks[v].cmpxchgStrong(0, level.depth, .monotonic, .monotonic) == null
+                        else blk: {
+                            level.marks[v].store(level.depth, .monotonic);
+                            break :blk true;
+                        };
+                        if (won) try batch.found.append(@intCast(v));
                         break;
                     }
                 }
             }
-        } else {
-            for (level.frontier[begin..end]) |u| {
-                for (g.adjacent(u)) |v| {
-                    if (level.claim(v)) {
-                        try batch.found.append(v);
-                        batch.work += g.adjacent(v).len;
-                    }
-                }
-            }
+            edge_start = edge_end;
         }
-        return batch;
     }
 
-    // Wait for every reader, even if one lane ran out of memory.
-    fn execute(level: *const Level, workers: []Worker, batches: []?Batch) void {
-        for (workers) |*worker| {
-            worker.level = level;
-            worker.start.post();
-        }
-        batches[0] = level.bfs_step(0) catch null;
-        for (workers, 1..) |*worker, lane| {
-            worker.done.wait();
-            batches[lane] = worker.result;
-            worker.result = null;
+    fn bfs_step(level: Level, comptime parallel: bool, lane: usize, batch: *Batch) !void {
+        batch.found.clearRetainingCapacity();
+        batch.work = 0;
+        if (level.bottom) {
+            try level.bottom_up(parallel, lane, batch);
+        } else {
+            try level.top_down(parallel, lane, batch);
         }
     }
 };
 
 const Worker = struct {
-    thread: std.Thread = undefined,
+    thread: std.Thread align(64) = undefined,
     start: std.Thread.Semaphore = .{},
     done: std.Thread.Semaphore = .{},
     level: ?*const Level = null,
-    result: ?Batch = null,
+    batch: *Batch = undefined,
+    failed: bool = false,
 
     fn serve(worker: *Worker, lane: usize) void {
         while (true) {
             worker.start.wait();
             const level = worker.level orelse return;
-            worker.result = level.bfs_step(lane) catch null;
+            worker.failed = false;
+            level.bfs_step(true, lane, worker.batch) catch {
+                worker.failed = true;
+            };
             worker.done.post();
         }
     }
 };
 
-fn bfs_walk(a: Allocator, g: Graph, root: u32, workers: []Worker, out: *std.ArrayList(u8)) !void {
-    const threads = workers.len + 1;
+fn bfs_walk(comptime parallel: bool, a: Allocator, g: Graph, root: u32, workers: []Worker, out: *std.ArrayList(u8)) !void {
+    const threads: usize = if (parallel) 4 else 1;
     const marks = try a.alloc(Mark, g.size());
     defer a.free(marks);
     for (marks) |*cell| cell.* = Mark.init(0);
@@ -119,8 +137,17 @@ fn bfs_walk(a: Allocator, g: Graph, root: u32, workers: []Worker, out: *std.Arra
     defer histogram.deinit();
     const bits = try a.alloc(u64, (g.size() + 63) / 64);
     defer a.free(bits);
+    @memset(bits, 0);
+    var used_bits = false;
+    var batches: [threads]Batch = undefined;
+    var inited: usize = 0;
+    defer for (batches[0..inited]) |*b| b.found.deinit();
+    for (&batches) |*b| {
+        b.* = .{ .found = try Queue.initCapacity(a, 256) };
+        inited += 1;
+    }
     var remaining = g.neighbors.len;
-    var scout = g.adjacent(root).len;
+    var scout = g.degree(root);
     var visited: usize = 0;
     var bottom = false;
     while (frontier.items.len != 0) {
@@ -129,30 +156,41 @@ fn bfs_walk(a: Allocator, g: Graph, root: u32, workers: []Worker, out: *std.Arra
         visited += previous;
         if (scout > remaining / 15) bottom = true;
         if (bottom) {
-            @memset(bits, 0);
+            if (used_bits) @memset(bits, 0);
+            used_bits = true;
             for (frontier.items) |v| bits[v / 64] |= @as(u64, 1) << @truncate(v);
         } else {
             remaining -= scout;
         }
         const level = Level{
-            .allocator = a,
             .graph = g,
             .marks = marks,
             .frontier = frontier.items,
             .bits = bits,
             .depth = @intCast(histogram.items.len + 1),
             .bottom = bottom,
-            .threads = threads,
         };
-        var batches: [4]?Batch = undefined;
-        level.execute(workers, batches[0..threads]);
-        defer for (batches[0..threads]) |slot| {
-            if (slot) |batch| batch.found.deinit();
-        };
+        if (parallel) {
+            for (workers, 1..) |*worker, lane| {
+                worker.level = &level;
+                worker.batch = &batches[lane];
+                worker.start.post();
+            }
+            var oom = false;
+            level.bfs_step(true, 0, &batches[0]) catch {
+                oom = true;
+            };
+            for (workers) |*worker| {
+                worker.done.wait();
+                if (worker.failed) oom = true;
+            }
+            if (oom) return error.OutOfMemory;
+        } else {
+            try level.bfs_step(false, 0, &batches[0]);
+        }
         frontier.clearRetainingCapacity();
         scout = 0;
-        for (batches[0..threads]) |slot| {
-            const batch = slot orelse return error.OutOfMemory;
+        for (&batches) |*batch| {
             try frontier.appendSlice(batch.found.items);
             scout += batch.work;
         }
@@ -185,16 +223,28 @@ pub fn run(a: Allocator, mode: []const u8, input: []const u8) !std.ArrayList(u8)
     defer a.free(offsets);
     const neighbors = try a.alloc(u32, m);
     defer a.free(neighbors);
-    for (0..n + 1) |i| {
-        const p = word(input, 4 + k + i);
-        if (p > m or (i == 0 and p != 0) or (i > 0 and p < offsets[i - 1])) return invalid;
-        offsets[i] = p;
-    }
-    if (offsets[n] != m) return invalid;
-    for (0..m) |i| {
-        const v = word(input, 5 + k + n + i);
-        if (v >= n) return invalid;
-        neighbors[i] = v;
+    if (comptime builtin.cpu.arch.endian() == .little) {
+        @memcpy(std.mem.sliceAsBytes(offsets), input[4 * (4 + k) .. 4 * (5 + k + n)]);
+        if (offsets[0] != 0 or offsets[n] != m) return invalid;
+        for (offsets[0..n], offsets[1..]) |lo, hi| {
+            if (hi < lo) return invalid;
+        }
+        @memcpy(std.mem.sliceAsBytes(neighbors), input[4 * (5 + k + n) ..]);
+        for (neighbors) |v| {
+            if (v >= n) return invalid;
+        }
+    } else {
+        for (0..n + 1) |i| {
+            const p = word(input, 4 + k + i);
+            if (p > m or (i == 0 and p != 0) or (i > 0 and p < offsets[i - 1])) return invalid;
+            offsets[i] = p;
+        }
+        if (offsets[n] != m) return invalid;
+        for (0..m) |i| {
+            const v = word(input, 5 + k + n + i);
+            if (v >= n) return invalid;
+            neighbors[i] = v;
+        }
     }
     const g = Graph{ .offsets = offsets, .neighbors = neighbors };
     var out = std.ArrayList(u8).init(a);
@@ -203,22 +253,27 @@ pub fn run(a: Allocator, mode: []const u8, input: []const u8) !std.ArrayList(u8)
         try out.appendSlice(input[0..16]);
         return out;
     }
-    var pool: [3]Worker = .{ .{}, .{}, .{} };
-    var started: usize = 0;
-    defer for (pool[0..started]) |*worker| {
-        worker.level = null;
-        worker.start.post();
-        worker.thread.join();
-    };
+    const repeats: usize = if (std.mem.eql(u8, mode, "1tx8") or std.mem.eql(u8, mode, "4tx8")) 8 else 1;
     if (parallel) {
+        var pool: [3]Worker = .{ .{}, .{}, .{} };
+        var started: usize = 0;
+        defer for (pool[0..started]) |*worker| {
+            worker.level = null;
+            worker.start.post();
+            worker.thread.join();
+        };
         for (&pool, 1..) |*worker, lane| {
             worker.thread = try std.Thread.spawn(.{}, Worker.serve, .{ worker, lane });
             started += 1;
         }
-    }
-    const repeats: usize = if (std.mem.eql(u8, mode, "1tx8") or std.mem.eql(u8, mode, "4tx8")) 8 else 1;
-    for (0..repeats) |_| {
-        for (0..k) |i| try bfs_walk(a, g, word(input, 4 + i), pool[0..started], &out);
+        for (0..repeats) |_| {
+            for (0..k) |i| try bfs_walk(true, a, g, word(input, 4 + i), pool[0..started], &out);
+        }
+    } else {
+        var empty: [0]Worker = .{};
+        for (0..repeats) |_| {
+            for (0..k) |i| try bfs_walk(false, a, g, word(input, 4 + i), &empty, &out);
+        }
     }
     return out;
 }

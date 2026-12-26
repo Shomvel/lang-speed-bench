@@ -126,10 +126,11 @@ void open_block(Checker &c, Store &s, uint64_t kind, uint64_t result) {
     uint64_t label_id = s.labels.size();
     uint64_t target = s.code.size();
     uint64_t height = c.types.size();
-    s.labels.push_back(Label{target, height, (kind == 3 ? 0 : result)});
+    s.labels.push_back(Label{static_cast<uint32_t>(target), static_cast<uint32_t>(height),
+                             static_cast<uint8_t>(kind == 3 ? 0 : result)});
     c.control.push_back(Control{kind, label_id, target, result, height, false});
     if (kind == 4) {
-        s.code.push_back(Instruction{4, 0, 0});
+        s.code.push_back(Instruction{0, 0, 4});
     }
 }
 
@@ -148,7 +149,7 @@ bool close_block(Checker &c, Store &s, uint64_t opcode) {
             return false;
         }
         s.code[frame.branch].arg = (pos + 1);
-        s.code.push_back(Instruction{5, 0, 0});
+        s.code.push_back(Instruction{0, 0, 5});
         c.control[idx] = Control{5, frame.label_id, pos, frame.result, frame.height, false};
         return true;
     }
@@ -159,10 +160,10 @@ bool close_block(Checker &c, Store &s, uint64_t opcode) {
         s.code[frame.branch].arg = pos;
     }
     if (frame.kind != 3) {
-        s.labels[frame.label_id].dest = pos;
+        s.labels[frame.label_id].dest = static_cast<uint32_t>(pos);
     }
     if (frame.kind == 0) {
-        s.code.push_back(Instruction{15, 0, 0});
+        s.code.push_back(Instruction{0, 0, 15});
     }
     c.control.resize(idx);
     if (frame.result != 0) {
@@ -219,7 +220,8 @@ bool branch(std::span<const uint8_t> src, Reader &rd, Store &s, Checker &c, uint
     } else {
         diverge(c);
     }
-    s.code.push_back(Instruction{opcode, (opcode == 14 ? first : label_id), n});
+    s.code.push_back(Instruction{(opcode == 14 ? first : label_id), static_cast<uint32_t>(n),
+                                 static_cast<uint8_t>(opcode)});
     return true;
 }
 
@@ -248,8 +250,8 @@ bool lower_body(std::span<const uint8_t> src, Reader &rd, Store &s, Checker &c, 
             c.locals.push_back(ty);
         }
     }
-    s.funcs[fid].nlocals = c.locals.size();
-    s.funcs[fid].entry = s.code.size();
+    s.funcs[fid].nlocals = static_cast<uint32_t>(c.locals.size());
+    s.funcs[fid].entry = static_cast<uint32_t>(s.code.size());
     open_block(c, s, 0, sig.result);
     while (c.control.size() > 0) {
         uint64_t opcode = next_byte(src, rd);
@@ -382,7 +384,8 @@ bool lower_body(std::span<const uint8_t> src, Reader &rd, Store &s, Checker &c, 
             }
             c.types.push_back((shape & 255));
         }
-        s.code.push_back(Instruction{opcode, arg, aux});
+        s.code.push_back(
+            Instruction{arg, static_cast<uint32_t>(aux), static_cast<uint8_t>(opcode)});
     }
     return complete(rd);
 }

@@ -36,12 +36,22 @@ fn Reader.point(mut r: Reader, src: [u8], w: u32, h: u32) -> Option<Point> {
 fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 
 // Eight equal pieces keep all three interpolation levels exact in f32.
-fn cubic(a: i32, b: i32, c: i32, d: i32, t: f32) -> i32 {
-    let ab = lerp(a.to_f32(), b.to_f32(), t)
-    let bc = lerp(b.to_f32(), c.to_f32(), t)
-    let cd = lerp(c.to_f32(), d.to_f32(), t)
+fn cubic(a: f32, b: f32, c: f32, d: f32, t: f32) -> i32 {
+    let ab = lerp(a, b, t)
+    let bc = lerp(b, c, t)
+    let cd = lerp(c, d, t)
     let half: f32 = 0.5
     (lerp(lerp(ab, bc, t), lerp(bc, cd, t), t) + half).to_i32()
+}
+
+// Bit-exact floor((n + 127) / 255) for all n in 0..=65025.
+fn div255(n: u32) -> u8 {
+    let t = n + 128
+    ((t + (t >> 8)) >> 8).to_u8()
+}
+
+fn over(src: u8, dst: u8, a: u32) -> u8 {
+    div255(src.to_u32() * a + dst.to_u32() * (255 - a))
 }
 
 @derive(Copy)
@@ -94,13 +104,21 @@ fn Canvas.add(mut s: Canvas, p: Point, q: Point) {
 }
 
 fn Canvas.subdivide(mut s: Canvas, a: Point, b: Point, c: Point, d: Point) {
+    let ax = a.x.to_f32()
+    let bx = b.x.to_f32()
+    let cx = c.x.to_f32()
+    let dx = d.x.to_f32()
+    let ay = a.y.to_f32()
+    let by = b.y.to_f32()
+    let cy = c.y.to_f32()
+    let dy = d.y.to_f32()
     let p = a
     let eighth: f32 = 0.125
     for step in 1u32..9u32 {
         let t = step.to_f32() * eighth
         let q = Point {
-            x: cubic(a.x, b.x, c.x, d.x, t),
-            y: cubic(a.y, b.y, c.y, d.y, t),
+            x: cubic(ax, bx, cx, dx, t),
+            y: cubic(ay, by, cy, dy, t),
         }
         s.add(p, q)
         p = q
@@ -152,7 +170,7 @@ fn Canvas.crossings(mut s: Canvas, y: u32) {
         keep += 1
         // Quantize X after the exact signed intersection calculation.
         let num = (e.x0 + 2) * e.dy + (sy - e.y0) * e.dx
-        let hit = Crossing { x: (num / (4 * e.dy)).to_u32(), winding: e.winding }
+        let hit = Crossing { x: num.to_u32() / (e.dy.to_u32() * 4), winding: e.winding }
         let j = s.events.len()
         s.events.push(hit)
         while j > 0 && s.events[j - 1].x > hit.x {
@@ -164,24 +182,66 @@ fn Canvas.crossings(mut s: Canvas, y: u32) {
     s.active.truncate(keep)
 }
 
+fn add_full_span(mut seg: [u8]) {
+    for i in 0..seg.len() { seg[i] += 4u8 }
+}
+
 fn Canvas.span(mut s: Canvas, y: u32, start: u32, stop: u32) {
     if start / 64 < s.left { s.left = start / 64 }
     if (stop + 63) / 64 > s.right { s.right = (stop + 63) / 64 }
-    let pos = start
-    while pos < stop {
-        let x = pos / 4
-        let next = if stop < x * 4 + 4 { stop } else { x * 4 + 4 }
-        let i = ((x / 16) * 256 + (y % 16) * 16 + x % 16).to_u64()
-        s.coverage[i] += (next - pos).to_u8()
-        pos = next
+    let ty_off = ((y % 16) * 16).to_u64()
+    let px0 = start / 4
+    let rem0 = start % 4
+    let px1 = stop / 4
+    let rem1 = stop % 4
+    if px0 == px1 {
+        let idx = (px0 / 16).to_u64() * 256 + ty_off + (px0 % 16).to_u64()
+        s.coverage[idx] += (stop - start).to_u8()
+        return
+    }
+    let px = px0
+    if rem0 != 0 {
+        let idx = (px0 / 16).to_u64() * 256 + ty_off + (px0 % 16).to_u64()
+        s.coverage[idx] += (4 - rem0).to_u8()
+        px = px0 + 1
+    }
+    while px < px1 {
+        let tile = (px / 16).to_u64()
+        let tx = (px % 16).to_u64()
+        let rem = (px1 - px).to_u64()
+        let run = if rem < 16 - tx { rem } else { 16 - tx }
+        let base = tile * 256 + ty_off + tx
+        add_full_span(mut s.coverage[base..base + run])
+        px += run.to_u32()
+    }
+    if rem1 != 0 {
+        let idx = (px1 / 16).to_u64() * 256 + ty_off + (px1 % 16).to_u64()
+        s.coverage[idx] += rem1.to_u8()
     }
 }
 
-fn over(src: u8, dst: u8, a: u32) -> u8 {
-    ((src.to_u32() * a + dst.to_u32() * (255 - a) + 127) / 255).to_u8()
+fn blend_row_opaque(mut samples: [u8], mut pixels: [u8], color: Color) {
+    for x in 0u64..16u64 {
+        let hits = samples[x]
+        if hits == 0 { continue }
+        samples[x] = 0
+        let i = x * 4
+        if hits == 16 {
+            pixels[i] = color.r
+            pixels[i + 1] = color.g
+            pixels[i + 2] = color.b
+            pixels[i + 3] = 255u8
+            continue
+        }
+        let alpha = (255u32 * hits.to_u32() + 8) / 16
+        pixels[i] = over(color.r, pixels[i], alpha)
+        pixels[i + 1] = over(color.g, pixels[i + 1], alpha)
+        pixels[i + 2] = over(color.b, pixels[i + 2], alpha)
+        pixels[i + 3] = over(255, pixels[i + 3], alpha)
+    }
 }
 
-fn blend_row(mut samples: [u8], mut pixels: [u8], color: Color) {
+fn blend_row_alpha(mut samples: [u8], mut pixels: [u8], color: Color) {
     for x in 0u64..16u64 {
         let hits = samples[x]
         if hits == 0 { continue }
@@ -195,14 +255,35 @@ fn blend_row(mut samples: [u8], mut pixels: [u8], color: Color) {
     }
 }
 
+fn row_empty(cov: [u8], base: u64) -> bool {
+    let w0 = std.bytes.load_u32_le(cov, base)
+    let w1 = std.bytes.load_u32_le(cov, base + 4)
+    let w2 = std.bytes.load_u32_le(cov, base + 8)
+    let w3 = std.bytes.load_u32_le(cov, base + 12)
+    (w0 | w1 | w2 | w3) == 0
+}
+
 fn Canvas.blend_tiles(mut s: Canvas, band: u32, color: Color, mut frame: Vec<u8>) {
     if s.left >= s.right { return }
     // Tile-major coverage; row-major output, including partial final bands.
-    for tile in s.left.to_u64()..s.right.to_u64() {
-        for y in 0u64..16u64 {
-            let base = tile * 256 + y * 16
-            let row = ((band.to_u64() * 16 + y) * s.width.to_u64() + tile * 16) * 4
-            blend_row(mut s.coverage[base..base+16], mut frame[row..row+64], color)
+    let stride = s.width.to_u64()
+    if color.opacity == 255u8 {
+        for tile in s.left.to_u64()..s.right.to_u64() {
+            for y in 0u64..16u64 {
+                let base = tile * 256 + y * 16
+                if row_empty(s.coverage, base) { continue }
+                let row = ((band.to_u64() * 16 + y) * stride + tile * 16) * 4
+                blend_row_opaque(mut s.coverage[base..base + 16], mut frame[row..row + 64], color)
+            }
+        }
+    } else {
+        for tile in s.left.to_u64()..s.right.to_u64() {
+            for y in 0u64..16u64 {
+                let base = tile * 256 + y * 16
+                if row_empty(s.coverage, base) { continue }
+                let row = ((band.to_u64() * 16 + y) * stride + tile * 16) * 4
+                blend_row_alpha(mut s.coverage[base..base + 16], mut frame[row..row + 64], color)
+            }
         }
     }
 }

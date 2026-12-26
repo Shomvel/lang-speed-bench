@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 
 from harness.export import rotations
-from harness.report import (BFS_ROUNDS, POLICY, V1, bfs_costs, bfs_schedule, bfs_summary,
+from harness.report import (BFS_ROUNDS, POLICY, V1, V2, V3, bfs_costs, bfs_schedule, bfs_summary,
                             compare, markdown, orders, summarize, variable)
 
 
@@ -116,7 +116,17 @@ class PairedMeasurements(unittest.TestCase):
                      probe_cpus_ns=dict.fromkeys("0123", 1000)) for _ in range(25)]
         baseline = [dict(r, p99_us=300 + 12*i, probe_cpus_ns={**r["probe_cpus_ns"], "3": 1000 + 8*i})
                     for i, r in enumerate(rows)]
-        self.assertCountEqual(compare(rows, baseline, "rps")["flags"], ["probe", "tail"])
+        # Historical paired-v2/v3 withhold throughput on tail jitter.
+        self.assertCountEqual(compare(rows, baseline, "rps", policy=V2)["flags"], ["probe", "tail"])
+        self.assertCountEqual(compare(rows, baseline, "rps", policy=V3)["flags"], ["probe", "tail"])
+        # paired-v4 decouples tail jitter into latency_flags so stable RPS stays scored.
+        v4 = compare(rows, baseline, "rps", policy=POLICY)
+        self.assertEqual(v4["flags"], ["probe"])
+        self.assertEqual(v4["latency_flags"], ["tail"])
+        clean_base = [dict(r, p99_us=300 + 12*i) for i, r in enumerate(rows)]
+        v4_clean = compare(rows, clean_base, "rps", policy=POLICY)
+        self.assertEqual(v4_clean["flags"], [])
+        self.assertEqual(v4_clean["latency_flags"], ["tail"])
 
     def test_short_process_is_measured_but_not_ranked(self):
         rows = [dict(case="sat", variant=v, round=i, position=j, wall_s=.003, probe_cpus_ns={"2": 1000})

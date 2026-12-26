@@ -1,6 +1,5 @@
 #pragma once
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -10,13 +9,13 @@ using std::size_t;
 using std::string_view;
 
 struct Version {
-    std::array<uint32_t, 3> parts{};
+    uint32_t major = 0, minor = 0, patch = 0;
     auto operator<=>(const Version &) const = default;
 
     // Components are unsigned; this projection has at most eight digits each.
     bool parse(string_view text, size_t &n) {
         n = 0;
-        parts = {};
+        uint32_t parts[3] = {0, 0, 0};
         for (;;) {
             size_t i = text.find('.');
             auto field = text.substr(0, i);
@@ -29,8 +28,12 @@ struct Version {
                 parts[n] = parts[n] * 10 + uint32_t(c - '0');
             }
             ++n;
-            if (i == string_view::npos)
+            if (i == string_view::npos) {
+                major = parts[0];
+                minor = parts[1];
+                patch = parts[2];
                 return true;
+            }
             text.remove_prefix(i + 1);
         }
     }
@@ -39,16 +42,16 @@ struct Version {
         return parse(text, n) && n == 3;
     }
     Version after(size_t i) const {
-        Version v = *this;
-        ++v.parts[i];
-        while (++i < 3)
-            v.parts[i] = 0;
-        return v;
+        if (i == 0)
+            return {major + 1, 0, 0};
+        if (i == 1)
+            return {major, minor + 1, 0};
+        return {major, minor, patch + 1};
     }
 };
 
 struct Interval {
-    Version lo{}, hi{{100000000, 0, 0}};
+    Version lo{}, hi{100000000, 0, 0};
     bool contains(Version v) const { return v >= lo && v < hi; }
 
     // Intersect each comparator with the running half-open interval.
@@ -69,7 +72,7 @@ struct Interval {
             if (!v.parse(part.substr(split), n))
                 return false;
             if (op.empty() || op == "^") {
-                size_t stable = v.parts[0] || n == 1 ? 0 : v.parts[1] || n == 2 ? 1 : 2;
+                size_t stable = v.major || n == 1 ? 0 : v.minor || n == 2 ? 1 : 2;
                 lo = std::max(lo, v);
                 hi = std::min(hi, v.after(stable));
             } else if (op == "~") {

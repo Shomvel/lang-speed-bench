@@ -2,10 +2,10 @@
 #include "trail.hpp"
 namespace mini_uv {
 class Ready {
-    vector<size_t> heap;
+    vector<uint32_t> heap;
 
   public:
-    void push(size_t p) {
+    void push(uint32_t p) {
         size_t i = heap.size();
         heap.push_back(p);
         while (i) {
@@ -17,10 +17,11 @@ class Ready {
         }
         heap[i] = p;
     }
-    size_t pop() {
+    uint32_t pop() {
         if (heap.empty())
             return none;
-        size_t result = heap.front(), last = heap.back(), i = 0;
+        uint32_t result = heap.front(), last = heap.back();
+        size_t i = 0;
         heap.pop_back();
         if (!heap.empty()) {
             while (i * 2 + 1 < heap.size()) {
@@ -39,21 +40,21 @@ class Ready {
 };
 
 struct Dependent {
-    size_t pkg, next;
+    uint32_t pkg, next;
 };
 struct Plan {
-    vector<size_t> selected, order;
+    vector<uint32_t> selected, order;
 
     // Traverse only reachable versions; a rolled-back candidate is not a
     // package. Store reverse edges for Kahn ordering with name tie breaking.
     bool build(const Index &db, const Trail &trail, Span roots) {
         auto n = db.packages.size();
         selected.assign(n, none);
-        vector<size_t> head(n, none), waiting(n), visit;
+        vector<uint32_t> head(n, none), waiting(n), visit;
         vector<Dependent> links;
         Ready ready;
         size_t count = 0;
-        for (size_t i = roots.start; i < roots.end; ++i) {
+        for (uint32_t i = roots.start; i < roots.end; ++i) {
             auto edge = db.edges[i];
             if (!(edge.allowed & trail.domains[edge.pkg]))
                 return false;
@@ -70,13 +71,13 @@ struct Plan {
             selected[p] = db.packages[p].releases.start + trail.highest(p);
             ++count;
             auto deps = db.releases[selected[p]].edges;
-            for (size_t i = deps.start; i < deps.end; ++i) {
+            for (uint32_t i = deps.start; i < deps.end; ++i) {
                 auto edge = db.edges[i];
                 auto q = edge.pkg;
                 if (!(edge.allowed & trail.domains[q]))
                     return false;
                 links.push_back({p, head[q]});
-                head[q] = links.size() - 1;
+                head[q] = uint32_t(links.size() - 1);
                 ++waiting[p];
                 visit.push_back(q);
             }

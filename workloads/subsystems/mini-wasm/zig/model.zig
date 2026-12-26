@@ -1,5 +1,7 @@
 const std = @import("std");
 
+pub const List = std.ArrayListUnmanaged;
+
 pub const Reader = struct {
     p: usize,
     limit: usize,
@@ -18,17 +20,17 @@ pub const Signature = struct {
 };
 
 pub const Function = struct {
-    signature: usize,
-    entry: usize,
-    nlocals: usize,
-    mem: usize,
-    table: usize,
+    signature: u32,
+    entry: u32,
+    nlocals: u32,
+    mem: u32,
+    table: u32,
 };
 
 pub const GlobalSlot = struct {
     ty: usize,
     writable: usize,
-    bits: usize,
+    bits: u64,
 };
 
 pub const Region = struct {
@@ -57,15 +59,15 @@ pub const Chunk = struct {
 };
 
 pub const Instruction = struct {
-    opcode: usize,
-    arg: usize,
-    aux: usize,
+    arg: u64,
+    aux: u32,
+    opcode: u8,
 };
 
 pub const Label = struct {
-    dest: usize,
-    height: usize,
-    result: usize,
+    dest: u32,
+    height: u32,
+    result: u8,
 };
 
 pub const Control = struct {
@@ -78,14 +80,14 @@ pub const Control = struct {
 };
 
 pub const Frame = struct {
-    pc: usize,
-    base: usize,
-    fid: usize,
+    pc: u32,
+    base: u32,
+    fid: u32,
 };
 
 pub const Value = struct {
     ty: usize,
-    bits: usize,
+    bits: u64,
 };
 
 pub const Module = struct {
@@ -105,35 +107,66 @@ pub const Module = struct {
 };
 
 pub const Store = struct {
-    signatures: std.ArrayList(Signature),
-    params: std.ArrayList(usize),
-    funcs: std.ArrayList(Function),
-    fnmap: std.ArrayList(usize),
-    globals: std.ArrayList(GlobalSlot),
-    glmap: std.ArrayList(usize),
-    tables: std.ArrayList(Region),
-    elements: std.ArrayList(usize),
-    memories: std.ArrayList(Region),
-    bytes: std.ArrayList(u8),
-    exports: std.ArrayList(Export),
-    bindings: std.ArrayList(Binding),
-    chunks: std.ArrayList(Chunk),
-    init_elems: std.ArrayList(usize),
-    code: std.ArrayList(Instruction),
-    labels: std.ArrayList(Label),
-    jumps: std.ArrayList(usize),
+    signatures: List(Signature) = .{},
+    params: List(usize) = .{},
+    funcs: List(Function) = .{},
+    fnmap: List(usize) = .{},
+    globals: List(GlobalSlot) = .{},
+    glmap: List(usize) = .{},
+    tables: List(Region) = .{},
+    elements: List(usize) = .{},
+    memories: List(Region) = .{},
+    bytes: List(u8) = .{},
+    exports: List(Export) = .{},
+    bindings: List(Binding) = .{},
+    chunks: List(Chunk) = .{},
+    init_elems: List(usize) = .{},
+    code: List(Instruction) = .{},
+    labels: List(Label) = .{},
+    jumps: List(usize) = .{},
+
+    pub fn deinit(self: *Store, a: std.mem.Allocator) void {
+        self.signatures.deinit(a);
+        self.params.deinit(a);
+        self.funcs.deinit(a);
+        self.fnmap.deinit(a);
+        self.globals.deinit(a);
+        self.glmap.deinit(a);
+        self.tables.deinit(a);
+        self.elements.deinit(a);
+        self.memories.deinit(a);
+        self.bytes.deinit(a);
+        self.exports.deinit(a);
+        self.bindings.deinit(a);
+        self.chunks.deinit(a);
+        self.init_elems.deinit(a);
+        self.code.deinit(a);
+        self.labels.deinit(a);
+        self.jumps.deinit(a);
+    }
 };
 
 pub const Checker = struct {
-    types: std.ArrayList(usize),
-    control: std.ArrayList(Control),
-    locals: std.ArrayList(usize),
+    types: List(usize) = .{},
+    control: List(Control) = .{},
+    locals: List(usize) = .{},
+
+    pub fn deinit(self: *Checker, a: std.mem.Allocator) void {
+        self.types.deinit(a);
+        self.control.deinit(a);
+        self.locals.deinit(a);
+    }
 };
 
 pub const Machine = struct {
-    stack: std.ArrayList(usize),
-    frames: std.ArrayList(Frame),
-    result: Value,
+    stack: List(u64) = .{},
+    frames: List(Frame) = .{},
+    result: Value = .{ .ty = 0, .bits = 0 },
+
+    pub fn deinit(self: *Machine, a: std.mem.Allocator) void {
+        self.stack.deinit(a);
+        self.frames.deinit(a);
+    }
 };
 
 pub fn reset_store(s: *Store) void {
@@ -156,8 +189,8 @@ pub fn reset_store(s: *Store) void {
     s.jumps.clearRetainingCapacity();
 }
 
-pub fn grow_bytes(bytes: *std.ArrayList(u8), size: usize) void {
+pub fn grow_bytes(a: std.mem.Allocator, bytes: *List(u8), size: usize) void {
     const from = bytes.items.len;
-    bytes.resize(size) catch @panic("allocation failed");
+    bytes.resize(a, size) catch @panic("allocation failed");
     @memset(bytes.items[from..], 0);
 }

@@ -31,8 +31,16 @@ def split(path, scratch):
     return parts
 
 
+TIMED_SINGLE = {
+    ("access.ndjson", "name"),
+    ("access.ndjson", "compact"),
+}
+
+
 def check(root, scratch, gate):
     cases = []
+    batch_files = [*DOCUMENTS, "entries.json"]
+    batch_outputs = {}
     for file in ["access.ndjson", "mixed.ndjson", "entries.json", *DOCUMENTS]:
         path = root / "jq" / file
         shards = split(path, scratch) if file.endswith(".ndjson") else []
@@ -41,13 +49,23 @@ def check(root, scratch, gate):
             modes.append("entries")
         for mode in modes:
             output = oracle(mode, path)
+            if mode == "compact" and file in batch_files:
+                batch_outputs[file] = output
             name = f"jq/{path.stem}/{mode}"
             gate("jq", mode, [path], output)
-            cases.append(dict(name=name + "/1t", slug="jq", cores=1, mode=mode, paths=[path]))
+            timed = (file, mode) in TIMED_SINGLE
+            if timed:
+                cases.append(dict(name=name + "/1t", slug="jq", cores=1, mode=mode, paths=[path]))
             if shards:
                 gate("jq", mode, [path], output, cores=4, shards=shards)
-                cases.append(dict(name=name + "/4t", slug="jq", cores=4, mode=mode,
-                                  paths=[path], shards=shards))
+                if timed:
+                    cases.append(dict(name=name + "/4t", slug="jq", cores=4, mode=mode,
+                                      paths=[path], shards=shards))
+    batch_paths = [root / "jq" / f for f in batch_files]
+    batch_expected = b"".join(batch_outputs[f] for f in batch_files)
+    gate("jq", "compact", batch_paths, batch_expected)
+    cases.append(dict(name="jq/corpus-batch/compact/1t", slug="jq", cores=1, mode="compact",
+                      paths=batch_paths))
     edge = scratch / "edges.json"
     edge.write_bytes(b"[" * 256 + b"0" + b"]" * 256 + b'\n{"a":[false,{},[],null],"\\u0062":"\\/\\uD834\\uDD1E"}\n')
     gate("jq", "compact", [edge], oracle("compact", edge))

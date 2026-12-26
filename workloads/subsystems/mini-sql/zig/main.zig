@@ -9,15 +9,18 @@ fn sql_execute(a: cat.A, db: *const cat.Catalog, q: *const Query, p: *Plan, b: *
     for (p.joins.items) |*j| try vec.sql_build(a, db, &p.scans[j.table], j, b);
     var groups = Groups{};
     defer groups.deinit(a);
-    try groups.init(a, p);
+    try groups.init(a, p, q);
     const scan = &p.scans[p.base];
     var i = scan.first;
     while (i < scan.after) : (i += cat.width) {
         vec.sql_scan(db, scan, i, b);
-        for (p.joins.items) |*j| vec.sql_probe(db, j, b);
+        for (p.joins.items) |*j| {
+            if (b.n == 0) break;
+            vec.sql_probe(db, j, b);
+        }
         if (b.n == 0) continue;
         for (q.fields.items, 0..) |*f, k| try vec.sql_evaluate(db, f, k, b);
-        try groups.sql_aggregate(a, p, q, b);
+        try groups.sql_aggregate(a, p, b);
     }
     try groups.render(a, db, p, q, out);
 }

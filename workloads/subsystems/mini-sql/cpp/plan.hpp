@@ -5,7 +5,7 @@ namespace mini_sql {
 struct Filter {
     Id column;
     Test op;
-    Cell value;
+    Id value;
     Text part;
 };
 
@@ -85,8 +85,9 @@ struct Plan {
                 return true;
             }
             if (p.op != Test::eq) return false;
-            value = 0;
-            while (value < Cell(db.dict.size()) && db.dict[value] != text) ++value;
+            auto it = std::lower_bound(db.dict.begin(), db.dict.end(), text);
+            value = (it != db.dict.end() && *it == text) ? Cell(it - db.dict.begin())
+                                                          : Cell(db.dict.size());
         } else if (p.op == Test::contains) return false;
         if (c.kind == 2 && (s.index < 0 || s.index == int(id))) {
             s.index = int(id);
@@ -95,7 +96,7 @@ struct Plan {
             if (p.op == Test::eq || p.op == Test::lt || p.op == Test::le)
                 s.after = std::min(s.after, c.index.seek(c.cells, value + (p.op != Test::lt)));
         } else {
-            s.filters.push_back({id, p.op, value, {}});
+            s.filters.push_back({id, p.op, Id(value), {}});
         }
         return true;
     }

@@ -3,7 +3,7 @@ use super::{
     plan::Plan,
     syntax::Agg,
     vectors::{bucket, hash_next, Batch},
-    Cell, Result, MAX_FIELDS,
+    Cell, Result, MAX_FIELDS, WIDTH,
 };
 use std::io::Write;
 
@@ -16,12 +16,25 @@ struct Group {
 pub struct Groups {
     rows: Vec<Group>,
     slots: Vec<u32>,
+    sum_fields: Vec<usize>,
+    count_fields: Vec<usize>,
 }
 impl Groups {
     pub fn new(p: &Plan) -> Self {
+        let mut sum_fields = Vec::new();
+        let mut count_fields = Vec::new();
+        for (k, f) in p.fields.iter().enumerate() {
+            match f.agg {
+                Agg::Count => count_fields.push(k),
+                Agg::Key => {}
+                Agg::Sum | Agg::Avg => sum_fields.push(k),
+            }
+        }
         let mut this = Self {
             rows: Vec::new(),
             slots: vec![0; 16],
+            sum_fields,
+            count_fields,
         };
         if p.keys.is_empty() {
             this.rows.push(Group::default());
@@ -42,45 +55,160 @@ impl Groups {
         }
     }
 
-    fn lookup(&mut self, p: &Plan, b: &Batch, i: usize) -> &mut Group {
+    fn insert_group(&mut self, p: &Plan, b: &Batch, row_i: usize, hash: u32, mut pos: usize) -> u32 {
         if self.rows.len() * 2 >= self.slots.len() {
             self.grow();
-        }
-        let hash = p.keys.iter().fold(0, |h, &k| hash_next(h, b.results[k][i]));
-        let mask = self.slots.len() - 1;
-        let mut pos = bucket(hash, mask);
-        while self.slots[pos] != 0 {
-            let idx = (self.slots[pos] - 1) as usize;
-            if p.keys
-                .iter()
-                .all(|&k| self.rows[idx].values[k] == b.results[k][i])
-            {
-                return &mut self.rows[idx];
+            let mask = self.slots.len() - 1;
+            pos = bucket(hash, mask);
+            while self.slots[pos] != 0 {
+                pos = (pos + 1) & mask;
             }
-            pos = (pos + 1) & mask;
         }
         let mut g = Group {
             hash,
             ..Group::default()
         };
         for &k in &p.keys {
-            g.values[k] = b.results[k][i];
+            g.values[k] = b.results[k][row_i];
         }
+        let idx = self.rows.len() as u32;
         self.rows.push(g);
-        self.slots[pos] = self.rows.len() as u32;
-        self.rows.last_mut().unwrap()
+        self.slots[pos] = idx + 1;
+        idx
     }
 
     pub fn sql_aggregate(&mut self, p: &Plan, b: &Batch) {
-        for i in 0..b.n {
-            let g = self.lookup(p, b, i);
-            g.count += 1;
-            for ((value, column), f) in g.values.iter_mut().zip(&b.results).zip(&p.fields) {
-                match f.agg {
-                    Agg::Count => *value = g.count.into(),
-                    Agg::Key => (),
-                    _ => *value += column[i],
+        let n = b.n.min(WIDTH);
+        if p.keys.is_empty() {
+            let g = &mut self.rows[0];
+            g.count += n as u32;
+            for &k in &self.sum_fields {
+                let mut acc: Cell = 0;
+                for &val in &b.results[k][..n] {
+                    acc += val;
                 }
+                g.values[k] += acc;
+            }
+            return;
+        }
+
+        let mut group_ids = [0u32; WIDTH];
+        match p.keys.as_slice() {
+            &[k0] => {
+                let r0 = &b.results[k0][..n];
+                for i in 0..n {
+                    let v0 = r0[i];
+                    let hash = v0 as u32;
+                    let mask = self.slots.len() - 1;
+                    let mut pos = bucket(hash, mask);
+                    let idx = loop {
+                        let slot = self.slots[pos];
+                        if slot == 0 {
+                            break self.insert_group(p, b, i, hash, pos);
+                        }
+                        let cand = slot - 1;
+                        if self.rows[cand as usize].values[k0] == v0 {
+                            break cand;
+                        }
+                        pos = (pos + 1) & mask;
+                    };
+                    self.rows[idx as usize].count += 1;
+                    group_ids[i] = idx;
+                }
+            }
+            &[k0, k1] => {
+                let r0 = &b.results[k0][..n];
+                let r1 = &b.results[k1][..n];
+                for i in 0..n {
+                    let v0 = r0[i];
+                    let v1 = r1[i];
+                    let hash = hash_next(v0 as u32, v1);
+                    let mask = self.slots.len() - 1;
+                    let mut pos = bucket(hash, mask);
+                    let idx = loop {
+                        let slot = self.slots[pos];
+                        if slot == 0 {
+                            break self.insert_group(p, b, i, hash, pos);
+                        }
+                        let cand = slot - 1;
+                        let g = &self.rows[cand as usize];
+                        if g.values[k0] == v0 && g.values[k1] == v1 {
+                            break cand;
+                        }
+                        pos = (pos + 1) & mask;
+                    };
+                    self.rows[idx as usize].count += 1;
+                    group_ids[i] = idx;
+                }
+            }
+            &[k0, k1, k2] => {
+                let r0 = &b.results[k0][..n];
+                let r1 = &b.results[k1][..n];
+                let r2 = &b.results[k2][..n];
+                for i in 0..n {
+                    let v0 = r0[i];
+                    let v1 = r1[i];
+                    let v2 = r2[i];
+                    let hash = hash_next(hash_next(v0 as u32, v1), v2);
+                    let mask = self.slots.len() - 1;
+                    let mut pos = bucket(hash, mask);
+                    let idx = loop {
+                        let slot = self.slots[pos];
+                        if slot == 0 {
+                            break self.insert_group(p, b, i, hash, pos);
+                        }
+                        let cand = slot - 1;
+                        let g = &self.rows[cand as usize];
+                        if g.values[k0] == v0 && g.values[k1] == v1 && g.values[k2] == v2 {
+                            break cand;
+                        }
+                        pos = (pos + 1) & mask;
+                    };
+                    self.rows[idx as usize].count += 1;
+                    group_ids[i] = idx;
+                }
+            }
+            keys => {
+                for i in 0..n {
+                    let hash = keys.iter().fold(0, |h, &k| hash_next(h, b.results[k][i]));
+                    let mask = self.slots.len() - 1;
+                    let mut pos = bucket(hash, mask);
+                    let idx = loop {
+                        let slot = self.slots[pos];
+                        if slot == 0 {
+                            break self.insert_group(p, b, i, hash, pos);
+                        }
+                        let cand = slot - 1;
+                        if keys
+                            .iter()
+                            .all(|&k| self.rows[cand as usize].values[k] == b.results[k][i])
+                        {
+                            break cand;
+                        }
+                        pos = (pos + 1) & mask;
+                    };
+                    self.rows[idx as usize].count += 1;
+                    group_ids[i] = idx;
+                }
+            }
+        }
+
+        let gids = &group_ids[..n];
+        for &k in &self.sum_fields {
+            for (&gid, &val) in gids.iter().zip(&b.results[k][..n]) {
+                self.rows[gid as usize].values[k] += val;
+            }
+        }
+    }
+
+    fn materialize_counts(&mut self) {
+        if self.count_fields.is_empty() {
+            return;
+        }
+        for g in &mut self.rows {
+            let c = Cell::from(g.count);
+            for &k in &self.count_fields {
+                g.values[k] = c;
             }
         }
     }
@@ -138,7 +266,8 @@ impl Groups {
         heap
     }
 
-    pub fn render(&self, db: &Catalog, p: &Plan, out: &mut Vec<u8>) -> Result<()> {
+    pub fn render(&mut self, db: &Catalog, p: &Plan, out: &mut Vec<u8>) -> Result<()> {
+        self.materialize_counts();
         for id in self.top_n(p) {
             let g = &self.rows[id as usize];
             for (k, f) in p.fields.iter().enumerate() {

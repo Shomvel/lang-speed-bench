@@ -1,15 +1,24 @@
-#include <string_view>
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace {
 using Bytes = std::span<const uint8_t>;
 
+uint16_t le16(Bytes s, size_t i) {
+    return uint16_t(s[i]) | uint16_t(s[i + 1]) << 8;
+}
+
 uint32_t le32(Bytes s, size_t i) {
-    return s[i] | uint32_t(s[i + 1]) << 8 | uint32_t(s[i + 2]) << 16 | uint32_t(s[i + 3]) << 24;
+    return uint32_t(s[i]) | uint32_t(s[i + 1]) << 8 |
+           uint32_t(s[i + 2]) << 16 | uint32_t(s[i + 3]) << 24;
+}
+
+uint64_t le64(Bytes s, size_t i) {
+    return uint64_t(le32(s, i)) | uint64_t(le32(s, i + 4)) << 32;
 }
 
 struct Bits {
@@ -19,26 +28,58 @@ struct Bits {
     size_t have = 0;
     bool ok = true;
 
-    size_t peek(size_t n) {
-        while (have < n && pos < src.size()) {
-            word |= uint64_t(src[pos++]) << have;
-            have += 8;
+    void refill() {
+        if (pos + 8 <= src.size()) {
+            word |= le64(src, pos) << have;
+            pos += (63 - have) >> 3;
+            have |= 56;
+        } else {
+            while (have < 56 && pos < src.size()) {
+                word |= uint64_t(src[pos++]) << have;
+                have += 8;
+            }
         }
-        // Only peek may see virtual zeroes after the last byte.
-        return word & ((size_t(1) << n) - 1);
     }
-    size_t take(size_t n) {
-        size_t v = peek(n);
-        if (n > have) { ok = false; return 0; }
+    size_t peek_raw(size_t n) const {
+        return size_t(word) & ((size_t(1) << n) - 1);
+    }
+    void drop_raw(size_t n) {
+        if (n > have) {
+            ok = false;
+            have = 0;
+            word = 0;
+            return;
+        }
         word >>= n;
         have -= n;
+    }
+    size_t take_raw(size_t n) {
+        size_t v = peek_raw(n);
+        drop_raw(n);
         return v;
+    }
+    size_t take(size_t n) {
+        if (have < n) refill();
+        return take_raw(n);
+    }
+    void align_and_rewind() {
+        size_t skip = have & 7;
+        word >>= skip;
+        have -= skip;
+        pos -= have >> 3;
+        have = 0;
+        word = 0;
+    }
+    void rewind() {
+        pos -= have >> 3;
+        have &= 7;
     }
 };
 
 struct Huff {
-    // Leaf: (symbol << 8) | length. Branch: (base << 8) | (16 + suffix width).
-    std::vector<uint32_t> table;
+    // Leaf: (symbol << 8) | length. Branch: (secondary_base << 8) | (16 + suffix_width).
+    std::array<uint32_t, 512> primary{};
+    std::vector<uint32_t> secondary;
 
     bool build(std::span<const uint8_t> lengths, bool codes = false) {
         std::array<unsigned, 16> count{}, next{};
@@ -52,117 +93,154 @@ struct Huff {
         }
         if (space && (codes || (space != 32768 && !(space == 16384 && count[1] == 1))))
             return false;
-        table.assign(512, 0);
+        primary.fill(0);
         for (size_t s = 0; s < lengths.size(); ++s) {
             unsigned n = lengths[s];
             if (!n) continue;
             unsigned c = next[n]++, r = 0;
             for (unsigned i = 0; i < n; ++i) { r = r * 2 + (c & 1); c >>= 1; }
             reverse[s] = r;
-            if (n > 9) table[r & 511] = std::max(table[r & 511], n - 9);
+            if (n > 9) primary[r & 511] = std::max(primary[r & 511], n - 9);
         }
-        unsigned end = 512;
-        for (auto &v : table) {
+        uint32_t end = 0;
+        for (auto &v : primary) {
             if (!v) continue;
-            unsigned width = v;
-            v = (end << 8) | (16 + width);
+            uint32_t width = v;
+            v = (end << 8) | (16u + width);
             end += 1u << width;
         }
-        table.resize(end);
+        secondary.assign(end, 0);
         for (unsigned s = 0; s < lengths.size(); ++s) {
             unsigned n = lengths[s];
             if (!n) continue;
-            unsigned idx = reverse[s], base = 0, size = 512;
-            if (n > 9) {
-                unsigned v = table[idx & 511];
-                base = v >> 8;
-                size = 1u << (v & 15);
+            unsigned idx = reverse[s];
+            if (n <= 9) {
+                for (; idx < 512; idx += 1u << n) primary[idx] = (s << 8) | n;
+            } else {
+                unsigned v = primary[idx & 511];
+                unsigned base = v >> 8;
+                unsigned size = 1u << (v & 15);
                 n -= 9;
                 idx >>= 9;
+                for (; idx < size; idx += 1u << n) secondary[base + idx] = (s << 8) | n;
             }
-            for (; idx < size; idx += 1u << n) table[base + idx] = (s << 8) | n;
         }
         return true;
     }
 
     unsigned decode(Bits &b) const {
-        unsigned v = table[b.peek(9)];
+        uint32_t v = primary[b.word & 511];
         if (v & 16) {
-            b.take(9);
-            v = table[(v >> 8) + b.peek(v & 15)];
+            b.drop_raw(9);
+            v = secondary[(v >> 8) + b.peek_raw(v & 15)];
         }
         if (!v) b.ok = false;
-        b.take(v & 15);
+        b.drop_raw(v & 15);
         return v >> 8;
     }
 };
 
-bool trees(Bits &b, unsigned kind, Huff &lit, Huff &dist) {
+struct Spec {
+    uint16_t base;
+    uint8_t extra;
+};
+
+constexpr std::array<Spec, 29> LENGTHS = {{
+    {3, 0},   {4, 0},   {5, 0},   {6, 0},   {7, 0},   {8, 0},   {9, 0},   {10, 0},
+    {11, 1},  {13, 1},  {15, 1},  {17, 1},  {19, 2},  {23, 2},  {27, 2},  {31, 2},
+    {35, 3},  {43, 3},  {51, 3},  {59, 3},  {67, 4},  {83, 4},  {99, 4},  {115, 4},
+    {131, 5}, {163, 5}, {195, 5}, {227, 5}, {258, 0},
+}};
+
+constexpr std::array<Spec, 30> DISTANCES = {{
+    {1, 0},     {2, 0},     {3, 0},     {4, 0},     {5, 1},     {7, 1},
+    {9, 2},     {13, 2},    {17, 3},    {25, 3},    {33, 4},    {49, 4},
+    {65, 5},    {97, 5},    {129, 6},   {193, 6},   {257, 7},   {385, 7},
+    {513, 8},   {769, 8},   {1025, 9},  {1537, 9},  {2049, 10}, {3073, 10},
+    {4097, 11}, {6145, 11}, {8193, 12}, {12289, 12},{16385, 13},{24577, 13},
+}};
+
+constexpr std::array<uint32_t, 256> CRC_TABLE = [] {
+    std::array<uint32_t, 256> table{};
+    for (unsigned i = 0; i < 256; ++i) {
+        uint32_t x = i;
+        for (int j = 0; j < 8; ++j) x = (x >> 1) ^ ((x & 1) ? 0xedb88320u : 0);
+        table[i] = x;
+    }
+    return table;
+}();
+
+bool trees(Bits &b, unsigned kind, Huff &lit, Huff &dist, Huff &code) {
     std::array<uint8_t, 320> lens{};
     unsigned nl = 288, nd = 32;
     if (kind == 1) {
         for (unsigned i = 0; i < 288; ++i)
             lens[i] = i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8;
-        std::fill(lens.begin() + 288, lens.end(), 5);
+        std::fill(lens.begin() + 288, lens.end(), uint8_t(5));
     } else {
         static constexpr uint8_t order[] = {16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15};
-        nl = b.take(5) + 257;
-        nd = b.take(5) + 1;
-        unsigned nc = b.take(4) + 4;
+        nl = unsigned(b.take(5)) + 257;
+        nd = unsigned(b.take(5)) + 1;
+        unsigned nc = unsigned(b.take(4)) + 4;
         if (!b.ok || nl > 286 || nd > 30) return false;
         std::array<uint8_t, 19> cl{};
-        for (unsigned i = 0; i < nc; ++i) cl[order[i]] = b.take(3);
-        Huff code;
+        for (unsigned i = 0; i < nc; ++i) cl[order[i]] = uint8_t(b.take(3));
         if (!b.ok || !code.build(cl, true)) return false;
         for (unsigned i = 0; i < nl + nd;) {
+            b.refill();
             unsigned v = code.decode(b), repeat = 1;
             if (!b.ok || (v == 16 && !i)) return false;
-            if (v == 16) { repeat = b.take(2) + 3; v = lens[i - 1]; }
-            else if (v == 17) { repeat = b.take(3) + 3; v = 0; }
-            else if (v == 18) { repeat = b.take(7) + 11; v = 0; }
+            if (v == 16) { repeat = unsigned(b.take_raw(2)) + 3; v = lens[i - 1]; }
+            else if (v == 17) { repeat = unsigned(b.take_raw(3)) + 3; v = 0; }
+            else if (v == 18) { repeat = unsigned(b.take_raw(7)) + 11; v = 0; }
             if (!b.ok || i + repeat > nl + nd) return false;
-            while (repeat--) lens[i++] = v;
+            while (repeat--) lens[i++] = uint8_t(v);
         }
     }
     return lens[256] && lit.build({lens.data(), nl}) && dist.build({lens.data() + nl, nd});
 }
 
 bool inflate_block(Bits &b, const Huff &lit, const Huff &dist, std::span<uint8_t> out, size_t &cursor) {
-    static constexpr unsigned lengths[] = {3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258};
-    static constexpr unsigned distances[] = {1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577};
     size_t pos = cursor;
     for (;;) {
+        b.refill();
         unsigned s = lit.decode(b);
         if (!b.ok) return false;
         if (s < 256) {
-            if (pos == out.size()) return false;
-            out[pos++] = s;
+            if (pos >= out.size()) return false;
+            out[pos++] = uint8_t(s);
             continue;
         }
         if (s == 256) { cursor = pos; return true; }
         if (s > 285) return false;
-        unsigned k = s - 257;
-        unsigned n = lengths[k] + b.take(k < 8 || k == 28 ? 0 : k / 4 - 1);
+        const auto len_spec = LENGTHS[s - 257];
+        size_t n = len_spec.base + b.take_raw(len_spec.extra);
         unsigned d = dist.decode(b);
         if (d > 29) return false;
-        unsigned back = distances[d] + b.take(d < 4 ? 0 : d / 2 - 1);
-        size_t stop = pos + n;
-        if (!b.ok || back > pos || stop > out.size()) return false;
-        // Forward copy is intentional: the source can overlap the destination.
-        for (size_t i = pos; i < stop; ++i) out[i] = out[i - back];
-        pos = stop;
+        const auto dist_spec = DISTANCES[d];
+        size_t back = dist_spec.base + b.take_raw(dist_spec.extra);
+        if (!b.ok || back > pos || n > out.size() - pos) return false;
+        if (back >= n) {
+            std::copy_n(out.data() + (pos - back), n, out.data() + pos);
+        } else if (back == 1) {
+            std::fill_n(out.data() + pos, n, out[pos - 1]);
+        } else {
+            size_t chunk = back;
+            size_t written = 0;
+            while (written < n) {
+                size_t step = std::min(chunk, n - written);
+                std::copy_n(out.data() + (pos - back), step, out.data() + pos + written);
+                written += step;
+                chunk *= 2;
+            }
+        }
+        pos += n;
     }
 }
 
 uint32_t crc32(Bytes bytes) {
-    uint32_t table[256];
-    for (unsigned i = 0; i < 256; ++i) {
-        uint32_t x = i;
-        for (int j = 0; j < 8; ++j) x = (x >> 1) ^ ((x & 1) ? 0xedb88320u : 0);
-        table[i] = x;
-    }
     uint32_t crc = 0xffffffffu;
-    for (auto c : bytes) crc = table[(crc ^ c) & 255] ^ (crc >> 8);
+    for (auto c : bytes) crc = CRC_TABLE[(crc ^ c) & 255] ^ (crc >> 8);
     return ~crc;
 }
 } // namespace
@@ -173,29 +251,32 @@ bool inflate_gzip(std::span<const uint8_t> input, std::vector<uint8_t> &out) {
     if (n > (64u << 20)) return false;
     out.resize(n);
     Bits b{input.subspan(10, input.size() - 18)};
-    Huff lit, dist;
+    Huff lit, dist, code;
     size_t pos = 0;
     bool last;
     do {
-        last = b.take(1);
-        unsigned kind = b.take(2);
+        last = b.take(1) != 0;
+        unsigned kind = unsigned(b.take(2));
         if (!b.ok) return false;
         if (kind == 0) {
-            b.take(b.have % 8);
-            unsigned count = b.take(16);
-            if ((count ^ b.take(16)) != 65535 || !b.ok || b.have != 0 ||
-                count > n - pos || count > b.src.size() - b.pos) return false;
+            b.align_and_rewind();
+            if (b.src.size() - b.pos < 4) return false;
+            size_t count = le16(b.src, b.pos);
+            size_t ncount = le16(b.src, b.pos + 2);
+            b.pos += 4;
+            if ((count ^ ncount) != 65535 || count > n - pos || count > b.src.size() - b.pos)
+                return false;
             std::copy_n(b.src.begin() + b.pos, count, out.begin() + pos);
             b.pos += count;
             pos += count;
-        } else if (kind == 3 || !trees(b, kind, lit, dist) || !inflate_block(b, lit, dist, out, pos)) {
+        } else if (kind == 3 || !trees(b, kind, lit, dist, code) || !inflate_block(b, lit, dist, out, pos)) {
             return false;
         }
     } while (!last);
-    return b.pos == b.src.size() && b.have < 8 && pos == n &&
+    b.rewind();
+    return b.pos == b.src.size() && pos == n &&
            crc32(out) == le32(input, input.size() - 8);
 }
-
 
 bool bench_zlib(std::string_view mode, std::span<const uint8_t> input, std::vector<uint8_t> &out) {
     return mode == "inflate" && inflate_gzip(input, out);

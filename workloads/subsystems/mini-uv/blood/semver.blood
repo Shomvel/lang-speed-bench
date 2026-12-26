@@ -1,19 +1,18 @@
 namespace bench.mini_uv
 
 @derive(Copy)
-struct Version { parts: [u32; 3] = [0u32; 3] }
+struct Version { major: u32 = 0, minor: u32 = 0, patch: u32 = 0 }
 
 fn digits(c: u8) -> bool { c >= 48 && c <= 57 }
 
 fn less(a: Version, b: Version) -> bool {
-    for i in 0u64..3u64 {
-        if a.parts[i] != b.parts[i] { return a.parts[i] < b.parts[i] }
-    }
-    false
+    if a.major != b.major { return a.major < b.major }
+    if a.minor != b.minor { return a.minor < b.minor }
+    a.patch < b.patch
 }
 
 fn prefix(text: [u8], mut v: Version) -> u64 {
-    v = Version {}
+    let parts = [0u32; 3]
     let n = 0u64
     let i = 0u64
     loop {
@@ -21,7 +20,7 @@ fn prefix(text: [u8], mut v: Version) -> u64 {
         let start = i
         while i < text.len() && text[i] != 46 {
             if !digits(text[i]) || i - start >= 8 { return 0 }
-            v.parts[n] = v.parts[n] * 10 + (text[i] - 48).to_u32()
+            parts[n] = parts[n] * 10 + (text[i] - 48).to_u32()
             i += 1
         }
         if start == i || (i - start > 1 && text[start] == 48) { return 0 }
@@ -29,21 +28,20 @@ fn prefix(text: [u8], mut v: Version) -> u64 {
         if i == text.len() { break }
         i += 1
     }
+    v = Version { major: parts[0], minor: parts[1], patch: parts[2] }
     n
 }
 
 fn after(v: Version, idx: u64) -> Version {
-    let w = v
-    w.parts[idx] += 1
-    let i = idx + 1
-    while i < 3 { w.parts[i] = 0; i += 1 }
-    w
+    if idx == 0 { return Version { major: v.major + 1, minor: 0, patch: 0 } }
+    if idx == 1 { return Version { major: v.major, minor: v.minor + 1, patch: 0 } }
+    Version { major: v.major, minor: v.minor, patch: v.patch + 1 }
 }
 
 @derive(Copy)
 struct Interval {
     lo: Version = Version {},
-    hi: Version = Version { parts: [100000000u32, 0u32, 0u32] },
+    hi: Version = Version { major: 100000000u32, minor: 0u32, patch: 0u32 },
 }
 
 fn Interval.lower(mut iv: Interval, v: Version) {
@@ -69,8 +67,8 @@ fn interval(req: [u8], mut iv: Interval) -> bool {
         let n = prefix(req[i..stop], mut v)
         if n == 0 { return false }
         if op.len() == 0 || std.bytes.eq(op, b"^") {
-            let stable = if v.parts[0] != 0 || n == 1 { 0u64 }
-                else if v.parts[1] != 0 || n == 2 { 1u64 } else { 2u64 }
+            let stable = if v.major != 0 || n == 1 { 0u64 }
+                else if v.minor != 0 || n == 2 { 1u64 } else { 2u64 }
             iv.lower(v)
             iv.upper(after(v, stable))
         } else if std.bytes.eq(op, b"~") {

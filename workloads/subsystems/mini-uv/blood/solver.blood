@@ -1,153 +1,180 @@
 namespace bench.mini_uv
 
 @derive(Copy)
-struct Link { clause: u64, previous: u64 }
+struct Link { clause: u32, previous: u32 }
 
 struct Solver {
     trail: Trail,
     clauses: Vec<Span> = Vec.new<Span>(),
     terms: Vec<Term> = Vec.new<Term>(),
     links: Vec<Link> = Vec.new<Link>(),
-    heads: Vec<u64>,
-    pending: Vec<u64> = Vec.new<u64>(),
+    heads: Vec<u32>,
+    pending: Vec<u32> = Vec.new<u32>(),
+    conflict: Vec<Term> = Vec.new<Term>(),
 }
 
 fn add_clause(db: Index, mut s: Solver, terms: [Term]) {
-    let id = s.clauses.len()
-    let start = s.terms.len()
+    let id = s.clauses.len().to_u32()
+    let start = s.terms.len().to_u32()
     for i in 0..terms.len() {
         let t = terms[i]
-        if t.mask == universe(db.packages[t.pkg]) { continue }
-        s.links.push(Link { clause: id, previous: s.heads[t.pkg] })
-        s.heads[t.pkg] = s.terms.len()
+        let pi = t.pkg.to_u64()
+        if t.mask == db.packages[pi].universe { continue }
+        s.links.push(Link { clause: id, previous: s.heads[pi] })
+        s.heads[pi] = s.terms.len().to_u32()
         s.terms.push(t)
     }
-    s.clauses.push(Span { start, end: s.terms.len() })
+    s.clauses.push(Span { start, end: s.terms.len().to_u32() })
     s.pending.push(id)
 }
 
-fn assign(mut s: Solver, p: u64, mask: u64, cause: u64) {
+fn add_conflict(db: Index, mut s: Solver) {
+    let id = s.clauses.len().to_u32()
+    let start = s.terms.len().to_u32()
+    for i in 0..s.conflict.len() {
+        let t = s.conflict[i]
+        let pi = t.pkg.to_u64()
+        if t.mask == db.packages[pi].universe { continue }
+        s.links.push(Link { clause: id, previous: s.heads[pi] })
+        s.heads[pi] = s.terms.len().to_u32()
+        s.terms.push(t)
+    }
+    s.clauses.push(Span { start, end: s.terms.len().to_u32() })
+    s.pending.push(id)
+}
+
+fn assign(mut s: Solver, p: u32, mask: u64, cause: u32) {
     narrow(mut s.trail, p, mask, cause)
-    let cursor = s.heads[p]
+    let cursor = s.heads[p.to_u64()]
     while cursor != NONE {
-        let link = s.links[cursor]
+        let link = s.links[cursor.to_u64()]
         s.pending.push(link.clause)
         cursor = link.previous
     }
 }
 
 // A forbidden conjunction with one inconclusive term forces that term false.
-fn propagate(mut s: Solver, id: u64) -> bool {
-    let span = s.clauses[id]
+fn propagate(mut s: Solver, id: u32) -> bool {
+    let span = s.clauses[id.to_u64()]
     let unit = Term { pkg: NONE, mask: 0 }
-    for i in span.start..span.end {
+    for i in span.start.to_u64()..span.end.to_u64() {
         let t = s.terms[i]
-        let m = s.trail.domains[t.pkg]
+        let m = s.trail.domains[t.pkg.to_u64()]
         if (m & t.mask) == 0 { return true }
-        if (m & (t.mask ^ NONE)) != 0 {
+        if (m & (t.mask ^ ALL_BITS)) != 0 {
             if unit.pkg != NONE { return true }
             unit = t
         }
     }
     if unit.pkg == NONE { return false }
-    let remain = s.trail.domains[unit.pkg] & (unit.mask ^ NONE)
+    let remain = s.trail.domains[unit.pkg.to_u64()] & (unit.mask ^ ALL_BITS)
     assign(mut s, unit.pkg, remain, id)
     true
 }
 
 // Resolve the pivot by union. If it has a residual condition, keep it.
 // Repeated non-pivot terms must both hold and therefore intersect.
-fn derive(db: Index, s: Solver, mut conflict: Vec<Term>, pivot: u64, cause: u64) -> bool {
-    let span = s.clauses[cause]
+fn derive(db: Index, mut s: Solver, pivot: u32, cause: u32) -> bool {
+    let span = s.clauses[cause.to_u64()]
     let found = false
-    for i in span.start..span.end {
+    for i in span.start.to_u64()..span.end.to_u64() {
         let t = s.terms[i]
-        if t.pkg == pivot { found = true }
+        if t.pkg == pivot {
+            found = true
+            let j = 0u64
+            while j < s.conflict.len() && s.conflict[j].pkg != pivot { j += 1 }
+            let univ = db.packages[pivot.to_u64()].universe
+            if j < s.conflict.len() {
+                let merged = s.conflict[j].mask | t.mask
+                if merged == univ {
+                    let last = s.conflict.len() - 1
+                    for k in j..last { s.conflict[k] = s.conflict[k + 1] }
+                    s.conflict.truncate(last)
+                } else {
+                    s.conflict[j].mask = merged
+                }
+            } else if t.mask != univ {
+                s.conflict.push(t)
+            }
+            continue
+        }
         let j = 0u64
-        while j < conflict.len() && conflict[j].pkg != t.pkg { j += 1 }
-        if j == conflict.len() {
-            conflict.push(t)
-        } else if t.pkg == pivot {
-            conflict[j].mask = conflict[j].mask | t.mask
+        while j < s.conflict.len() && s.conflict[j].pkg != t.pkg { j += 1 }
+        if j == s.conflict.len() {
+            s.conflict.push(t)
         } else {
-            conflict[j].mask = conflict[j].mask & t.mask
+            s.conflict[j].mask = s.conflict[j].mask & t.mask
         }
     }
-    let end = 0u64
-    for i in 0..conflict.len() {
-        let t = conflict[i]
-        if t.mask == universe(db.packages[t.pkg]) { continue }
-        conflict[end] = t
-        end += 1
-    }
-    conflict.truncate(end)
     found
 }
 
-fn resolve_conflict(db: Index, mut s: Solver, id: u64, mut possible: bool) -> bool {
-    let span = s.clauses[id]
-    let conflict: Vec<Term> = Vec.with_capacity(span.end - span.start)
-    for i in span.start..span.end { conflict.push(s.terms[i]) }
+fn resolve_conflict(db: Index, mut s: Solver, id: u32, mut possible: bool) -> bool {
+    let span = s.clauses[id.to_u64()]
+    s.conflict.clear()
+    for i in span.start.to_u64()..span.end.to_u64() { s.conflict.push(s.terms[i]) }
     let derived = false
-    while conflict.len() != 0 {
-        let latest = 0u64
+    while s.conflict.len() != 0 {
+        let latest = 0u32
         let pivot = NONE
-        let previous = 0u64
-        for j in 0..conflict.len() {
-            let term = conflict[j]
+        let previous = 0u32
+        for j in 0..s.conflict.len() {
+            let term = s.conflict[j]
             let i = satisfier(s.trail, term)
             if i == NONE { return false }
             if pivot == NONE || i > latest {
-                if pivot != NONE && previous < s.trail.history[latest].level {
-                    previous = s.trail.history[latest].level
+                if pivot != NONE && previous < s.trail.history[latest.to_u64()].level {
+                    previous = s.trail.history[latest.to_u64()].level
                 }
                 latest = i
                 pivot = term.pkg
-            } else if previous < s.trail.history[i].level {
-                previous = s.trail.history[i].level
+            } else if previous < s.trail.history[i.to_u64()].level {
+                previous = s.trail.history[i.to_u64()].level
             }
         }
-        let last = s.trail.history[latest]
+        let last = s.trail.history[latest.to_u64()]
         if previous < last.level {
             backtrack(mut s.trail, previous)
+            let nclauses = s.clauses.len()
             s.pending.clear()
-            s.pending.reserve(s.clauses.len())
-            for i in 0..s.clauses.len() { s.pending.push(i) }
-            if derived { add_clause(db, mut s, conflict) }
+            s.pending.reserve(nclauses + (if derived { 1u64 } else { 0u64 }))
+            for i in 0..nclauses { s.pending.push(i.to_u32()) }
+            if derived { add_conflict(db, mut s) }
             return true
         }
-        if last.cause == NONE || !derive(db, s, mut conflict, pivot, last.cause) { return false }
+        if last.cause == NONE || !derive(db, mut s, pivot, last.cause) { return false }
         derived = true
     }
     possible = false
     true
 }
 
-fn decide(db: Index, mut s: Solver, p: u64) {
+fn decide(db: Index, mut s: Solver, p: u32) {
     let version = highest(s.trail, p)
-    let bit = 2u64 << version
-    if s.trail.domains[p] != bit {
+    let bit = 2u64 << version.to_u64()
+    let pi = p.to_u64()
+    if s.trail.domains[pi] != bit {
         s.trail.level += 1
         assign(mut s, p, bit, NONE)
     }
-    if (s.trail.expanded[p] & bit) != 0 { return }
-    s.trail.expanded[p] = s.trail.expanded[p] | bit
-    let idx = db.packages[p].releases.start + version
+    if (s.trail.expanded[pi] & bit) != 0 { return }
+    s.trail.expanded[pi] = s.trail.expanded[pi] | bit
+    let idx = db.packages[pi].releases.start.to_u64() + version.to_u64()
     let deps = db.releases[idx].edges
-    for i in deps.start..deps.end {
+    for i in deps.start.to_u64()..deps.end.to_u64() {
         let e = db.edges[i]
         let pair: [Term; 2] = [
             Term { pkg: p, mask: bit },
-            Term { pkg: e.pkg, mask: universe(db.packages[e.pkg]) ^ e.allowed },
+            Term { pkg: e.pkg, mask: db.packages[e.pkg.to_u64()].universe ^ e.allowed },
         ]
         add_clause(db, mut s, pair)
     }
 }
 
 fn solve(db: Index, mut s: Solver, project: Project, mut possible: bool) -> bool {
-    for i in project.edges.start..project.edges.end {
+    for i in project.edges.start.to_u64()..project.edges.end.to_u64() {
         let e = db.edges[i]
-        let root: [Term; 1] = [Term { pkg: e.pkg, mask: universe(db.packages[e.pkg]) ^ e.allowed }]
+        let root: [Term; 1] = [Term { pkg: e.pkg, mask: db.packages[e.pkg.to_u64()].universe ^ e.allowed }]
         add_clause(db, mut s, root)
     }
     loop {

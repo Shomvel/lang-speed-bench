@@ -2,7 +2,7 @@
 import math
 import re
 
-from harness.report import POLICY, V1
+from harness.report import LTO_BLOOD, MODERN, POLICY, V1, V2, V3 as P3
 
 SAFETY = {"blood": "safe", "cpp": "unchecked", "rust": "safe",
           "zig-safe": "safe", "zig-fast": "unchecked"}
@@ -18,10 +18,18 @@ V3 = set("cx16 lahf_lm popcnt sse4_1 sse4_2 ssse3 avx avx2 bmi1 bmi2 f16c fma mo
 # These choices are not visible in the compiler argv. The Git verifier checks
 # the reported digests against the source tree; archive replay has only harness/.
 RUST_DRIVER = "b721a913bdbc88a05387ee0a4b0e0ecab4605f357e5582662ba8a7b7b95f5bfe"  # forbid(unsafe_code)
+RUST_DRIVERS = {
+    V1: {RUST_DRIVER},
+    V2: {RUST_DRIVER},
+    P3: {RUST_DRIVER},
+    POLICY: {RUST_DRIVER, "9da8c5937585f955cfe3f035829ecb03338933d13202d6a11dbab3744f7f35dd"},
+}
 HTTP_PROFILE = "b1065ead2fa876dae50a6ff94b2b7c91702d2bc706682d3dcf2eff811690036b"  # thin LTO
 HTTP_LOCK = "4261039ead7ada94a61ebcfb966c6cffa4cfd4efb7d2bc7c39dc805086852b1e"
 ZIG_BUILD = {
     V1: "25e20f76a8620320c3a4cb280ed8c9e37c86eff74064aa03a9b731bbc798be8b",
+    V2: "b76a580e84dfd250cbf60fca773bf9671eab64ee0f207e291ca28d164ded1b45",
+    P3: "b76a580e84dfd250cbf60fca773bf9671eab64ee0f207e291ca28d164ded1b45",
     POLICY: "b76a580e84dfd250cbf60fca773bf9671eab64ee0f207e291ca28d164ded1b45",
 }
 
@@ -55,8 +63,8 @@ def checked_host(env):
                 or not V3 <= flags or not flags.intersection({"abm", "lzcnt"})):
             raise ValueError("expected x86-64-v3 Ubuntu 24.04")
         cpus = r["affinity"]
-        if env.get("comparison") == POLICY and cpus != list(range(8)):
-            raise ValueError("paired-v2 builds require affinity limited to CPUs 0-7")
+        if env.get("comparison") in MODERN and cpus != list(range(8)):
+            raise ValueError("paired builds require affinity limited to CPUs 0-7")
         if (any(type(n) is not int or n < 0 for n in cpus) or cpus != sorted(set(cpus))
                 or not set(range(8)) <= set(cpus) or type(r["nproc"]) is not int
                 or type(r["cpu_quota"]) not in (int, float) or not 8 <= r["cpu_quota"] <= r["nproc"]):
@@ -109,7 +117,7 @@ def _cpp(workloads, sources, policy, root=""):
     rebuild = [flags + ["-c", "driver.cpp", "-o", "driver.o"],
                flags + ["-fuse-ld=lld", "driver.o", *objects, "-o", "bench"]]
     plan = dict(clean=commands + rebuild, incremental=rebuild, binary="bench", edit="driver.cpp")
-    if policy == POLICY:
+    if policy in MODERN:
         plan["compile_jobs"] = 8
     return plan
 
@@ -123,13 +131,14 @@ def _plans(workloads, sources, policy):
     if sources.get("harness/plugins/build.zig") != ZIG_BUILD[policy]:
         raise ValueError("unexpected Zig build script")
     symbols = ["--symbols"] if policy == V1 else []
-    single("blood", ["blood", "build", "--release", *symbols, "-o", "./bench"],
+    lto = ["--lto", "thin"] if policy in LTO_BLOOD else []
+    single("blood", ["blood", "build", "--release", *symbols, *lto, "-o", "./bench"],
            "main.blood", "bench", {"BLOOD_CPU": "x86-64-v3"})
     for name, mode in [("zig-safe", "ReleaseSafe"), ("zig-fast", "ReleaseFast")]:
         single(name, ["zig", "build", "-Doptimize=" + mode, "-Dcpu=x86_64_v3"],
                "main.zig", "zig-out/bin/bench", {"ZIG_GLOBAL_CACHE_DIR": f"build/{name}/global-cache"})
 
-    if sources.get("harness/plugins/driver.rs.in") != RUST_DRIVER:
+    if sources.get("harness/plugins/driver.rs.in") not in RUST_DRIVERS[policy]:
         raise ValueError("unexpected Rust safety driver")
     flags = ["-Copt-level=3", "-Ctarget-cpu=x86-64-v3", "-Cpanic=abort", "-Ccodegen-units=1"]
     if "http" in workloads:
@@ -186,7 +195,7 @@ def checked_plans(env):
                    for t in (row["clean_s"], row["incremental_s"])):
                 raise ValueError(f"invalid {name} build duration")
             sizes = [row[k] for k in ("bytes", "stripped_bytes", "text_bytes")]
-            if policy == POLICY and (type(row["debug_bytes"]) is not int or row["debug_bytes"] != 0):
+            if policy in MODERN and (type(row["debug_bytes"]) is not int or row["debug_bytes"] != 0):
                 raise ValueError(f"unexpected {name} debug sections")
             if (not SHA256.fullmatch(row["sha256"]) or any(type(b) is not int or b <= 0 for b in sizes)
                     or sizes[2] > min(sizes[:2])):

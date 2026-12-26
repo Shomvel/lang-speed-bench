@@ -9,10 +9,10 @@ import struct
 import sys
 
 
-SIZE = 10_000_000
+SIZE = 4_000_000
 SEED = 0xB7EE2076
 INPUTS = {
-    "ycsb10m.bin": "884aedd5f0fea866c208c5078c3c480761949b5220c7e3381deb356107801c21",
+    "ycsb4m.bin": "fa8ce9da3b117517807c5899018e4dcc26bd3a3f3e30f19af4d09a31533e8b59",
     "collapse.bin": "8ed95bc7035a8c42201eb8f3e257f6e2dce9358606ad5480b76993f672fe5794",
 }
 MASK = (1 << 64) - 1
@@ -116,7 +116,7 @@ def cases(root: Path) -> list[dict]:
     return [
         dict(name=f"btree/{Path(name).stem}-{mode}", mode=mode, file=name,
              sha256=digest, cores=1, hot=["btree_put", "btree_find", "btree::Tree::erase", "btree::Tree::scan"],
-             timed=name == "ycsb10m.bin")
+             timed=name == "ycsb4m.bin")
         for name, digest in INPUTS.items() for mode in ("u64", "key16")
     ]
 

@@ -15,48 +15,16 @@ fn grow_memory(mut s: Store, address: u64, delta: u64) -> u64 {
     reg.size
 }
 
-fn access_memory(mut s: Store, mut vm: Machine, address: u64, ins: Instruction) -> bool {
-    let mem = s.memories[address]
-    let writing = ins.opcode >= 54
-    let width = 1u64 << (ins.aux & 3)
-    let value = if writing { vm.stack.pop() ?? 0u64 } else { 0u64 }
-    let offset = ((vm.stack.pop() ?? 0u64) & 0xffffffffu64) + ins.arg
-    // The logical memory limit may be smaller than the backing byte arena.
-    if offset + width > mem.size * 65536 { return false }
-    let p = mem.offset + offset
-    if writing {
-        match width {
-            1 => { s.bytes[p] = value.to_u8() },
-            2 => s.bytes.put_u16_le(p, value.to_u16()),
-            4 => s.bytes.put_u32_le(p, value.to_u32()),
-            _ => s.bytes.put_u64_le(p, value),
-        }
-    } else {
-        value = match width {
-            1 => s.bytes[p].to_u64(),
-            2 => std.bytes.load_u16_le(s.bytes, p).to_u64(),
-            4 => std.bytes.load_u32_le(s.bytes, p).to_u64(),
-            _ => std.bytes.load_u64_le(s.bytes, p),
-        }
-        // Only narrow integer loads have the sign extension flag.
-        if (ins.aux & 4) != 0 && width < 8 && (value & (1u64 << (width * 8 - 1))) != 0 {
-            value = value | (0xffffffffffffffffu64 << (width * 8))
-            if (ins.aux >> 8) == 127 { value = value & 0xffffffffu64 }
-        }
-        vm.stack.push(value)
-    }
-    true
-}
-
 fn enter_function(s: Store, mut vm: Machine, fid: u64) -> bool {
     let f = s.funcs[fid]
-    let argc = s.signatures[f.signature].argc
+    let argc = s.signatures[f.signature.to_u64()].argc
+    let nlocals = f.nlocals.to_u64()
     let base = vm.stack.len() - argc
-    if vm.frames.len() >= 1024 || base + f.nlocals > 0x40000 { return false }
-    vm.frames.push(Frame { pc: f.entry, base, fid })
-    if f.nlocals > argc {
-        vm.stack.reserve(f.nlocals - argc)
-        for _ in argc..f.nlocals { vm.stack.push(0) }
+    if vm.frames.len() >= 1024 || base + nlocals > 0x40000 { return false }
+    vm.frames.push(Frame { pc: f.entry, base: base.to_u32(), fid: fid.to_u32() })
+    if nlocals > argc {
+        vm.stack.reserve(nlocals - argc)
+        for _ in argc..nlocals { vm.stack.push(0) }
     }
     true
 }
@@ -66,56 +34,101 @@ fn wasm_execute(mut s: Store, mut vm: Machine, entry: u64) -> u64 {
     vm.frames.clear()
     vm.result = Value { ty: 0, bits: 0 }
     if !enter_function(s, mut vm, entry) { return 4 }
+
+    let fid = entry
+    let f0 = s.funcs[fid]
+    let pc = f0.entry.to_u64()
+    let base = vm.frames[vm.frames.len() - 1].base.to_u64()
+    let nlocals = f0.nlocals.to_u64()
+    let mem_id = f0.mem.to_u64()
+    let mem_offset = 0u64
+    let mem_len = 0u64
+    if mem_id != 0 {
+        let reg = s.memories[mem_id - 1]
+        mem_offset = reg.offset
+        mem_len = reg.size * 65536
+    }
+
     let fuel = 500000000u64
-    while vm.frames.len() != 0 {
-        if fuel == 0 || vm.stack.len() > 0x40000 { return 4 }
+    loop {
+        if fuel == 0 { return 4 }
         fuel -= 1
-        let depth = vm.frames.len() - 1
-        let frame: Frame = vm.frames[depth]
-        let ins: Instruction = s.code[frame.pc]
-        vm.frames[depth].pc += 1
+        let ins: Instruction = s.code[pc]
+        pc += 1
+        let opcode = ins.opcode.to_u64()
         let arg = ins.arg
-        match ins.opcode {
+        match opcode {
             0 => return 3,
             4 => {
-                if (vm.stack.pop() ?? 0u64) == 0 { vm.frames[depth].pc = arg }
+                if (vm.stack.pop() ?? 0u64) == 0 { pc = arg }
             },
-            5 => { vm.frames[depth].pc = arg },
+            5 => { pc = arg },
             12 | 13 | 14 => {
-                if ins.opcode == 13 && (vm.stack.pop() ?? 0u64) == 0 { continue }
-                if ins.opcode == 14 {
+                if opcode == 13 && (vm.stack.pop() ?? 0u64) == 0 { continue }
+                if opcode == 14 {
                     let selector = vm.stack.pop() ?? 0u64
-                    arg = s.jumps[arg + std.num.min(selector, ins.aux)]
+                    arg = s.jumps[arg + std.num.min(selector, ins.aux.to_u64())]
                 }
                 let label = s.labels[arg]
                 let keep = if label.result != 0 { vm.stack.pop() ?? 0u64 } else { 0u64 }
-                vm.stack.truncate(frame.base + s.funcs[frame.fid].nlocals + label.height)
+                vm.stack.truncate(base + nlocals + label.height.to_u64())
                 if label.result != 0 { vm.stack.push(keep) }
-                vm.frames[depth].pc = label.dest
+                pc = label.dest.to_u64()
             },
             15 => {
-                let ty = s.signatures[s.funcs[frame.fid].signature].result
+                let ty = s.signatures[s.funcs[fid].signature.to_u64()].result
                 let result = if ty != 0 { vm.stack.pop() ?? 0u64 } else { 0u64 }
-                vm.stack.truncate(frame.base)
+                vm.stack.truncate(base)
+                let depth = vm.frames.len() - 1
                 vm.frames.truncate(depth)
                 if depth == 0 {
                     vm.result = Value { ty, bits: result }
                     return 0
                 }
                 if ty != 0 { vm.stack.push(result) }
+                let caller = vm.frames[depth - 1]
+                pc = caller.pc.to_u64()
+                base = caller.base.to_u64()
+                fid = caller.fid.to_u64()
+                let cf = s.funcs[fid]
+                nlocals = cf.nlocals.to_u64()
+                mem_id = cf.mem.to_u64()
+                if mem_id != 0 {
+                    let reg = s.memories[mem_id - 1]
+                    mem_offset = reg.offset
+                    mem_len = reg.size * 65536
+                } else {
+                    mem_offset = 0
+                    mem_len = 0
+                }
             },
             16 | 17 => {
-                let fid = arg
-                if ins.opcode == 17 {
-                    let tab = s.tables[s.funcs[frame.fid].table - 1]
+                let callee = arg
+                if opcode == 17 {
+                    let tab = s.tables[s.funcs[fid].table.to_u64() - 1]
                     let idx = vm.stack.pop() ?? 0u64
                     if idx >= tab.size { return 3 }
                     let target = s.elements[tab.offset + idx]
                     if target == 0 { return 3 }
-                    fid = target - 1
-                    if !same_type(s, s.funcs[fid].signature, arg) { return 3 }
+                    callee = target - 1
+                    if !same_type(s, s.funcs[callee].signature.to_u64(), arg) { return 3 }
                 }
-                if !enter_function(s, mut vm, fid) { return 4 }
+                vm.frames[vm.frames.len() - 1].pc = pc.to_u32()
+                if !enter_function(s, mut vm, callee) { return 4 }
+                fid = callee
+                let cf = s.funcs[fid]
+                pc = cf.entry.to_u64()
+                base = vm.frames[vm.frames.len() - 1].base.to_u64()
+                nlocals = cf.nlocals.to_u64()
+                mem_id = cf.mem.to_u64()
+                if mem_id != 0 {
+                    let reg = s.memories[mem_id - 1]
+                    mem_offset = reg.offset
+                    mem_len = reg.size * 65536
+                } else {
+                    mem_offset = 0
+                    mem_len = 0
+                }
             },
             26 => { let _ = vm.stack.pop() ?? 0u64 },
             27 => {
@@ -124,40 +137,337 @@ fn wasm_execute(mut s: Store, mut vm: Machine, entry: u64) -> u64 {
                 if condition == 0 { vm.stack[vm.stack.len() - 1] = rhs }
             },
             32 => {
-                let local = vm.stack[frame.base + arg]
+                if vm.stack.len() >= 0x40000 { return 4 }
+                let local = vm.stack[base + arg]
                 vm.stack.push(local)
             },
             33 => {
                 let value = vm.stack.pop() ?? 0u64
-                vm.stack[frame.base + arg] = value
+                vm.stack[base + arg] = value
             },
             34 => {
                 let value = vm.stack[vm.stack.len() - 1]
-                vm.stack[frame.base + arg] = value
+                vm.stack[base + arg] = value
             },
-            35 => vm.stack.push(s.globals[arg].bits),
+            35 => {
+                if vm.stack.len() >= 0x40000 { return 4 }
+                vm.stack.push(s.globals[arg].bits)
+            },
             36 => { s.globals[arg].bits = vm.stack.pop() ?? 0u64 },
-            63 => vm.stack.push(s.memories[s.funcs[frame.fid].mem - 1].size),
-            64 => {
-                let address = s.funcs[frame.fid].mem - 1
+            40 | 42 | 53 => {
                 let top = vm.stack.len() - 1
-                vm.stack[top] = grow_memory(mut s, address, vm.stack[top])
+                let ea = (vm.stack[top] & 0xffffffffu64) + arg
+                if ea + 4 > mem_len { return 3 }
+                vm.stack[top] = std.bytes.load_u32_le(s.bytes, mem_offset + ea).to_u64()
             },
-            65 | 66 | 67 | 68 => vm.stack.push(arg),
-            40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 => {
-                let address = s.funcs[frame.fid].mem - 1
-                if !access_memory(mut s, mut vm, address, ins) { return 3 }
+            41 | 43 => {
+                let top = vm.stack.len() - 1
+                let ea = (vm.stack[top] & 0xffffffffu64) + arg
+                if ea + 8 > mem_len { return 3 }
+                vm.stack[top] = std.bytes.load_u64_le(s.bytes, mem_offset + ea)
             },
+            44 => {
+                let top = vm.stack.len() - 1
+                let ea = (vm.stack[top] & 0xffffffffu64) + arg
+                if ea + 1 > mem_len { return 3 }
+                let v = s.bytes[mem_offset + ea].to_u64()
+                vm.stack[top] = if v >= 128 { v | 0xffffff00u64 } else { v }
+            },
+            45 | 49 => {
+                let top = vm.stack.len() - 1
+                let ea = (vm.stack[top] & 0xffffffffu64) + arg
+                if ea + 1 > mem_len { return 3 }
+                vm.stack[top] = s.bytes[mem_offset + ea].to_u64()
+            },
+            46 => {
+                let top = vm.stack.len() - 1
+                let ea = (vm.stack[top] & 0xffffffffu64) + arg
+                if ea + 2 > mem_len { return 3 }
+                let v = std.bytes.load_u16_le(s.bytes, mem_offset + ea).to_u64()
+                vm.stack[top] = if v >= 32768 { v | 0xffff0000u64 } else { v }
+            },
+            47 | 51 => {
+                let top = vm.stack.len() - 1
+                let ea = (vm.stack[top] & 0xffffffffu64) + arg
+                if ea + 2 > mem_len { return 3 }
+                vm.stack[top] = std.bytes.load_u16_le(s.bytes, mem_offset + ea).to_u64()
+            },
+            48 => {
+                let top = vm.stack.len() - 1
+                let ea = (vm.stack[top] & 0xffffffffu64) + arg
+                if ea + 1 > mem_len { return 3 }
+                let v = s.bytes[mem_offset + ea].to_u64()
+                vm.stack[top] = if v >= 128 { v | 0xffffffffffffff00u64 } else { v }
+            },
+            50 => {
+                let top = vm.stack.len() - 1
+                let ea = (vm.stack[top] & 0xffffffffu64) + arg
+                if ea + 2 > mem_len { return 3 }
+                let v = std.bytes.load_u16_le(s.bytes, mem_offset + ea).to_u64()
+                vm.stack[top] = if v >= 32768 { v | 0xffffffffffff0000u64 } else { v }
+            },
+            52 => {
+                let top = vm.stack.len() - 1
+                let ea = (vm.stack[top] & 0xffffffffu64) + arg
+                if ea + 4 > mem_len { return 3 }
+                let v = std.bytes.load_u32_le(s.bytes, mem_offset + ea).to_u64()
+                vm.stack[top] = if v >= 0x80000000u64 { v | 0xffffffff00000000u64 } else { v }
+            },
+            54 | 56 | 62 => {
+                let val = vm.stack.pop() ?? 0u64
+                let ea = ((vm.stack.pop() ?? 0u64) & 0xffffffffu64) + arg
+                if ea + 4 > mem_len { return 3 }
+                s.bytes.put_u32_le(mem_offset + ea, val.to_u32())
+            },
+            55 | 57 => {
+                let val = vm.stack.pop() ?? 0u64
+                let ea = ((vm.stack.pop() ?? 0u64) & 0xffffffffu64) + arg
+                if ea + 8 > mem_len { return 3 }
+                s.bytes.put_u64_le(mem_offset + ea, val)
+            },
+            58 | 60 => {
+                let val = vm.stack.pop() ?? 0u64
+                let ea = ((vm.stack.pop() ?? 0u64) & 0xffffffffu64) + arg
+                if ea + 1 > mem_len { return 3 }
+                s.bytes[mem_offset + ea] = val.to_u8()
+            },
+            59 | 61 => {
+                let val = vm.stack.pop() ?? 0u64
+                let ea = ((vm.stack.pop() ?? 0u64) & 0xffffffffu64) + arg
+                if ea + 2 > mem_len { return 3 }
+                s.bytes.put_u16_le(mem_offset + ea, val.to_u16())
+            },
+            63 => {
+                if vm.stack.len() >= 0x40000 { return 4 }
+                vm.stack.push(mem_len >> 16)
+            },
+            64 => {
+                let top = vm.stack.len() - 1
+                vm.stack[top] = grow_memory(mut s, mem_id - 1, vm.stack[top])
+                let reg = s.memories[mem_id - 1]
+                mem_offset = reg.offset
+                mem_len = reg.size * 65536
+            },
+            65 | 66 | 67 | 68 => {
+                if vm.stack.len() >= 0x40000 { return 4 }
+                vm.stack.push(arg)
+            },
+            0x45 | 0x50 => {
+                let top = vm.stack.len() - 1
+                vm.stack[top] = if vm.stack[top] == 0 { 1u64 } else { 0u64 }
+            },
+            0x46 | 0x51 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = if vm.stack[top] == rhs { 1u64 } else { 0u64 }
+            },
+            0x47 | 0x52 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = if vm.stack[top] != rhs { 1u64 } else { 0u64 }
+            },
+            0x48 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = if vm.stack[top].to_i32() < rhs.to_i32() { 1u64 } else { 0u64 }
+            },
+            0x49 | 0x54 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = if vm.stack[top] < rhs { 1u64 } else { 0u64 }
+            },
+            0x4a => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = if vm.stack[top].to_i32() > rhs.to_i32() { 1u64 } else { 0u64 }
+            },
+            0x4b | 0x56 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = if vm.stack[top] > rhs { 1u64 } else { 0u64 }
+            },
+            0x4c => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = if vm.stack[top].to_i32() <= rhs.to_i32() { 1u64 } else { 0u64 }
+            },
+            0x4d | 0x58 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = if vm.stack[top] <= rhs { 1u64 } else { 0u64 }
+            },
+            0x4e => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = if vm.stack[top].to_i32() >= rhs.to_i32() { 1u64 } else { 0u64 }
+            },
+            0x4f | 0x5a => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = if vm.stack[top] >= rhs { 1u64 } else { 0u64 }
+            },
+            0x53 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = if vm.stack[top].to_i64() < rhs.to_i64() { 1u64 } else { 0u64 }
+            },
+            0x55 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = if vm.stack[top].to_i64() > rhs.to_i64() { 1u64 } else { 0u64 }
+            },
+            0x57 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = if vm.stack[top].to_i64() <= rhs.to_i64() { 1u64 } else { 0u64 }
+            },
+            0x59 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = if vm.stack[top].to_i64() >= rhs.to_i64() { 1u64 } else { 0u64 }
+            },
+            0x6a => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = vm.stack[top].to_u32().wrapping_add(rhs.to_u32()).to_u64()
+            },
+            0x6b => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = vm.stack[top].to_u32().wrapping_sub(rhs.to_u32()).to_u64()
+            },
+            0x6c => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = vm.stack[top].to_u32().wrapping_mul(rhs.to_u32()).to_u64()
+            },
+            0x67 => {
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u32.leading_zeros(vm.stack[top].to_u32()).to_u64()
+            },
+            0x68 => {
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u32.trailing_zeros(vm.stack[top].to_u32()).to_u64()
+            },
+            0x69 => {
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u32.popcount(vm.stack[top].to_u32()).to_u64()
+            },
+            0x71 | 0x83 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = vm.stack[top] & rhs
+            },
+            0x72 | 0x84 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = vm.stack[top] | rhs
+            },
+            0x73 | 0x85 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = vm.stack[top] ^ rhs
+            },
+            0x74 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = (vm.stack[top] << (rhs & 31)) & 0xffffffffu64
+            },
+            0x75 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                let lhs = vm.stack[top]
+                let sh = rhs & 31
+                vm.stack[top] = if lhs >= 0x80000000u64 { 0xffffffffu64 ^ ((lhs ^ 0xffffffffu64) >> sh) } else { lhs >> sh }
+            },
+            0x76 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = vm.stack[top] >> (rhs & 31)
+            },
+            0x77 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u32.rotate_left(vm.stack[top].to_u32(), (rhs & 31).to_u32()).to_u64()
+            },
+            0x78 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u32.rotate_right(vm.stack[top].to_u32(), (rhs & 31).to_u32()).to_u64()
+            },
+            0x79 => {
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u64.leading_zeros(vm.stack[top])
+            },
+            0x7a => {
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u64.trailing_zeros(vm.stack[top])
+            },
+            0x7b => {
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u64.popcount(vm.stack[top])
+            },
+            0x7c => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u64.wrapping_add(vm.stack[top], rhs)
+            },
+            0x7d => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u64.wrapping_sub(vm.stack[top], rhs)
+            },
+            0x7e => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u64.wrapping_mul(vm.stack[top], rhs)
+            },
+            0x86 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = vm.stack[top] << (rhs & 63)
+            },
+            0x87 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                let lhs = vm.stack[top]
+                let sh = rhs & 63
+                vm.stack[top] = if lhs >= 0x8000000000000000u64 { 0xffffffffffffffffu64 ^ ((lhs ^ 0xffffffffffffffffu64) >> sh) } else { lhs >> sh }
+            },
+            0x88 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = vm.stack[top] >> (rhs & 63)
+            },
+            0x89 => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u64.rotate_left(vm.stack[top], rhs & 63)
+            },
+            0x8a => {
+                let rhs = vm.stack.pop() ?? 0u64
+                let top = vm.stack.len() - 1
+                vm.stack[top] = std.u64.rotate_right(vm.stack[top], rhs & 63)
+            },
+            0xa7 => {
+                let top = vm.stack.len() - 1
+                vm.stack[top] = vm.stack[top] & 0xffffffffu64
+            },
+            0xac => {
+                let top = vm.stack.len() - 1
+                let v = vm.stack[top]
+                vm.stack[top] = if v >= 0x80000000u64 { v | 0xffffffff00000000u64 } else { v }
+            },
+            0xad | 0xbc | 0xbd | 0xbe | 0xbf => (),
             _ => {
                 // Validation guarantees a left operand. A successful result
                 // replaces that slot without changing the vector's capacity.
                 let rhs = if ins.aux == 2 { vm.stack.pop() ?? 0u64 } else { 0u64 }
                 let top = vm.stack.len() - 1
-                let num = wasm_numeric(ins.opcode, vm.stack[top], rhs)
+                let num = wasm_numeric(opcode, vm.stack[top], rhs)
                 if num.ty == 0 { return 3 }
                 vm.stack[top] = num.bits
             },
         }
     }
-    3
 }

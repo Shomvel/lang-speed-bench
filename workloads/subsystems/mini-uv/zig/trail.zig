@@ -1,16 +1,16 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
-const List = std.ArrayList;
+const List = std.ArrayListUnmanaged;
 const Index = @import("index.zig").Index;
 
-pub const none = std.math.maxInt(usize);
-pub const Term = struct { pkg: usize, mask: u64 };
+pub const none: u32 = std.math.maxInt(u32);
+pub const Term = struct { pkg: u32, mask: u64 };
 const Change = struct {
-    pkg: usize,
-    previous: usize,
+    pkg: u32,
+    previous: u32,
+    cause: u32,
+    level: u32,
     before: u64,
-    cause: usize,
-    level: usize,
 };
 
 pub fn filled(comptime T: type, a: Allocator, n: usize, x: T) ![]T {
@@ -20,58 +20,54 @@ pub fn filled(comptime T: type, a: Allocator, n: usize, x: T) ![]T {
 }
 
 pub const Trail = struct {
-    a: Allocator,
     domains: []u64,
     expanded: []u64,
-    touched: List(usize),
+    touched: List(u32) = .{},
     seen: []bool,
-    heads: []usize,
-    history: List(Change),
-    level: usize = 0,
+    heads: []u32,
+    history: List(Change) = .{},
+    level: u32 = 0,
 
     pub fn init(a: Allocator, db: *const Index) !Trail {
         const n = db.packages.items.len;
         const domains = try a.alloc(u64, n);
         errdefer a.free(domains);
-        for (domains, db.packages.items) |*m, p| m.* = p.universe();
+        for (domains, db.packages.items) |*m, p| m.* = p.universe;
         const expanded = try filled(u64, a, n, 0);
         errdefer a.free(expanded);
         const seen = try filled(bool, a, n, false);
         errdefer a.free(seen);
         return .{
-            .a = a,
             .domains = domains,
             .expanded = expanded,
-            .touched = List(usize).init(a),
             .seen = seen,
-            .heads = try filled(usize, a, n, none),
-            .history = List(Change).init(a),
+            .heads = try filled(u32, a, n, none),
         };
     }
-    pub fn deinit(t: *Trail) void {
-        t.a.free(t.domains);
-        t.a.free(t.expanded);
-        t.touched.deinit();
-        t.a.free(t.seen);
-        t.a.free(t.heads);
-        t.history.deinit();
+    pub fn deinit(t: *Trail, a: Allocator) void {
+        a.free(t.domains);
+        a.free(t.expanded);
+        t.touched.deinit(a);
+        a.free(t.seen);
+        a.free(t.heads);
+        t.history.deinit(a);
     }
-    pub fn assign(t: *Trail, p: usize, mask: u64, cause: usize) !void {
+    pub fn assign(t: *Trail, a: Allocator, p: u32, mask: u64, cause: u32) !void {
         if (!t.seen[p]) {
-            try t.touched.append(p);
+            try t.touched.append(a, p);
             t.seen[p] = true;
         }
-        try t.history.append(.{
+        try t.history.append(a, .{
             .pkg = p,
             .previous = t.heads[p],
-            .before = t.domains[p],
             .cause = cause,
             .level = t.level,
+            .before = t.domains[p],
         });
-        t.heads[p] = t.history.items.len - 1;
+        t.heads[p] = @intCast(t.history.items.len - 1);
         t.domains[p] = mask;
     }
-    pub fn backtrack(t: *Trail, target: usize) void {
+    pub fn backtrack(t: *Trail, target: u32) void {
         while (t.history.items.len != 0 and t.history.getLast().level > target) {
             const h = t.history.pop().?;
             t.domains[h.pkg] = h.before;
@@ -80,7 +76,7 @@ pub const Trail = struct {
         t.level = target;
     }
     /// Earliest assignment sufficient to imply this term.
-    pub fn satisfier(t: *const Trail, term: Term) !usize {
+    pub fn satisfier(t: *const Trail, term: Term) !u32 {
         var i = t.heads[term.pkg];
         while (i != none) {
             const h = t.history.items[i];
@@ -89,22 +85,17 @@ pub const Trail = struct {
         }
         return error.BadProof;
     }
-    pub fn choose(t: *const Trail) usize {
-        var best: usize = none;
+    pub fn choose(t: *const Trail) u32 {
+        var best: u32 = none;
         for (t.touched.items) |p| {
+            if (p >= best) continue;
             const m = t.domains[p];
             if (m & 1 != 0 or (m & (m - 1) == 0 and t.expanded[p] & m != 0)) continue;
-            best = @min(best, p);
+            best = p;
         }
         return best;
     }
-    pub fn highest(t: *const Trail, p: usize) usize {
-        var m = t.domains[p] >> 1;
-        var i: usize = 0;
-        while (m > 1) {
-            m >>= 1;
-            i += 1;
-        }
-        return i;
+    pub fn highest(t: *const Trail, p: u32) u32 {
+        return 62 - @as(u32, @clz(t.domains[p]));
     }
 };

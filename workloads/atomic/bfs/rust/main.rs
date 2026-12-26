@@ -14,6 +14,10 @@ impl Graph {
         self.offsets.len() - 1
     }
 
+    fn degree(&self, v: usize) -> usize {
+        (self.offsets[v + 1] - self.offsets[v]) as usize
+    }
+
     fn adjacent(&self, v: usize) -> &[u32] {
         &self.neighbors[self.offsets[v] as usize..self.offsets[v + 1] as usize]
     }
@@ -25,21 +29,21 @@ struct Level {
     bits: Vec<u64>,
     depth: u32,
     bottom: bool,
-    threads: usize,
 }
 
+#[repr(align(64))]
 struct Batch {
     found: Vec<u32>,
     work: usize,
 }
 
 impl Level {
-    fn claim(&self, v: usize) -> bool {
+    fn claim<const PARALLEL: bool>(&self, v: usize) -> bool {
         let cell = &self.marks[v];
         if cell.load(Relaxed) != 0 {
             return false;
         }
-        if self.threads == 1 {
+        if !PARALLEL {
             cell.store(self.depth, Relaxed);
             return true;
         }
@@ -47,57 +51,80 @@ impl Level {
             .is_ok()
     }
 
-    fn bfs_step(&self, g: &Graph, lane: usize) -> Batch {
-        let size = if self.bottom {
-            g.len()
-        } else {
-            self.frontier.len()
-        };
-        let begin = size * lane / self.threads;
-        let end = size * (lane + 1) / self.threads;
-        let mut found = Vec::with_capacity(256);
+    fn top_down<const PARALLEL: bool>(&self, g: &Graph, lane: usize, batch: &mut Batch) {
+        let threads = if PARALLEL { 4 } else { 1 };
+        let size = self.frontier.len();
+        let begin = size * lane / threads;
+        let end = size * (lane + 1) / threads;
         let mut work = 0;
-        if self.bottom {
-            for v in begin..end {
-                if self.marks[v].load(Relaxed) != 0 {
-                    continue;
-                }
-                for &u in g.adjacent(v) {
-                    if self.bits[u as usize / 64] >> (u % 64) & 1 != 0 {
-                        if self.claim(v) {
-                            found.push(v as u32);
-                        }
-                        break;
-                    }
-                }
-            }
-        } else {
-            for &u in &self.frontier[begin..end] {
-                for &v in g.adjacent(u as usize) {
-                    if self.claim(v as usize) {
-                        found.push(v);
-                        work += g.adjacent(v as usize).len();
-                    }
+        for &u in &self.frontier[begin..end] {
+            for &v in g.adjacent(u as usize) {
+                if self.claim::<PARALLEL>(v as usize) {
+                    batch.found.push(v);
+                    work += g.degree(v as usize);
                 }
             }
         }
-        Batch { found, work }
+        batch.work = work;
+    }
+
+    fn bottom_up<const PARALLEL: bool>(&self, g: &Graph, lane: usize, batch: &mut Batch) {
+        let threads = if PARALLEL { 4 } else { 1 };
+        let size = g.len();
+        let begin = size * lane / threads;
+        let end = size * (lane + 1) / threads;
+        for (offset, (mark, bounds)) in self.marks[begin..end]
+            .iter()
+            .zip(g.offsets[begin..=end].windows(2))
+            .enumerate()
+        {
+            if mark.load(Relaxed) != 0 {
+                continue;
+            }
+            let adj = &g.neighbors[bounds[0] as usize..bounds[1] as usize];
+            for &u in adj {
+                if self.bits[u as usize / 64] >> (u % 64) & 1 != 0 {
+                    let claimed = if PARALLEL {
+                        mark.compare_exchange(0, self.depth, Relaxed, Relaxed)
+                            .is_ok()
+                    } else {
+                        mark.store(self.depth, Relaxed);
+                        true
+                    };
+                    if claimed {
+                        batch.found.push((begin + offset) as u32);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    fn bfs_step<const PARALLEL: bool>(&self, g: &Graph, lane: usize, batch: &mut Batch) {
+        batch.found.clear();
+        batch.work = 0;
+        if self.bottom {
+            self.bottom_up::<PARALLEL>(g, lane, batch);
+        } else {
+            self.top_down::<PARALLEL>(g, lane, batch);
+        }
     }
 }
 
+#[repr(align(64))]
 struct Worker {
-    job: SyncSender<Arc<Level>>,
+    job: SyncSender<(Arc<Level>, Batch)>,
     done: Receiver<Batch>,
 }
 
 impl Worker {
     fn start<'s>(scope: &'s thread::Scope<'s, '_>, g: &'s Graph, lane: usize) -> Result<Self, ()> {
-        let (job, jobs) = sync_channel::<Arc<Level>>(1);
+        let (job, jobs) = sync_channel::<(Arc<Level>, Batch)>(1);
         let (results, done) = sync_channel(1);
         thread::Builder::new()
             .spawn_scoped(scope, move || {
-                while let Ok(level) = jobs.recv() {
-                    let batch = level.bfs_step(g, lane);
+                while let Ok((level, mut batch)) = jobs.recv() {
+                    level.bfs_step::<true>(g, lane, &mut batch);
                     // Return exclusive access to the buffers before publishing completion.
                     drop(level);
                     if results.send(batch).is_err() {
@@ -110,7 +137,13 @@ impl Worker {
     }
 }
 
-fn bfs_walk(g: &Graph, root: u32, workers: &[Worker], out: &mut Vec<u8>) -> Result<(), ()> {
+fn bfs_walk<const PARALLEL: bool>(
+    g: &Graph,
+    root: u32,
+    workers: &[Worker],
+    out: &mut Vec<u8>,
+) -> Result<(), ()> {
+    let threads = if PARALLEL { 4 } else { 1 };
     let marks: Vec<_> = (0..g.len()).map(|_| AtomicU32::new(0)).collect();
     marks[root as usize].store(1, Relaxed);
     let mut frontier = Vec::with_capacity(g.len());
@@ -120,15 +153,20 @@ fn bfs_walk(g: &Graph, root: u32, workers: &[Worker], out: &mut Vec<u8>) -> Resu
     let mut level = Arc::new(Level {
         marks,
         frontier,
-        bits: Vec::with_capacity(g.len().div_ceil(64)),
+        bits: vec![0u64; g.len().div_ceil(64)],
         depth: 1,
         bottom: false,
-        threads: workers.len() + 1,
     });
-    let mut batches = Vec::with_capacity(level.threads);
+    let mut used_bits = false;
+    let mut batches: Vec<Batch> = (0..threads)
+        .map(|_| Batch {
+            found: Vec::with_capacity(256),
+            work: 0,
+        })
+        .collect();
     let mut histogram = Vec::new();
     let mut remaining = g.neighbors.len();
-    let mut scout = g.adjacent(root as usize).len();
+    let mut scout = g.degree(root as usize);
     let mut visited = 0;
     while !level.frontier.is_empty() {
         let current = Arc::get_mut(&mut level).ok_or(())?;
@@ -139,8 +177,10 @@ fn bfs_walk(g: &Graph, root: u32, workers: &[Worker], out: &mut Vec<u8>) -> Resu
             current.bottom = true;
         }
         if current.bottom {
-            current.bits.clear();
-            current.bits.resize(g.len().div_ceil(64), 0);
+            if used_bits {
+                current.bits.fill(0);
+            }
+            used_bits = true;
             for &v in &current.frontier {
                 current.bits[v as usize / 64] |= 1u64 << (v % 64);
             }
@@ -148,17 +188,27 @@ fn bfs_walk(g: &Graph, root: u32, workers: &[Worker], out: &mut Vec<u8>) -> Resu
             remaining -= scout;
         }
         current.depth += 1;
-        for worker in workers {
-            worker.job.send(Arc::clone(&level)).map_err(|_| ())?;
-        }
-        batches.push(level.bfs_step(g, 0));
-        for worker in workers {
-            batches.push(worker.done.recv().map_err(|_| ())?);
+        if PARALLEL {
+            let mut drain = batches.drain(..);
+            let mut local = drain.next().ok_or(())?;
+            for (worker, batch) in workers.iter().zip(drain) {
+                worker
+                    .job
+                    .send((Arc::clone(&level), batch))
+                    .map_err(|_| ())?;
+            }
+            level.bfs_step::<true>(g, 0, &mut local);
+            batches.push(local);
+            for worker in workers {
+                batches.push(worker.done.recv().map_err(|_| ())?);
+            }
+        } else {
+            level.bfs_step::<false>(g, 0, &mut batches[0]);
         }
         let current = Arc::get_mut(&mut level).ok_or(())?;
         current.frontier.clear();
         scout = 0;
-        for batch in batches.drain(..) {
+        for batch in &batches {
             current.frontier.extend_from_slice(&batch.found);
             scout += batch.work;
         }
@@ -180,12 +230,12 @@ fn bfs_walk(g: &Graph, root: u32, workers: &[Worker], out: &mut Vec<u8>) -> Resu
 }
 
 pub fn run(mode: &str, input: &[u8]) -> Result<Vec<u8>, ()> {
-    let (threads, repeats) = match mode {
-        "decode" => (1, 0),
-        "1t" => (1, 1),
-        "4t" => (4, 1),
-        "1tx8" => (1, 8),
-        "4tx8" => (4, 8),
+    let (parallel, repeats) = match mode {
+        "decode" => (false, 0),
+        "1t" => (false, 1),
+        "4t" => (true, 1),
+        "1tx8" => (false, 8),
+        "4tx8" => (true, 8),
         _ => return Err(()),
     };
     if input.len() < 16 || &input[..4] != b"BFS1" {
@@ -205,41 +255,48 @@ pub fn run(mode: &str, input: &[u8]) -> Result<Vec<u8>, ()> {
     if (0..k).any(|i| word(4 + i) as usize >= n) {
         return Err(());
     }
-    let mut offsets = Vec::with_capacity(n + 1);
-    for i in 0..=n {
-        let p = word(4 + k + i);
-        if p as usize > m || (i == 0 && p != 0) || (i > 0 && p < offsets[i - 1]) {
-            return Err(());
-        }
-        offsets.push(p);
-    }
-    if offsets[n] as usize != m {
+    let offsets: Vec<u32> = input[4 * (4 + k)..4 * (5 + k + n)]
+        .chunks_exact(4)
+        .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+        .collect();
+    if offsets[0] != 0
+        || offsets[n] as usize != m
+        || offsets.windows(2).any(|w| w[1] < w[0])
+    {
         return Err(());
     }
-    let mut neighbors = Vec::with_capacity(m);
-    for i in 0..m {
-        let v = word(5 + k + n + i);
-        if v as usize >= n {
-            return Err(());
-        }
-        neighbors.push(v);
+    let neighbors: Vec<u32> = input[4 * (5 + k + n)..]
+        .chunks_exact(4)
+        .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+        .collect();
+    if neighbors.iter().any(|&v| v as usize >= n) {
+        return Err(());
     }
     let g = Graph { offsets, neighbors };
     if repeats == 0 {
         return Ok(input[..16].to_vec());
     }
-    thread::scope(|scope| {
-        let mut workers = Vec::with_capacity(threads - 1);
-        for lane in 1..threads {
-            workers.push(Worker::start(scope, &g, lane)?);
-        }
-        let mut out = Vec::new();
+    let mut out = Vec::new();
+    if parallel {
+        thread::scope(|scope| {
+            let mut workers = Vec::with_capacity(3);
+            for lane in 1..4 {
+                workers.push(Worker::start(scope, &g, lane)?);
+            }
+            for _ in 0..repeats {
+                for i in 0..k {
+                    bfs_walk::<true>(&g, word(4 + i), &workers, &mut out)?;
+                }
+            }
+            // Dropping the job senders closes the workers; scope joins them.
+            Ok(out)
+        })
+    } else {
         for _ in 0..repeats {
             for i in 0..k {
-                bfs_walk(&g, word(4 + i), &workers, &mut out)?;
+                bfs_walk::<false>(&g, word(4 + i), &[], &mut out)?;
             }
         }
-        // Dropping the job senders closes the workers; scope joins them.
         Ok(out)
-    })
+    }
 }

@@ -9,48 +9,110 @@ fn word(input: [u8], i: u64) -> u32 {
     std.bytes.load_u32_le(input, 4 * i)
 }
 
-fn claim(cell: std.sync.Atomic<u32>, depth: u32, threads: u64) -> bool {
+fn claim_serial(cell: std.sync.Atomic<u32>, depth: u32) -> bool {
     if cell.load(.Relaxed) != 0 { return false }
-    if threads == 1 {
-        cell.store(depth, .Relaxed)
-        return true
-    }
+    cell.store(depth, .Relaxed)
+    true
+}
+
+fn claim_parallel(cell: std.sync.Atomic<u32>, depth: u32) -> bool {
+    if cell.load(.Relaxed) != 0 { return false }
     let (_, won) = cell.compare_exchange(0u32, depth, .Relaxed, .Relaxed)
     won
 }
 
-fn bfs_step(offsets: [u32], neighbors: [u32], marks: [std.sync.Atomic<u32>],
-            frontier: [u32], bits: [u64], depth: u32, bottom: bool,
-            lane: u64, threads: u64) -> Batch {
-    let count = if bottom { offsets.len() - 1 } else { frontier.len() }
-    let start = count * lane / threads
-    let end = count * (lane + 1) / threads
-    let found: Vec<u32> = Vec.with_capacity(256)
+fn top_down_serial(offsets: [u32], neighbors: [u32], marks: [std.sync.Atomic<u32>],
+                   frontier: [u32], depth: u32, mut found: Vec<u32>) -> u64 {
+    found.clear()
     let work = 0u64
-    if bottom {
-        for v in start..end {
-            if marks[v].load(.Relaxed) != 0 { continue }
-            for j in offsets[v].to_u64()..offsets[v+1].to_u64() {
+    for i in 0..frontier.len() {
+        let u = frontier[i].to_u64()
+        let edge_end = offsets[u + 1].to_u64()
+        for j in offsets[u].to_u64()..edge_end {
+            let v = neighbors[j].to_u64()
+            if claim_serial(marks[v], depth) {
+                found.push(v.to_u32())
+                work += (offsets[v + 1] - offsets[v]).to_u64()
+            }
+        }
+    }
+    work
+}
+
+fn bottom_up_serial(offsets: [u32], neighbors: [u32], marks: [std.sync.Atomic<u32>],
+                    bits: [u64], depth: u32, mut found: Vec<u32>) {
+    found.clear()
+    let n = offsets.len() - 1
+    let edge_start = offsets[0].to_u64()
+    for v in 0..n {
+        let edge_end = offsets[v + 1].to_u64()
+        if marks[v].load(.Relaxed) == 0 {
+            for j in edge_start..edge_end {
                 let u = neighbors[j].to_u64()
                 if ((bits[u / 64] >> (u % 64)) & 1) != 0 {
-                    if claim(marks[v], depth, threads) { found.push(v.to_u32()) }
+                    marks[v].store(depth, .Relaxed)
+                    found.push(v.to_u32())
                     break
                 }
             }
         }
-    } else {
-        for i in start..end {
-            let u = frontier[i].to_u64()
-            for j in offsets[u].to_u64()..offsets[u+1].to_u64() {
-                let v = neighbors[j].to_u64()
-                if claim(marks[v], depth, threads) {
-                    found.push(v.to_u32())
-                    work += (offsets[v+1] - offsets[v]).to_u64()
-                }
+        edge_start = edge_end
+    }
+}
+
+fn top_down_parallel(offsets: [u32], neighbors: [u32], marks: [std.sync.Atomic<u32>],
+                     frontier: [u32], depth: u32, lane: u64) -> Batch {
+    let count = frontier.len()
+    let start = count * lane / 4
+    let end = count * (lane + 1) / 4
+    let found: Vec<u32> = Vec.with_capacity(256)
+    let work = 0u64
+    for i in start..end {
+        let u = frontier[i].to_u64()
+        let edge_end = offsets[u + 1].to_u64()
+        for j in offsets[u].to_u64()..edge_end {
+            let v = neighbors[j].to_u64()
+            if claim_parallel(marks[v], depth) {
+                found.push(v.to_u32())
+                work += (offsets[v + 1] - offsets[v]).to_u64()
             }
         }
     }
     Batch { found: move found, work }
+}
+
+fn bottom_up_parallel(offsets: [u32], neighbors: [u32], marks: [std.sync.Atomic<u32>],
+                      bits: [u64], depth: u32, lane: u64) -> Batch {
+    let count = offsets.len() - 1
+    let start = count * lane / 4
+    let end = count * (lane + 1) / 4
+    let found: Vec<u32> = Vec.with_capacity(256)
+    if start < end {
+        let edge_start = offsets[start].to_u64()
+        for v in start..end {
+            let edge_end = offsets[v + 1].to_u64()
+            if marks[v].load(.Relaxed) == 0 {
+                for j in edge_start..edge_end {
+                    let u = neighbors[j].to_u64()
+                    if ((bits[u / 64] >> (u % 64)) & 1) != 0 {
+                        let (_, won) = marks[v].compare_exchange(0u32, depth, .Relaxed, .Relaxed)
+                        if won { found.push(v.to_u32()) }
+                        break
+                    }
+                }
+            }
+            edge_start = edge_end
+        }
+    }
+    Batch { found: move found, work: 0u64 }
+}
+
+fn fill_bitmap(frontier: [u32], mut bits: [u64], used_bits: bool) {
+    if used_bits { std.slice.fill(mut bits, 0u64) }
+    for i in 0..frontier.len() {
+        let v = frontier[i].to_u64()
+        bits[v / 64] = bits[v / 64] | (1u64 << (v % 64))
+    }
 }
 
 fn bfs_walk(offsets: [u32], neighbors: [u32], root: u32, threads: u64,
@@ -63,11 +125,12 @@ fn bfs_walk(offsets: [u32], neighbors: [u32], root: u32, threads: u64,
     marks[root.to_u64()].store(1u32, .Relaxed)
     let frontier: Vec<u32> = Vec.with_capacity(n)
     frontier.push(root)
+    let found: Vec<u32> = Vec.with_capacity(256)
     let histogram: Vec<u32> = Vec.new()
     let bits = Vec.filled((n + 63) / 64, 0u64)
     let used_bits = false
     let remaining = neighbors.len()
-    let scout = (offsets[root.to_u64()+1] - offsets[root.to_u64()]).to_u64()
+    let scout = (offsets[root.to_u64() + 1] - offsets[root.to_u64()]).to_u64()
     let visited = 0u64
     let bottom = false
     while frontier.len() != 0 {
@@ -76,29 +139,39 @@ fn bfs_walk(offsets: [u32], neighbors: [u32], root: u32, threads: u64,
         visited += previous
         if scout > remaining / 15 { bottom = true }
         if bottom {
-            if used_bits {
-                for i in 0..bits.len() { bits[i] = 0u64 }
-            }
+            fill_bitmap(frontier.view_of(), mut bits.view_of_mut(), used_bits)
             used_bits = true
-            for i in 0..previous {
-                let v = frontier[i].to_u64()
-                bits[v / 64] = bits[v / 64] | (1u64 << (v % 64))
-            }
         } else {
             remaining -= scout
         }
         let depth = histogram.len().to_u32() + 1
-        // run_workers(1) runs inline. For four lanes the caller executes
-        // lane zero and the same native pool serves the other three.
-        let batches: Vec<Batch> = std.tasks.run_workers(threads, |lane: u64| -> Batch {
-            bfs_step(offsets, neighbors, marks, frontier, bits, depth, bottom, lane, threads)
-        })
-        let ready = batches.view_of()
-        frontier.clear()
-        scout = 0
-        for i in 0..threads {
-            frontier.append_copy(ready[i].found)
-            scout += ready[i].work
+        if threads == 1 {
+            if bottom {
+                bottom_up_serial(offsets, neighbors, marks, bits.view_of(), depth, mut found)
+                scout = 0
+            } else {
+                scout = top_down_serial(offsets, neighbors, marks, frontier.view_of(), depth, mut found)
+            }
+            frontier.clear()
+            frontier.append_copy(found)
+        } else {
+            // For four lanes the caller executes lane zero and the native pool serves the other three.
+            let batches: Vec<Batch> = if bottom {
+                std.tasks.run_workers(4u64, |lane: u64| -> Batch {
+                    bottom_up_parallel(offsets, neighbors, marks, bits, depth, lane)
+                })
+            } else {
+                std.tasks.run_workers(4u64, |lane: u64| -> Batch {
+                    top_down_parallel(offsets, neighbors, marks, frontier, depth, lane)
+                })
+            }
+            let ready = batches.view_of()
+            frontier.clear()
+            scout = 0
+            for i in 0u64..4u64 {
+                frontier.append_copy(ready[i].found)
+                scout += ready[i].work
+            }
         }
         if bottom && frontier.len() < previous && frontier.len() <= n / 18 {
             bottom = false
@@ -126,28 +199,36 @@ pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool needs { std.task
     for i in 0..k {
         if word(input, 4 + i).to_u64() >= n { return false }
     }
-    let offsets: Vec<u32> = Vec.with_capacity(n + 1)
-    let neighbors: Vec<u32> = Vec.with_capacity(m)
-    for i in 0..n+1 {
-        let p = word(input, 4 + k + i)
-        if p.to_u64() > m || (i == 0 && p != 0) || (i > 0 && p < offsets[i-1]) { return false }
-        offsets.push(p)
+    let offsets: Vec<u32> = Vec.filled<u32>(n + 1, 0u32)
+    let neighbors: Vec<u32> = Vec.filled<u32>(m, 0u32)
+    let off_dst = offsets.view_of_mut()
+    let nbr_dst = neighbors.view_of_mut()
+    let off_bytes = input[4 * (4 + k)..4 * (5 + k + n)]
+    let nbr_bytes = input[4 * (5 + k + n)..4 * (5 + k + n + m)]
+    let prev = 0u32
+    for i in 0..n + 1 {
+        let p = std.bytes.load_u32_le(off_bytes, i * 4)
+        if p.to_u64() > m || (i == 0 && p != 0) || (i > 0 && p < prev) { return false }
+        prev = p
+        off_dst[i] = p
     }
-    if offsets[n].to_u64() != m { return false }
+    if prev.to_u64() != m { return false }
     for i in 0..m {
-        let v = word(input, 5 + k + n + i)
+        let v = std.bytes.load_u32_le(nbr_bytes, i * 4)
         if v.to_u64() >= n { return false }
-        neighbors.push(v)
+        nbr_dst[i] = v
     }
     if mode == "decode" {
         output.push_bytes(input[0..16])
         return true
     }
     if threads > 1 && std.tasks.Tasks.width() < threads { return false }
+    let off_view = offsets.view_of()
+    let nbr_view = neighbors.view_of()
     let repeats = if mode == "1tx8" || mode == "4tx8" { 8u64 } else { 1u64 }
     for _ in 0..repeats {
         for i in 0..k {
-            bfs_walk(offsets, neighbors, word(input, 4 + i), threads, mut output)
+            bfs_walk(off_view, nbr_view, word(input, 4 + i), threads, mut output)
         }
     }
     true

@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 from harness import report
 from harness.verify_results import verify
 
-DEFAULT_RUN = ROOT / "results" / "20261224-linux-x86_64-v3-paired-v2"
+DEFAULT_RUN = ROOT / "results" / "20261225-linux-x86_64-v3-paired-v4"
 DEFAULT_OUT = ROOT / "charts"
 
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif"
@@ -51,7 +51,7 @@ BG = "#FFFFFF"
 BORDER = "#CBD5E1"
 POS_GREEN = "#047857"
 
-WORKLOAD_META = {
+WORKLOAD_META_V3 = {
     "mini-wasm": ("mini-wasm", "Bytecode VM · CoreMark"),
     "raster2d": ("raster2d", "Numeric loops · Tiger"),
     "mini-sql": ("mini-sql", "Query engine · TPC-H"),
@@ -59,27 +59,40 @@ WORKLOAD_META = {
     "zlib": ("zlib", "Bit-level decode · 2 cases"),
     "bfs": ("bfs", "Graph traversal · RMAT-20"),
     "mini-uv": ("mini-uv", "Pkg resolver · 10K crates"),
-    "jq": ("jq", "Streaming JSON · 11 cases"),
-    "http": ("http", "6 epoll HTTP/1.1 routes"),
+    "jq": ("jq", "Streaming JSON · 17 cases"),
+    "http": ("http", "Loopback HTTP/1.1 · 6 routes"),
     "btree": ("btree", "10M keys · u64 & key16"),
+}
+
+WORKLOAD_META_V4 = {
+    "mini-wasm": ("mini-wasm", "Bytecode VM · 101 modules"),
+    "raster2d": ("raster2d", "2D raster · 105 SVGs"),
+    "mini-sql": ("mini-sql", "Query engine · TPC-H SF0.25"),
+    "cdcl-sat": ("cdcl-sat", "CDCL SAT · 100 formulas"),
+    "zlib": ("zlib", "Bit-level decode · 2 cases"),
+    "bfs": ("bfs", "Graph BFS · RMAT + Road"),
+    "mini-uv": ("mini-uv", "Pkg resolver · Crates + PyPI"),
+    "jq": ("jq", "Streaming JSON · 5 cases"),
+    "http": ("http", "Loopback HTTP/1.1 · 4 routes"),
+    "btree": ("btree", "4M keys · u64 & key16"),
 }
 
 SPEED_ORDER = [
     "mini-wasm", "raster2d", "mini-sql", "cdcl-sat",
-    "zlib", "bfs", "mini-uv", "jq",
+    "btree", "zlib", "bfs", "http", "mini-uv", "jq",
 ]
 
 PRIMARY_CASE = {
-    "btree": "btree/ycsb10m-key16",
-    "bfs": "bfs/rmat20-1t",
-    "zlib": "zlib/silesia",
-    "mini-sql": "mini-sql/tpch",
-    "jq": "jq/access/compact/4t",
-    "mini-uv": "mini-uv/crates-10k",
-    "http": "http/plaintext/4w",
-    "raster2d": "raster2d/tiger",
-    "mini-wasm": "mini-wasm/coremark",
-    "cdcl-sat": "cdcl-sat/3col120_5_2",
+    "btree": ("btree/ycsb4m-key16", "btree/ycsb10m-key16"),
+    "bfs": ("bfs/rmat20-1t",),
+    "zlib": ("zlib/silesia",),
+    "mini-sql": ("mini-sql/hash-join", "mini-sql/tpch"),
+    "jq": ("jq/access/compact/4t",),
+    "mini-uv": ("mini-uv/pypi-backtrack", "mini-uv/crates-10k"),
+    "http": ("http/plaintext/4w",),
+    "raster2d": ("raster2d/vgcpu-dense", "raster2d/tiger"),
+    "mini-wasm": ("mini-wasm/algorithms-45", "mini-wasm/coremark"),
+    "cdcl-sat": ("cdcl-sat/industrial-40", "cdcl-sat/3col120_5_2"),
 }
 
 
@@ -187,98 +200,226 @@ def draw_legend(svg, env, names, y, x_start=32):
 
 
 def speed_chart(env, summary, names):
-    width = 1120
+    width = 1160
     rows_by_wl = {r["workload"]: r for r in report.workload_summary(summary, names)}
     scored_wls = [w for w in SPEED_ORDER if w in rows_by_wl and any(
         rows_by_wl[w]["variants"][n]["geomean"] is not None for n in names)]
     withheld_wls = [w for w in ("http", "btree") if w in rows_by_wl and all(
         rows_by_wl[w]["variants"][n]["geomean"] is None for n in names)]
 
-    bar_h = 17
-    bar_gap = 3
-    group_h = len(names) * bar_h + (len(names) - 1) * bar_gap  # 97 px
-    group_gap = 32  # generous gap so workloads never stick together
-    row_step = group_h + group_gap
+    contenders = [n for n in names if n != "cpp"]
 
-    x_left = 236
-    x_right = 980
-    plot_w = x_right - x_left
-    max_val = 1.30
+    # Overall equal-weight geomean across scored workloads per build
+    overall = {}
+    for n in names:
+        vals = [rows_by_wl[w]["variants"][n]["geomean"] for w in scored_wls
+                if rows_by_wl[w]["variants"][n]["geomean"] is not None]
+        overall[n] = math.exp(sum(math.log(x) for x in vals) / len(vals)) if vals else None
 
-    def sx(val):
-        return x_left + (val / max_val) * plot_w
+    # Tight diverging scale [-20%, +20%] so typical 2-16% differences fill the full width;
+    # extreme outliers (< 0.80x, e.g. raster2d -38%/-35%) are cleanly compressed with a // break.
+    all_gms = [rows_by_wl[w]["variants"][n]["geomean"] for w in scored_wls for n in contenders
+               if rows_by_wl[w]["variants"][n]["geomean"] is not None]
+    lo_lin = 0.80
+    hi_lin = max(1.20, math.ceil((max(all_gms, default=1.15) + 0.04) * 20) / 20)
+    has_break = any(g < lo_lin - 1e-6 for g in all_gms)
+    lo_vis = lo_lin - (0.065 if has_break else 0.02)
 
-    y_header_end = 128
-    y_axis = y_header_end + 16
-    y_plot_top = y_axis + 14
-    y_plot_bottom = y_plot_top + len(scored_wls) * row_step - group_gap + 10
-    withheld_h = 104 if withheld_wls else 0
-    height = int(y_plot_bottom + withheld_h + 36)
+    # 2-column layout: 5 workloads left, 5 workloads right (compact, zero dead space)
+    mid = (len(scored_wls) + 1) // 2
+    columns = [scored_wls[:mid], scored_wls[mid:]]
 
-    title = "Speed Relative to C++ — 10 Real-World Workloads"
-    subtitle = (f"Higher is faster · C++ = 1.00× dashed baseline · {summary['rounds']} rounds · "
-                f"{len(env['checks'])} independent oracles · zero outliers dropped")
+    bar_h = 16
+    bar_gap = 4
+    group_h = len(contenders) * bar_h + (len(contenders) - 1) * bar_gap  # 76 px
+    wl_head_h = 24
+    card_pad_y = 12
+    card_h = wl_head_h + group_h + card_pad_y * 2  # 124 px
+    row_gap = 12
+    col_gap = 18
+
+    y_hero = 126
+    hero_h = 64
+    y_grid_top = y_hero + hero_h + 28
+    max_rows = max(len(c) for c in columns)
+    y_grid_bottom = y_grid_top + max_rows * card_h + (max_rows - 1) * row_gap
+    withheld_h = 98 if withheld_wls else 0
+    foot_h = 34
+    height = int(y_grid_bottom + withheld_h + foot_h + 14)
+
+    title = "Speed vs C++ Baseline (1.00×) — 10 Real-World Workloads"
+    subtitle = (f"Diverging delta from C++ (0%) · right is faster, left is slower · "
+                f"{summary['rounds']} rounds · {len(env['checks'])} oracles · zero outliers dropped")
     badge = f"{env['revision'][:7]} · x86-64-v3 · {summary['count']:,} samples"
     svg = make_svg(width, height, title, subtitle)
     draw_header(svg, width, title, subtitle, badge)
-    draw_legend(svg, env, names, y=102)
+    draw_legend(svg, env, names, y=100)
 
-    txt(svg, sx(0.50), y_axis - 4, "← Slower than C++", size=11, weight=600, color=MUTED, anchor="middle")
-    txt(svg, sx(1.15), y_axis - 4, "Faster than C++ →", size=11, weight=700, color=INK, anchor="middle")
-
-    for t in (0.0, 0.25, 0.50, 0.75, 1.00, 1.25):
-        tx = sx(t)
-        is_ref = math.isclose(t, 1.0)
-        line(svg, tx, y_plot_top - 4, tx, y_plot_bottom,
-             stroke=INK if is_ref else GRID,
-             width=1.6 if is_ref else 1,
-             dash="5,4" if is_ref else None)
-        txt(svg, tx, y_plot_bottom + 18, f"{t:.2f}×", size=11,
-            weight=700 if is_ref else 500, color=INK if is_ref else MUTED,
-            anchor="middle", family=MONO)
-
-    for idx, wl in enumerate(scored_wls):
-        gy = y_plot_top + idx * row_step
-        if idx > 0:
-            line(svg, 28, gy - group_gap / 2, width - 28, gy - group_gap / 2, stroke=GRID, width=1)
-        label, desc = WORKLOAD_META.get(wl, (wl, ""))
-        row = rows_by_wl[wl]
-        cy = gy + group_h / 2
-        txt(svg, 218, cy - 3, label, size=15, weight=800, color=INK, anchor="end")
-        txt(svg, 218, cy + 15, desc, size=11, color=MUTED, anchor="end")
-
-        for j, name in enumerate(names):
-            by = gy + j * (bar_h + bar_gap)
-            v = row["variants"][name]
-            gm = v["geomean"]
-            rect(svg, x_left, by, plot_w, bar_h, TRACK, rx=3.5, opacity=0.6)
-            if gm is None:
-                rect(svg, x_left + 1, by + 1, 185, bar_h - 2, "#FFFFFF", rx=3,
-                     stroke="#CBD5E1", stroke_width=1, dash="3,3")
-                txt(svg, x_left + 10, by + 12.5, f"{LABELS.get(name, name)} · withheld (spread)",
-                    size=10.5, weight=600, color=MUTED)
+    # Overall 10-workload geomean summary card
+    rect(svg, 28, y_hero, width - 56, hero_h, "#F8FAFC", rx=10, stroke="#CBD5E1", stroke_width=1)
+    txt(svg, 44, y_hero + 26, "OVERALL GEOMEAN", size=11, weight=800, color=SUB)
+    txt(svg, 44, y_hero + 44, f"{len(scored_wls)} equal-weight workloads", size=11, color=MUTED)
+    card_x0 = 224
+    card_gap = 10
+    card_w = (width - 42 - card_x0 - card_gap * (len(names) - 1)) / len(names)
+    for i, name in enumerate(names):
+        cx = card_x0 + i * (card_w + card_gap)
+        cy = y_hero + 9
+        gm = overall[name]
+        is_ref = (name == "cpp")
+        rect(svg, cx, cy, card_w, hero_h - 18, BG, rx=8,
+             stroke=PALETTE.get(name, BORDER) if not is_ref else INK,
+             stroke_width=1.6 if is_ref else 1.2)
+        draw_lang_icon(svg, name, cx + 10, cy + 15, size=16)
+        txt(svg, cx + 32, cy + 19, LABELS.get(name, name), size=11.5, weight=700, color=INK)
+        if gm is None:
+            txt(svg, cx + 32, cy + 36, "n/a", size=12, weight=600, color=MUTED, family=MONO)
+        else:
+            if is_ref:
+                delta_str, delta_col = "ref", SUB
             else:
-                bw = sx(min(gm, max_val)) - x_left
+                pct = round((gm - 1.0) * 100)
+                delta_str = f"{pct:+d}%" if pct != 0 else "0%"
+                delta_col = POS_GREEN if pct > 0 else ("#B91C1C" if pct <= -5 else SUB)
+            txt(svg, cx + 32, cy + 37, f"{gm:.2f}×", size=13.5, weight=800, color=INK, family=MONO)
+            txt(svg, cx + card_w - 10, cy + 37, delta_str, size=12, weight=700,
+                color=delta_col, anchor="end", family=MONO)
+
+    col_w = (width - 56 - col_gap) / 2  # 543 px per column
+    meta = WORKLOAD_META_V4 if env.get("comparison") in report.TAIL_DECOUPLED else WORKLOAD_META_V3
+
+    for ci, col_wls in enumerate(columns):
+        cx0 = 28 + ci * (col_w + col_gap)
+        x_lang_end = cx0 + 76
+        x_left = cx0 + 86
+        x_right = cx0 + col_w - 14
+        plot_w = x_right - x_left
+
+        def sx(val):
+            if val < lo_lin:
+                # Compress extreme negative outliers smoothly into [lo_vis, lo_lin - 0.015]
+                extra = min(1.0, (lo_lin - val) / 0.25)
+                mapped = lo_lin - 0.020 - extra * (lo_lin - 0.020 - lo_vis)
+            else:
+                mapped = min(hi_lin, val)
+            return x_left + ((mapped - lo_vis) / (hi_lin - lo_vis)) * plot_w
+
+        x_zero = sx(1.0)
+        # Column direction header
+        txt(svg, (x_left + x_zero) / 2, y_grid_top - 8, "← Slower than C++",
+            size=10.5, weight=700, color="#991B1B", anchor="middle")
+        txt(svg, (x_zero + x_right) / 2, y_grid_top - 8, "Faster than C++ →",
+            size=10.5, weight=700, color=POS_GREEN, anchor="middle")
+
+        ticks = [0.80, 0.90, 1.00, 1.10, 1.20]
+        if hi_lin > 1.21:
+            ticks.append(round(hi_lin, 2))
+
+        for ri, wl in enumerate(col_wls):
+            cy0 = y_grid_top + ri * (card_h + row_gap)
+            rect(svg, cx0, cy0, col_w, card_h, "#FFFFFF", rx=10, stroke="#E2E8F0", stroke_width=1)
+            label, desc = meta.get(wl, (wl, ""))
+            txt(svg, cx0 + 14, cy0 + 22, label, size=14.5, weight=800, color=INK)
+            txt(svg, cx0 + col_w - 14, cy0 + 21, desc, size=11, color=MUTED, anchor="end")
+
+            by_top = cy0 + wl_head_h + card_pad_y
+            by_bot = by_top + group_h
+
+            # Subtle left/right tint inside each card's plot area
+            rect(svg, x_left, by_top - 2, x_zero - x_left, group_h + 4, "#FEF2F2", opacity=0.42)
+            rect(svg, x_zero, by_top - 2, x_right - x_zero, group_h + 4, "#ECFDF5", opacity=0.45)
+
+            # Vertical gridlines inside card
+            for tk in ticks:
+                tx = sx(tk)
+                is_ref = math.isclose(tk, 1.0, abs_tol=1e-6)
+                if not is_ref:
+                    line(svg, tx, by_top - 2, tx, by_bot + 2, stroke=GRID, width=1, dash="2,3")
+
+            row = rows_by_wl[wl]
+            tie_markers = []
+            for j, name in enumerate(contenders):
+                by = by_top + j * (bar_h + bar_gap)
+                v = row["variants"][name]
+                gm = v["geomean"]
                 color = PALETTE.get(name, MUTED)
-                rect(svg, x_left, by, bw, bar_h, color, rx=3.5)
-                # Language name rendered directly inside the bar
-                txt(svg, x_left + 9, by + 12.5, LABELS.get(name, name),
-                    size=11, weight=700, color=BAR_TEXT.get(name, "#FFFFFF"))
-                lx = x_left + bw + 8
-                val_str = f"{gm:.2f}×"
-                if name == "cpp":
-                    delta_str, delta_col = "ref", MUTED
+
+                rect(svg, cx0 + 12, by + 3, 7, 10, color, rx=2)
+                txt(svg, x_lang_end, by + 12, LABELS.get(name, name),
+                    size=10.5, weight=700, color=SUB, anchor="end")
+                rect(svg, x_left, by + 1, plot_w, bar_h - 2, TRACK, rx=3, opacity=0.42)
+
+                if gm is None:
+                    rect(svg, x_zero - 50, by + 1, 100, bar_h - 2, BG, rx=3,
+                         stroke="#CBD5E1", stroke_width=1, dash="3,3")
+                    txt(svg, x_zero, by + 12, "withheld", size=10, weight=600,
+                        color=MUTED, anchor="middle")
+                    continue
+
+                bx = sx(gm)
+                pct = round((gm - 1.0) * 100)
+                delta_str = f"{pct:+d}%" if pct != 0 else "0%"
+                val_label = f"{gm:.2f}× ({delta_str})"
+                delta_col = POS_GREEN if pct > 0 else ("#B91C1C" if pct <= -10 else INK)
+
+                if abs(bx - x_zero) < 2.5:
+                    tie_markers.append((x_zero, by + bar_h / 2, color))
+                    txt(svg, x_zero + 10, by + 12, val_label, size=10.5, weight=700,
+                        color=SUB, anchor="start", family=MONO)
+                elif bx > x_zero:
+                    bw = bx - x_zero
+                    rect(svg, x_zero, by + 1, bw, bar_h - 2, color, rx=3)
+                    if bx + 86 > x_right:
+                        txt(svg, bx - 6, by + 12, val_label, size=10.5, weight=700,
+                            color=BAR_TEXT.get(name, "#FFFFFF"), anchor="end", family=MONO)
+                    else:
+                        txt(svg, bx + 6, by + 12, val_label, size=10.5, weight=700,
+                            color=delta_col, anchor="start", family=MONO)
                 else:
-                    pct = round((gm - 1.0) * 100)
-                    delta_str = f"{pct:+d}%" if pct != 0 else "0%"
-                    delta_col = POS_GREEN if pct > 0 else ("#B91C1C" if pct <= -15 else MUTED)
-                halo_w = 48 + len(delta_str) * 7.0 + 6
-                rect(svg, lx - 4, by + 0.5, halo_w, bar_h - 1, BG, rx=3, opacity=0.96)
-                txt(svg, lx, by + 12.5, val_str, size=12, weight=700, color=INK, family=MONO)
-                txt(svg, lx + 48, by + 12.5, delta_str, size=11, weight=600, color=delta_col, family=MONO)
+                    bw = x_zero - bx
+                    rect(svg, bx, by + 1, bw, bar_h - 2, color, rx=3)
+                    if gm < lo_lin - 1e-6:
+                        # Crisp diagonal axis-break "//" across the compressed outlier bar
+                        brk_x = sx(lo_lin) - 3
+                        el(svg, "polygon",
+                           points=f"{brk_x-4:.1f},{by+bar_h:.1f} {brk_x+1:.1f},{by:.1f} {brk_x+6:.1f},{by:.1f} {brk_x+1:.1f},{by+bar_h:.1f}",
+                           fill=BG)
+                        line(svg, brk_x - 4, by + bar_h, brk_x + 1, by, stroke=color, width=1.4)
+                        line(svg, brk_x + 1, by + bar_h, brk_x + 6, by, stroke=color, width=1.4)
+                        # Place crisp white label inside the wide bar
+                        txt(svg, x_zero - 8, by + 12, val_label, size=10.5, weight=700,
+                            color=BAR_TEXT.get(name, "#FFFFFF"), anchor="end", family=MONO)
+                    elif bx - 84 < x_left:
+                        txt(svg, bx + 6, by + 12, val_label, size=10.5, weight=700,
+                            color=BAR_TEXT.get(name, "#FFFFFF"), anchor="start", family=MONO)
+                    else:
+                        txt(svg, bx - 6, by + 12, val_label, size=10.5, weight=700,
+                            color=delta_col, anchor="end", family=MONO)
+
+            # Bold C++ 1.00x baseline spine on top of bars, tie markers on top of spine
+            line(svg, x_zero, by_top - 2, x_zero, by_bot + 2, stroke=INK, width=1.8)
+            for mx, my, mcol in tie_markers:
+                el(svg, "circle", cx=f"{mx:.1f}", cy=f"{my:.1f}", r="4.8",
+                   fill=mcol, stroke=BG, stroke_width="1.5")
+
+        # Bottom tick labels under each column
+        y_ticks = y_grid_bottom + 16
+        for tk in ticks:
+            tx = sx(tk)
+            is_ref = math.isclose(tk, 1.0, abs_tol=1e-6)
+            pct = round((tk - 1.0) * 100)
+            lbl = "C++ 0%" if is_ref else f"{pct:+d}%"
+            txt(svg, tx, y_ticks, lbl, size=10.5,
+                weight=800 if is_ref else 500, color=INK if is_ref else MUTED,
+                anchor="middle", family=MONO)
+
+    if has_break:
+        txt(svg, 28, height - 12,
+            "// Scale break below −20% compresses extreme checked-math outliers (raster2d) so typical 2–16% differences stay readable.",
+            size=10.5, color=MUTED)
 
     if withheld_wls:
-        fy = y_plot_bottom + 32
+        fy = y_grid_bottom + 26
         rect(svg, 28, fy, width - 56, 68, "#F8FAFC", rx=8, stroke="#E2E8F0", stroke_width=1)
         txt(svg, 44, fy + 22, "Withheld by stability gates (raw measurements retained in report.md):",
             size=12, weight=700, color=INK)
@@ -287,14 +428,14 @@ def speed_chart(env, summary, names):
             res = summary["results"].get("http/plaintext/4w", {}).get("variants", {})
             vals = [res[n]["rps"]["median"] / 1e6 for n in names if n in res]
             span = f"{min(vals):.2f}–{max(vals):.2f}M req/s" if vals else ""
-            notes.append(f"• http (6 routes): withheld (tail p99 jitter) — 4-worker plaintext reached {span}")
+            notes.append(f"• http: withheld (tail p99 jitter) — 4-worker plaintext reached {span}")
         if "btree" in withheld_wls:
-            u64 = summary["results"].get("btree/ycsb10m-u64", {}).get("variants", {})
-            k16 = summary["results"].get("btree/ycsb10m-key16", {}).get("variants", {})
+            u64 = (summary["results"].get("btree/ycsb4m-u64") or summary["results"].get("btree/ycsb10m-u64") or {}).get("variants", {})
+            k16 = (summary["results"].get("btree/ycsb4m-key16") or summary["results"].get("btree/ycsb10m-key16") or {}).get("variants", {})
             u64_v = [u64[n]["wall_s"]["median"] for n in names if n in u64]
             k16_v = [k16[n]["wall_s"]["median"] for n in names if n in k16]
             span = f"u64 {min(u64_v):.2f}–{max(u64_v):.2f} s, key16 {min(k16_v):.2f}–{max(k16_v):.2f} s"
-            notes.append(f"• btree (2 traces, 10M keys): withheld (split, probe VM core drift) — {span}")
+            notes.append(f"• btree: withheld (split, probe VM core drift) — {span}")
         for k, note in enumerate(notes):
             txt(svg, 44, fy + 41 + k * 17, note, size=11.5, color=SUB)
 
@@ -343,7 +484,11 @@ def builds_chart(env, summary, names):
 def memory_chart(env, summary, names):
     width = 1120
     cases = summary["results"]
-    rows = [(wl, PRIMARY_CASE[wl]) for wl in PRIMARY_CASE if PRIMARY_CASE[wl] in cases]
+    rows = []
+    for wl, candidates in PRIMARY_CASE.items():
+        match = next((c for c in candidates if c in cases), None)
+        if match is not None:
+            rows.append((wl, match))
 
     row_h = 38
     y_top = 148

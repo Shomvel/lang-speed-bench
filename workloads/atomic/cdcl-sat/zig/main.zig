@@ -11,102 +11,182 @@ const Solver = struct {
     recent: u32 = 0,
     contradiction: bool = false,
     arena: Words = .{},
-    head: Words = .{},
-    value: Words = .{},
-    level: Words = .{},
-    reason: Words = .{},
-    stamp: Words = .{},
-    phase: Words = .{},
+    head: []u32,
+    vals: []i8,
+    phase: []u8,
+    level: []u32,
+    reason: []u32,
+    stamp: []u32,
+    position: []u32,
+    score: []u32,
     heap: Words = .{},
-    position: Words = .{},
-    score: Words = .{},
     trail: Words = .{},
     limits: Words = .{},
     learned: Words = .{},
 
-    fn init(a: Allocator, n: u32) !Solver {
-        var s = Solver{ .a = a };
-        errdefer s.deinit();
-        try s.arena.append(a, 0);
-        try s.head.appendNTimes(a, 0, 2 * n);
-        inline for (.{ &s.value, &s.level, &s.reason, &s.stamp, &s.phase, &s.heap, &s.position, &s.score }) |w| {
-            try w.appendNTimes(a, 0, n);
-        }
+    fn init(a: Allocator, n: u32, clauses: u32) !Solver {
+        const head = try a.alloc(u32, 2 * @as(usize, n));
+        errdefer a.free(head);
+        const vals = try a.alloc(i8, 2 * @as(usize, n));
+        errdefer a.free(vals);
+        const phase = try a.alloc(u8, n);
+        errdefer a.free(phase);
+        const level = try a.alloc(u32, n);
+        errdefer a.free(level);
+        const reason = try a.alloc(u32, n);
+        errdefer a.free(reason);
+        const stamp = try a.alloc(u32, n);
+        errdefer a.free(stamp);
+        const position = try a.alloc(u32, n);
+        errdefer a.free(position);
+        const score = try a.alloc(u32, n);
+        errdefer a.free(score);
+
+        @memset(head, 0);
+        @memset(vals, 0);
+        @memset(phase, 0);
+        @memset(level, 0);
+        @memset(reason, 0);
+        @memset(stamp, 0);
+        @memset(score, 0);
+
+        var arena: Words = .{};
+        errdefer arena.deinit(a);
+        try arena.ensureTotalCapacity(a, @as(usize, clauses) * 6 + 64);
+        arena.appendAssumeCapacity(0);
+
+        var heap: Words = .{};
+        errdefer heap.deinit(a);
+        try heap.ensureTotalCapacity(a, n);
+
+        var trail: Words = .{};
+        errdefer trail.deinit(a);
+        try trail.ensureTotalCapacity(a, n);
+
+        var limits: Words = .{};
+        errdefer limits.deinit(a);
+        try limits.ensureTotalCapacity(a, n);
+
+        var learned: Words = .{};
+        errdefer learned.deinit(a);
+        try learned.ensureTotalCapacity(a, n);
+
         for (0..n) |v| {
-            s.heap.items[v] = @intCast(v);
-            s.position.items[v] = @intCast(v);
+            heap.appendAssumeCapacity(@intCast(v));
+            position[v] = @intCast(v);
         }
-        return s;
+
+        return .{
+            .a = a,
+            .arena = arena,
+            .head = head,
+            .vals = vals,
+            .phase = phase,
+            .level = level,
+            .reason = reason,
+            .stamp = stamp,
+            .position = position,
+            .score = score,
+            .heap = heap,
+            .trail = trail,
+            .limits = limits,
+            .learned = learned,
+        };
     }
 
     fn deinit(s: *Solver) void {
-        inline for (std.meta.fields(Solver)) |field| {
-            if (field.type == Words) @field(s, field.name).deinit(s.a);
-        }
+        s.a.free(s.head);
+        s.a.free(s.vals);
+        s.a.free(s.phase);
+        s.a.free(s.level);
+        s.a.free(s.reason);
+        s.a.free(s.stamp);
+        s.a.free(s.position);
+        s.a.free(s.score);
+        s.arena.deinit(s.a);
+        s.heap.deinit(s.a);
+        s.trail.deinit(s.a);
+        s.limits.deinit(s.a);
+        s.learned.deinit(s.a);
     }
 
-    fn higher(s: *const Solver, a: u32, b: u32) bool {
-        return s.score.items[a] > s.score.items[b] or
-            (s.score.items[a] == s.score.items[b] and a < b);
+    inline fn key(s: *const Solver, v: u32) u64 {
+        return (@as(u64, s.score[v]) << 32) | @as(u64, ~v);
     }
 
-    fn put(s: *Solver, i: u32, v: u32) void {
+    inline fn put(s: *Solver, i: u32, v: u32) void {
         s.heap.items[i] = v;
-        s.position.items[v] = i;
+        s.position[v] = i;
     }
 
     fn up(s: *Solver, start: u32, v: u32) void {
+        const vk = s.key(v);
         var i = start;
-        while (i != 0 and s.higher(v, s.heap.items[(i - 1) / 2])) {
-            s.put(i, s.heap.items[(i - 1) / 2]);
-            i = (i - 1) / 2;
+        while (i != 0) {
+            const p = (i - 1) / 2;
+            const pv = s.heap.items[p];
+            if (vk <= s.key(pv)) break;
+            s.put(i, pv);
+            i = p;
         }
         s.put(i, v);
     }
 
     fn down(s: *Solver, start: u32, v: u32) void {
-        var i = start;
-        while (i * 2 + 1 < s.heap.items.len) {
+        const vk = s.key(v);
+        const items = s.heap.items;
+        const n = items.len;
+        var i: usize = start;
+        while (i * 2 + 1 < n) {
             var j = i * 2 + 1;
-            if (j + 1 < s.heap.items.len and s.higher(s.heap.items[j + 1], s.heap.items[j])) j += 1;
-            if (!s.higher(s.heap.items[j], v)) break;
-            s.put(i, s.heap.items[j]);
+            var child = items[j];
+            var ck = s.key(child);
+            if (j + 1 < n) {
+                const right = items[j + 1];
+                const rk = s.key(right);
+                if (rk > ck) {
+                    j += 1;
+                    child = right;
+                    ck = rk;
+                }
+            }
+            if (ck <= vk) break;
+            s.put(@intCast(i), child);
             i = j;
         }
-        s.put(i, v);
+        s.put(@intCast(i), v);
     }
 
     fn decide(s: *Solver) ?u32 {
         while (s.heap.items.len != 0) {
             const v = s.heap.items[0];
             const last = s.heap.pop().?;
-            s.position.items[v] = none;
+            s.position[v] = none;
             if (s.heap.items.len != 0) s.down(0, last);
-            if (s.value.items[v] == 0) return 2 * v + s.phase.items[v];
+            if (s.vals[2 * v] == 0) return 2 * v + s.phase[v];
         }
         return null;
     }
 
-    fn state(s: *const Solver, lit: u32) u32 {
-        const x = s.value.items[lit / 2];
-        return if (x == 0) 0 else if (x == 1 + (lit & 1)) 1 else 2;
-    }
-
-    fn assign(s: *Solver, lit: u32, cause: u32) !void {
+    fn assign(s: *Solver, lit: u32, cause: u32) void {
+        s.vals[lit] = 1;
+        s.vals[lit ^ 1] = -1;
         const v = lit / 2;
-        s.value.items[v] = 1 + (lit & 1);
-        s.phase.items[v] = lit & 1;
-        s.level.items[v] = @intCast(s.limits.items.len);
-        s.reason.items[v] = cause;
-        try s.trail.append(s.a, lit);
+        s.phase[v] = @intCast(lit & 1);
+        s.level[v] = @intCast(s.limits.items.len);
+        s.reason[v] = cause;
+        s.trail.appendAssumeCapacity(lit);
     }
 
     fn rewindTo(s: *Solver, depth: u32) void {
         if (s.limits.items.len <= depth) return;
-        while (s.trail.items.len > s.limits.items[depth]) {
-            const v = s.trail.pop().? / 2;
-            s.value.items[v] = 0;
-            if (s.position.items[v] == none) {
+        const target = s.limits.items[depth];
+        while (s.trail.items.len > target) {
+            const lit = s.trail.pop().?;
+            s.vals[lit] = 0;
+            s.vals[lit ^ 1] = 0;
+            const v = lit / 2;
+            if (s.position[v] == none) {
                 // The initial heap has room for all variables.
                 s.heap.appendAssumeCapacity(v);
                 s.up(@intCast(s.heap.items.len - 1), v);
@@ -119,8 +199,8 @@ const Solver = struct {
     fn attach(s: *Solver, off: u32) void {
         for (0..2) |slot| {
             const lit = s.arena.items[off + 3 + slot];
-            s.arena.items[off + 1 + slot] = s.head.items[lit];
-            s.head.items[lit] = @intCast(2 * off + slot);
+            s.arena.items[off + 1 + slot] = s.head[lit];
+            s.head[lit] = @intCast(2 * off + slot);
         }
     }
 
@@ -132,12 +212,14 @@ const Solver = struct {
         return off;
     }
 
-    fn propagate(s: *Solver) !u32 {
+    fn propagate(s: *Solver) u32 {
         const words = s.arena.items;
+        const head = s.head;
+        const vals = s.vals;
         while (s.cursor < s.trail.items.len) {
             const lit = s.trail.items[s.cursor] ^ 1;
             s.cursor += 1;
-            var watch = s.head.items[lit];
+            var watch = head[lit];
             var prev: u32 = 0;
             while (watch != 0) {
                 const off = watch / 2;
@@ -146,22 +228,26 @@ const Solver = struct {
                 const next = words[link];
                 const base = off + 3;
                 const other = words[base + (1 - slot)];
-                if (s.state(other) != 1) {
-                    var k: u32 = 2;
+                const other_val = vals[other];
+                if (other_val != 1) {
                     const length = words[off];
-                    while (k < length and s.state(words[base + k]) == 2) k += 1;
-                    if (k < length) {
-                        const fresh = words[base + k];
-                        words[base + slot] = fresh;
-                        words[base + k] = lit;
-                        if (prev != 0) words[prev] = next else s.head.items[lit] = next;
-                        words[link] = s.head.items[fresh];
-                        s.head.items[fresh] = watch;
-                        watch = next;
-                        continue;
+                    if (length > 2) {
+                        const rest = words[base + 2 .. base + length];
+                        var rel: usize = 0;
+                        while (rel < rest.len and vals[rest[rel]] == -1) : (rel += 1) {}
+                        if (rel < rest.len) {
+                            const fresh = rest[rel];
+                            words[base + slot] = fresh;
+                            rest[rel] = lit;
+                            if (prev != 0) words[prev] = next else head[lit] = next;
+                            words[link] = head[fresh];
+                            head[fresh] = watch;
+                            watch = next;
+                            continue;
+                        }
                     }
-                    if (s.state(other) == 2) return off;
-                    try s.assign(other, off);
+                    if (other_val == -1) return off;
+                    s.assign(other, off);
                 }
                 prev = link;
                 watch = next;
@@ -172,42 +258,45 @@ const Solver = struct {
 
     fn analyze(s: *Solver, conflict: u32) !void {
         s.conflicts += 1;
+        const cur_conflict = s.conflicts;
+        const cur_level: u32 = @intCast(s.limits.items.len);
         s.learned.clearRetainingCapacity();
-        try s.learned.append(s.a, 0);
+        s.learned.appendAssumeCapacity(0);
         var count: u32 = 0;
         var idx = s.trail.items.len;
         var back: u32 = 0;
         var off = conflict;
         const pivot = while (true) {
-            for (0..s.arena.items[off]) |j| {
-                const lit = s.arena.items[off + 3 + j];
+            const len = s.arena.items[off];
+            for (s.arena.items[off + 3 .. off + 3 + len]) |lit| {
                 const v = lit / 2;
-                if (s.level.items[v] == 0 or s.stamp.items[v] == s.conflicts) continue;
-                s.stamp.items[v] = s.conflicts;
-                s.score.items[v] += 65536;
-                if (s.position.items[v] != none) s.up(s.position.items[v], v);
-                if (s.level.items[v] == s.limits.items.len) {
+                const lvl = s.level[v];
+                if (lvl == 0 or s.stamp[v] == cur_conflict) continue;
+                s.stamp[v] = cur_conflict;
+                s.score[v] += 65536;
+                if (s.position[v] != none) s.up(s.position[v], v);
+                if (lvl == cur_level) {
                     count += 1;
                 } else {
-                    try s.learned.append(s.a, lit);
-                    if (s.level.items[v] > back) {
-                        back = s.level.items[v];
+                    s.learned.appendAssumeCapacity(lit);
+                    if (lvl > back) {
+                        back = lvl;
                         std.mem.swap(u32, &s.learned.items[1], &s.learned.items[s.learned.items.len - 1]);
                     }
                 }
             }
             idx -= 1;
-            while (s.stamp.items[s.trail.items[idx] / 2] != s.conflicts) idx -= 1;
+            while (s.stamp[s.trail.items[idx] / 2] != cur_conflict) idx -= 1;
             count -= 1;
             if (count == 0) break s.trail.items[idx];
-            off = s.reason.items[s.trail.items[idx] / 2];
+            off = s.reason[s.trail.items[idx] / 2];
         };
         s.learned.items[0] = pivot ^ 1;
         s.rewindTo(back);
         const why = try s.appendClause();
-        try s.assign(s.learned.items[0], why);
-        if (s.conflicts % 32 == 0) {
-            for (s.score.items) |*x| x.* >>= 1;
+        s.assign(s.learned.items[0], why);
+        if (cur_conflict % 32 == 0) {
+            for (s.score) |*x| x.* >>= 1;
             var i = s.heap.items.len / 2;
             while (i > 0) {
                 i -= 1;
@@ -225,15 +314,15 @@ const Solver = struct {
         while (src < s.arena.items.len) {
             const size = s.arena.items[src] + 3;
             if (size <= 6 or src >= s.recent) {
-                for (0..size) |j| {
-                    s.arena.items[dst] = s.arena.items[src + j];
-                    dst += 1;
+                if (dst != src) {
+                    std.mem.copyForwards(u32, s.arena.items[dst .. dst + size], s.arena.items[src .. src + size]);
                 }
+                dst += size;
             }
             src += size;
         }
         s.arena.shrinkRetainingCapacity(dst);
-        @memset(s.head.items, 0);
+        @memset(s.head, 0);
         var p: u32 = 1;
         while (p < dst) : (p += s.arena.items[p] + 3) {
             if (s.arena.items[p] >= 2) s.attach(p);
@@ -244,15 +333,15 @@ const Solver = struct {
     fn solve(s: *Solver) !bool {
         if (s.contradiction) return false;
         while (true) {
-            const why = try s.propagate();
+            const why = s.propagate();
             if (why != 0) {
                 if (s.limits.items.len == 0) return false;
                 try s.analyze(why);
                 if (s.conflicts % 128 == 0) s.restart();
             } else {
                 const lit = s.decide() orelse return true;
-                try s.limits.append(s.a, @intCast(s.trail.items.len));
-                try s.assign(lit, 0);
+                s.limits.appendAssumeCapacity(@intCast(s.trail.items.len));
+                s.assign(lit, 0);
             }
         }
     }
@@ -270,9 +359,17 @@ const Reader = struct {
 
     fn skip(r: *Reader) void {
         while (r.pos < r.data.len) {
-            if (r.next('c')) {
-                while (r.pos < r.data.len and !r.next('\n')) r.pos += 1;
-            } else if (!r.next(' ') and !r.next('\n') and !r.next('\r') and !r.next('\t')) break;
+            const c = r.data[r.pos];
+            if (c == 'c') {
+                r.pos += 1;
+                while (r.pos < r.data.len) {
+                    const ch = r.data[r.pos];
+                    r.pos += 1;
+                    if (ch == '\n') break;
+                }
+            } else if (c == ' ' or c == '\n' or c == '\r' or c == '\t') {
+                r.pos += 1;
+            } else break;
         }
     }
 
@@ -297,7 +394,7 @@ pub fn run(a: Allocator, mode: []const u8, input: []const u8) !std.ArrayList(u8)
     if (vars == 0) return error.BadInput;
     r.skip();
     const clauses = try r.number();
-    var s = try Solver.init(a, vars);
+    var s = try Solver.init(a, vars, clauses);
     defer s.deinit();
     const seen = try a.alloc(u32, vars);
     defer a.free(seen);
@@ -313,14 +410,15 @@ pub fn run(a: Allocator, mode: []const u8, input: []const u8) !std.ArrayList(u8)
             if (x == 0) break;
             if (seen[x - 1] == i) return error.BadInput;
             seen[x - 1] = i;
-            try s.learned.append(a, 2 * (x - 1) + @as(u32, @intFromBool(neg)));
+            s.learned.appendAssumeCapacity(2 * (x - 1) + @as(u32, @intFromBool(neg)));
         }
         switch (s.learned.items.len) {
             0 => s.contradiction = true,
             1 => {
                 const lit = s.learned.items[0];
-                if (s.state(lit) == 2) s.contradiction = true;
-                if (s.state(lit) == 0) try s.assign(lit, 0);
+                const v = s.vals[lit];
+                if (v == -1) s.contradiction = true;
+                if (v == 0) s.assign(lit, 0);
             },
             else => _ = try s.appendClause(),
         }
@@ -331,7 +429,7 @@ pub fn run(a: Allocator, mode: []const u8, input: []const u8) !std.ArrayList(u8)
     if (!try s.solve()) return std.ArrayList(u8).fromOwnedSlice(a, try a.dupe(u8, "UNSAT\n"));
     const out = try a.alloc(u8, vars + 5);
     @memcpy(out[0..4], "SAT\n");
-    for (s.value.items, 4..) |x, j| out[j] = if (x == 1) '1' else '0';
+    for (0..vars) |v| out[4 + v] = if (s.vals[2 * v] == 1) '1' else '0';
     out[vars + 4] = '\n';
     return std.ArrayList(u8).fromOwnedSlice(a, out);
 }

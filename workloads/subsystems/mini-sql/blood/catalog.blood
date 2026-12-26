@@ -157,7 +157,7 @@ fn Catalog.load(mut db: Catalog, mut r: Reader, src: [u8]) -> bool {
         let name = r.text(src)
         let rows = r.uint(src)
         let count = r.uint(src)
-        if name.size == 0 || rows == 0 || rows > 1000000 || count == 0 ||
+        if name.size == 0 || rows == 0 || rows > 2000000 || count == 0 ||
             count > 32 || db.columns.len()+count > 64 { return false }
         if db.table_id(src, name) != NONE { return false }
         db.tables.push(Table { name, count: rows })
@@ -166,14 +166,17 @@ fn Catalog.load(mut db: Catalog, mut r: Reader, src: [u8]) -> bool {
             let kind = r.uint(src)
             if label.size == 0 || kind > 2 || src.len() < r.pos + rows*4 { return false }
             if db.column_id(src, label) != NONE { return false }
-            let c = Column { name: label, table: t, kind, cells: Vec.with_capacity<u32>(rows) }
+            let c = Column { name: label, table: t, kind, cells: Vec.filled<u32>(rows, 0u32) }
             let bytes = src[r.pos..r.pos+rows*4]
             r.pos += rows*4
+            let dst = c.cells.view_of_mut()
+            let high = 0u32
             for i in 0..rows {
                 let x = std.bytes.load_u32_le(bytes, i*4)
-                c.cells.push(x)
-                if x > c.high { c.high = x }
+                dst[i] = x
+                if x > high { high = x }
             }
+            c.high = high
             if kind == 1 && c.high.to_u64() >= nd { return false }
             if kind == 2 && !c.index.build(c.cells, c.high) { return false }
             db.columns.push(move c)

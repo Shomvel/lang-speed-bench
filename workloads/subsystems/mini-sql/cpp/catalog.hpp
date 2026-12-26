@@ -140,7 +140,7 @@ struct Catalog {
         for (Id t = 0; t < nt; ++t) {
             Text name = r.text();
             Id rows = r.integer(), count = r.integer();
-            if (name.empty() || !rows || rows > 1000000 ||
+            if (name.empty() || !rows || rows > 2000000 ||
                 !count || count > 32 || columns.size() + count > 64) return false;
             for (auto prev : tables) if (same(prev.name, name)) return false;
             tables.push_back({name, rows});
@@ -153,14 +153,11 @@ struct Catalog {
                 for (auto &prev : columns) if (same(prev.name, c.name)) return false;
                 // The whole column is in bounds. The input need not be aligned.
                 static_assert(std::endian::native == std::endian::little);
-                c.cells.reserve(rows);
-                const auto *data = r.data.data();
-                for (Id row = 0; row < rows; ++row) {
-                    Id value;
-                    std::memcpy(&value, data + row * sizeof(Id), sizeof(Id));
-                    c.cells.push_back(value);
-                    c.high = std::max(c.high, value);
-                }
+                c.cells.resize(rows);
+                std::memcpy(c.cells.data(), r.data.data(), rows * sizeof(Id));
+                Id high = 0;
+                for (Id value : c.cells) high = std::max(high, value);
+                c.high = high;
                 r.data = r.data.subspan(rows * sizeof(Id));
                 if (c.kind == 1 && c.high >= nd) return false;
                 if (c.kind == 2 && !c.index.build(c.cells, c.high)) return false;

@@ -155,7 +155,7 @@ impl<'a> Catalog<'a> {
             let rows = r.int()?;
             let count = r.int()?;
             if name.is_empty()
-                || !(1..=1_000_000).contains(&rows)
+                || !(1..=2_000_000).contains(&rows)
                 || !(1..=32).contains(&count)
                 || db.columns.len() + count > 64
                 || db.tables.iter().any(|t| t.name.eq_ignore_ascii_case(name))
@@ -172,13 +172,12 @@ impl<'a> Catalog<'a> {
                 {
                     return Err(());
                 }
-                let mut cells = Vec::with_capacity(rows);
-                let mut high = 0;
-                for bytes in r.take(4 * rows)?.chunks_exact(4) {
-                    let value = u32::from_le_bytes(bytes.try_into().unwrap());
-                    high = high.max(value);
-                    cells.push(value);
-                }
+                let cells: Vec<u32> = r
+                    .take(4 * rows)?
+                    .chunks_exact(4)
+                    .map(|bytes| u32::from_le_bytes(bytes.try_into().unwrap()))
+                    .collect();
+                let high = cells.iter().copied().max().unwrap_or(0);
                 if kind == 1 && high as usize >= nd {
                     return Err(());
                 }

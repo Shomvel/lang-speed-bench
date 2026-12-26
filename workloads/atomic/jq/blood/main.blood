@@ -1,22 +1,43 @@
 namespace bench.jq
 
-const ATOM: u32 = 0
-const STR: u32 = 1
-const ESC: u32 = 2
-const OBJ: u32 = 3
-const ARR: u32 = 4
-const END_OBJ: u32 = 5
-const END_ARR: u32 = 6
-const KEY: u32 = 7
-const ESC_KEY: u32 = 8
+@derive(Copy, Eq)
+enum Kind { Atom, Str, Esc, Object, Array, EndObject, EndArray, Key, EscKey }
+
+@derive(Copy, Eq)
+enum Mode { Compact, Name, Select, Entries }
 
 @derive(Copy)
-struct Token { kind: u32, off: u32, len: u32, next: u32 }
+struct Token { kind: Kind, off: u32, len: u32, next: u32 }
 
 struct Parser {
     pos: u64 = 0, tape: Vec<Token>, arena: Vec<u8>,
     tape_hint: u64,
     stack: [u32; 512] = [0u32; 512],
+    ws_lut: [u8; 256] = [0u8; 256],
+    str_lut: [u8; 256] = [0u8; 256],
+    esc_lut: [u8; 256] = [0u8; 256],
+}
+
+fn Parser.init_luts(mut s: Parser) {
+    s.ws_lut[32] = 1u8
+    s.ws_lut[9] = 1u8
+    s.ws_lut[10] = 1u8
+    s.ws_lut[13] = 1u8
+
+    for i in 0u64..32u64 { s.str_lut[i] = 3u8 }
+    s.str_lut[34] = 1u8
+    s.str_lut[92] = 2u8
+    for i in 128u64..256u64 { s.str_lut[i] = 4u8 }
+
+    for i in 0u64..32u64 { s.esc_lut[i] = 1u8 }
+    s.esc_lut[127] = 1u8
+    s.esc_lut[34] = 34u8
+    s.esc_lut[92] = 92u8
+    s.esc_lut[8] = 98u8
+    s.esc_lut[9] = 116u8
+    s.esc_lut[10] = 110u8
+    s.esc_lut[12] = 102u8
+    s.esc_lut[13] = 114u8
 }
 
 fn Parser.at(s: Parser, data: [u8]) -> u8 {
@@ -24,16 +45,17 @@ fn Parser.at(s: Parser, data: [u8]) -> u8 {
 }
 
 fn Parser.ws(mut s: Parser, data: [u8]) {
-    while s.pos < data.len() {
-        let c = data[s.pos]
-        if c != 32 && c != 9 && c != 10 && c != 13 { break }
-        s.pos += 1
+    let p = s.pos
+    let n = data.len()
+    while p < n && s.ws_lut[data[p].to_u64()] != 0 {
+        p += 1
     }
+    s.pos = p
 }
 
-fn Parser.put(mut s: Parser, kind: u32, off: u64, len: u64) {
+fn Parser.put(mut s: Parser, kind: Kind, off: u64, len: u64) {
     if s.tape.len() == 4096 { s.tape.reserve(s.tape_hint - 4096) }
-    let next = (s.tape.len()+1).to_u32()
+    let next = (s.tape.len() + 1).to_u32()
     s.tape.push(Token { kind, off: off.to_u32(), len: len.to_u32(), next })
 }
 
@@ -55,26 +77,29 @@ fn Parser.hex4(mut s: Parser, data: [u8]) -> u32 {
 fn Parser.escape(mut s: Parser, data: [u8]) -> bool {
     let c = s.at(data)
     s.pos += 1
-    if c == 34 || c == 92 || c == 47 { s.arena.push(c) }
-    else if c == 98 { s.arena.push(8u8) }
-    else if c == 116 { s.arena.push(9u8) }
-    else if c == 110 { s.arena.push(10u8) }
-    else if c == 102 { s.arena.push(12u8) }
-    else if c == 114 { s.arena.push(13u8) }
-    else if c == 117 {
-        let u = s.hex4(data)
-        if u > 65535 { return false }
-        if u >= 0xd800 && u <= 0xdbff {
-            if s.at(data) != 92 { return false }
-            s.pos += 1
-            if s.at(data) != 117 { return false }
-            s.pos += 1
-            let lo = s.hex4(data)
-            if lo < 0xdc00 || lo > 0xdfff { return false }
-            u = 65536u32 + (u - 0xd800) * 1024 + (lo - 0xdc00)
-        } else if u >= 0xdc00 && u <= 0xdfff { return false }
-        let _ = s.arena.push_scalar(u)
-    } else { return false }
+    match c.to_u64() {
+        34 | 92 | 47 => s.arena.push(c),
+        98 => s.arena.push(8u8),
+        116 => s.arena.push(9u8),
+        110 => s.arena.push(10u8),
+        102 => s.arena.push(12u8),
+        114 => s.arena.push(13u8),
+        117 => {
+            let u = s.hex4(data)
+            if u > 65535 { return false }
+            if u >= 0xd800 && u <= 0xdbff {
+                if s.at(data) != 92 { return false }
+                s.pos += 1
+                if s.at(data) != 117 { return false }
+                s.pos += 1
+                let lo = s.hex4(data)
+                if lo < 0xdc00 || lo > 0xdfff { return false }
+                u = 65536u32 + (u - 0xd800) * 1024 + (lo - 0xdc00)
+            } else if u >= 0xdc00 && u <= 0xdfff { return false }
+            let _ = s.arena.push_scalar(u)
+        },
+        _ => return false,
+    }
     true
 }
 
@@ -84,35 +109,68 @@ fn Parser.string_token(mut s: Parser, data: [u8], key: bool) -> bool {
     let start = s.pos
     let segment = start
     let base = s.arena.len()
-    while s.pos < data.len() {
-        let c = data[s.pos]
-        s.pos += 1
-        if c < 32 { return false }
-        if c == 34 || c == 92 {
-            if c == 34 && segment == start {
-                s.put(if key { KEY } else { STR }, start, s.pos-1-start)
+    let p = s.pos
+    let n = data.len()
+    while p < n {
+        while p < n && s.str_lut[data[p].to_u64()] == 0 {
+            p += 1
+        }
+        if p >= n {
+            s.pos = p
+            return false
+        }
+        let c = data[p]
+        p += 1
+        match s.str_lut[c.to_u64()].to_u64() {
+            1 => {
+                s.pos = p
+                if segment == start {
+                    s.put(if key { .Key } else { .Str }, start, p - 1 - start)
+                } else {
+                    s.arena.push_bytes(data[segment..p - 1])
+                    let len = s.arena.len() - base
+                    s.put(if key { .EscKey } else { .Esc }, base, len)
+                }
                 return true
-            }
-            s.arena.push_bytes(data[segment..s.pos-1])
-            if c == 34 {
-                let n = s.arena.len() - base
-                s.put(if key { ESC_KEY } else { ESC }, base, n)
-                return true
-            }
-            if !s.escape(data) { return false }
-            segment = s.pos
-        } else if c >= 128 {
-            if c < 194 || c > 244 { return false }
-            let first = s.at(data)
-            if (c == 224 && first < 160) || (c == 237 && first >= 160) ||
-               (c == 240 && first < 144) || (c == 244 && first >= 144) { return false }
-            let extra = if c < 224 { 1u64 } else if c < 240 { 2u64 } else { 3u64 }
-            for _ in 0..extra {
-                if (s.at(data) & 192) != 128 { return false }
-                s.pos += 1
-            }
+            },
+            2 => {
+                s.arena.push_bytes(data[segment..p - 1])
+                s.pos = p
+                if !s.escape(data) { return false }
+                p = s.pos
+                segment = p
+            },
+            4 => {
+                if c < 194 || c > 244 {
+                    s.pos = p
+                    return false
+                }
+                let first = if p < n { data[p] } else { 0u8 }
+                if (c == 224 && first < 160) || (c == 237 && first >= 160) ||
+                   (c == 240 && first < 144) || (c == 244 && first >= 144) {
+                    s.pos = p
+                    return false
+                }
+                let extra = if c < 224 { 1u64 } else if c < 240 { 2u64 } else { 3u64 }
+                if n - p < extra {
+                    s.pos = p
+                    return false
+                }
+                for _ in 0..extra {
+                    if (data[p] & 192) != 128 {
+                        s.pos = p
+                        return false
+                    }
+                    p += 1
+                }
+            },
+            _ => {
+                s.pos = p
+                return false
+            },
         }
     }
+    s.pos = p
     false
 }
 
@@ -122,35 +180,43 @@ fn Parser.digits(mut s: Parser, data: [u8]) -> bool {
     true
 }
 
-fn Parser.literal(mut s: Parser, data: [u8], word: [u8]) -> bool {
-    for i in 0..word.len() {
-        if s.at(data) != word[i] { return false }
-        s.pos += 1
-    }
-    true
-}
-
 fn Parser.atom(mut s: Parser, data: [u8]) -> bool {
     let start = s.pos
     let c = s.at(data)
-    if c == 116 { if !s.literal(data, b"true") { return false } }
-    else if c == 110 { if !s.literal(data, b"null") { return false } }
-    else if c == 102 { if !s.literal(data, b"false") { return false } }
-    else {
-        if c == 45 { s.pos += 1 }
-        if s.at(data) == 48 { s.pos += 1 }
-        else if !s.digits(data) { return false }
-        if s.at(data) == 46 {
-            s.pos += 1
-            if !s.digits(data) { return false }
-        }
-        if s.at(data) == 101 || s.at(data) == 69 {
-            s.pos += 1
-            if s.at(data) == 43 || s.at(data) == 45 { s.pos += 1 }
-            if !s.digits(data) { return false }
-        }
+    match c.to_u64() {
+        116 => {
+            if !std.bytes.starts_with(data[s.pos..data.len()], "true") { return false }
+            s.pos += 4
+        },
+        110 => {
+            if !std.bytes.starts_with(data[s.pos..data.len()], "null") { return false }
+            s.pos += 4
+        },
+        102 => {
+            if !std.bytes.starts_with(data[s.pos..data.len()], "false") { return false }
+            s.pos += 5
+        },
+        _ => {
+            if c == 45 {
+                s.pos += 1
+                c = s.at(data)
+            }
+            if c == 48 { s.pos += 1 }
+            else if !s.digits(data) { return false }
+            if s.at(data) == 46 {
+                s.pos += 1
+                if !s.digits(data) { return false }
+            }
+            c = s.at(data)
+            if c == 101 || c == 69 {
+                s.pos += 1
+                c = s.at(data)
+                if c == 43 || c == 45 { s.pos += 1 }
+                if !s.digits(data) { return false }
+            }
+        },
     }
-    s.put(ATOM, start, s.pos-start)
+    s.put(.Atom, start, s.pos - start)
     true
 }
 
@@ -159,25 +225,32 @@ fn Parser.parse_value(mut s: Parser, data: [u8]) -> bool {
     s.tape.clear()
     s.arena.clear()
     loop {
-        if depth > 0 && s.tape[s.stack[depth-1].to_u64()].kind == OBJ {
+        if depth > 0 && s.tape[s.stack[depth - 1].to_u64()].kind == .Object {
             if !s.string_token(data, true) { return false }
             s.ws(data)
             if s.at(data) != 58 { return false }
             s.pos += 1
             s.ws(data)
         }
-        if s.at(data) == 123 || s.at(data) == 91 {
-            let obj = s.at(data) == 123
-            if depth == 512 { return false }
-            s.stack[depth] = s.tape.len().to_u32()
-            depth += 1
-            s.put(if obj { OBJ } else { ARR }, 0, 0)
-            s.pos += 1
-            s.ws(data)
-            if s.at(data) != (if obj { 125u8 } else { 93u8 }) { continue }
-        } else if s.at(data) == 34 {
-            if !s.string_token(data, false) { return false }
-        } else if !s.atom(data) { return false }
+        let c = s.at(data)
+        match c.to_u64() {
+            123 | 91 => {
+                let obj = c == 123
+                if depth == 512 { return false }
+                s.stack[depth] = s.tape.len().to_u32()
+                depth += 1
+                s.put(if obj { .Object } else { .Array }, 0, 0)
+                s.pos += 1
+                s.ws(data)
+                if s.at(data) != (if obj { 125u8 } else { 93u8 }) { continue }
+            },
+            34 => {
+                if !s.string_token(data, false) { return false }
+            },
+            _ => {
+                if !s.atom(data) { return false }
+            },
+        }
         loop {
             if depth == 0 { return true }
             s.ws(data)
@@ -188,10 +261,10 @@ fn Parser.parse_value(mut s: Parser, data: [u8]) -> bool {
             }
             depth -= 1
             let open = s.stack[depth].to_u64()
-            let obj = s.tape[open].kind == OBJ
+            let obj = s.tape[open].kind == .Object
             if s.at(data) != (if obj { 125u8 } else { 93u8 }) { return false }
             s.pos += 1
-            s.put(if obj { END_OBJ } else { END_ARR }, 0, 0)
+            s.put(if obj { .EndObject } else { .EndArray }, 0, 0)
             let end = s.tape.len().to_u32()
             s.tape[open].next = end
         }
@@ -202,39 +275,42 @@ fn Parser.text(s: Parser, data: [u8], i: u64) -> [u8] {
     let t = s.tape[i]
     let a = t.off.to_u64()
     let b = a + t.len.to_u64()
-    if t.kind == ESC || t.kind == ESC_KEY { s.arena.view_of()[a..b] } else { data[a..b] }
+    if t.kind == .Esc || t.kind == .EscKey { s.arena.view_of()[a..b] } else { data[a..b] }
 }
 
 fn Parser.field(s: Parser, data: [u8], i: u64, name: [u8]) -> u64 {
-    if i < s.tape.len() && s.tape[i].kind == OBJ {
+    if i < s.tape.len() && s.tape[i].kind == .Object {
         let j = i + 1
-        while j+1 < s.tape[i].next.to_u64() {
-            if s.tape[j].len.to_u64() == name.len() && std.bytes.eq(s.text(data,j), name) {
-                return j+1
+        while j + 1 < s.tape[i].next.to_u64() {
+            if s.tape[j].len.to_u64() == name.len() && std.bytes.eq(s.text(data, j), name) {
+                return j + 1
             }
-            j = s.tape[j+1].next.to_u64()
+            j = s.tape[j + 1].next.to_u64()
         }
     }
     s.tape.len()
 }
 
-fn quote(mut output: Vec<u8>, v: [u8]) {
+fn Parser.quote(s: Parser, mut output: Vec<u8>, v: [u8]) {
     let hex: [u8] = b"0123456789abcdef"
     output.push(34u8)
+    let start = 0u64
     for i in 0..v.len() {
         let c = v[i]
-        if c == 34 || c == 92 { output.push(92u8); output.push(c) }
-        else if c == 8 { output.push_bytes(b"\\b") }
-        else if c == 9 { output.push_bytes(b"\\t") }
-        else if c == 10 { output.push_bytes(b"\\n") }
-        else if c == 12 { output.push_bytes(b"\\f") }
-        else if c == 13 { output.push_bytes(b"\\r") }
-        else if c < 32 || c == 127 {
+        let esc = s.esc_lut[c.to_u64()]
+        if esc == 0 { continue }
+        if i > start { output.push_bytes(v[start..i]) }
+        if esc == 1 {
             output.push_bytes(b"\\u00")
-            output.push(hex[c.to_u64() / 16])
-            output.push(hex[c.to_u64() % 16])
-        } else { output.push(c) }
+            output.push(hex[c.to_u64() >> 4])
+            output.push(hex[c.to_u64() & 15])
+        } else {
+            output.push(92u8)
+            output.push(esc)
+        }
+        start = i + 1
     }
+    if start < v.len() { output.push_bytes(v[start..v.len()]) }
     output.push(34u8)
 }
 
@@ -243,58 +319,77 @@ fn Parser.emit(s: Parser, data: [u8], i: u64, mut output: Vec<u8>) {
     let comma = false
     for j in i..s.tape[i].next.to_u64() {
         let k = s.tape[j].kind
-        if comma && k != END_OBJ && k != END_ARR { output.push(44u8) }
-        comma = k != OBJ && k != ARR && k != KEY && k != ESC_KEY
-        if k == OBJ { output.push(123u8) }
-        else if k == END_OBJ { output.push(125u8) }
-        else if k == ARR { output.push(91u8) }
-        else if k == END_ARR { output.push(93u8) }
-        else if k == ATOM { output.push_bytes(s.text(data,j)) }
-        else {
-            quote(mut output, s.text(data,j))
-            if k == KEY || k == ESC_KEY { output.push(58u8) }
+        if comma && k != .EndObject && k != .EndArray { output.push(44u8) }
+        comma = k != .Object && k != .Array && k != .Key && k != .EscKey
+        match k {
+            .Object => output.push(123u8),
+            .EndObject => output.push(125u8),
+            .Array => output.push(91u8),
+            .EndArray => output.push(93u8),
+            .Atom => output.push_bytes(s.text(data, j)),
+            _ => {
+                s.quote(mut output, s.text(data, j))
+                if k == .Key || k == .EscKey { output.push(58u8) }
+            },
         }
     }
 }
 
-fn Parser.query(s: Parser, data: [u8], mode: str, mut output: Vec<u8>) -> bool {
-    if mode == "compact" { s.emit(data, 0, mut output) }
-    else if mode == "name" {
-        let i = s.field(data, s.field(data, 0, b"user"), b"name")
-        if i < s.tape.len() && (s.tape[i].kind == STR || s.tape[i].kind == ESC) {
-            output.push_bytes(s.text(data,i))
-        } else { s.emit(data, i, mut output) }
-    } else if mode == "select" {
-        let i = s.field(data, 0, b"status")
-        if i >= s.tape.len() { return true }
-        let v = s.text(data, i)
-        if v.len() < 3 || (v.len() == 3 && v[0] < 52) { return true }
-        output.push_bytes(b"{\"id\":")
-        s.emit(data, s.field(data, s.field(data, 0, b"user"), b"id"), mut output)
-        output.push_bytes(b",\"path\":")
-        s.emit(data, s.field(data, 0, b"path"), mut output)
-        output.push_bytes(b",\"ms\":")
-        s.emit(data, s.field(data, 0, b"ms"), mut output)
-        output.push(125u8)
-    } else if mode == "entries" && s.tape[0].kind == ARR {
-        output.push(123u8)
-        let i = 1u64
-        while i+1 < s.tape.len() {
-            if i != 1 { output.push(44u8) }
-            let k = s.field(data, i, b"key")
-            if k >= s.tape.len() || (s.tape[k].kind != STR && s.tape[k].kind != ESC) { return false }
-            s.emit(data, k, mut output)
-            output.push(58u8)
-            s.emit(data, s.field(data, i, b"value"), mut output)
-            i = s.tape[i].next.to_u64()
-        }
-        output.push(125u8)
-    } else { return false }
+fn Parser.query_compact(s: Parser, data: [u8], mut output: Vec<u8>) {
+    s.emit(data, 0, mut output)
+    output.push(10u8)
+}
+
+fn Parser.query_name(s: Parser, data: [u8], mut output: Vec<u8>) {
+    let i = s.field(data, s.field(data, 0, b"user"), b"name")
+    if i < s.tape.len() && (s.tape[i].kind == .Str || s.tape[i].kind == .Esc) {
+        output.push_bytes(s.text(data, i))
+    } else {
+        s.emit(data, i, mut output)
+    }
+    output.push(10u8)
+}
+
+fn Parser.query_select(s: Parser, data: [u8], mut output: Vec<u8>) {
+    let i = s.field(data, 0, b"status")
+    if i >= s.tape.len() { return }
+    let v = s.text(data, i)
+    if v.len() < 3 || (v.len() == 3 && v[0] < 52) { return }
+    output.push_bytes(b"{\"id\":")
+    s.emit(data, s.field(data, s.field(data, 0, b"user"), b"id"), mut output)
+    output.push_bytes(b",\"path\":")
+    s.emit(data, s.field(data, 0, b"path"), mut output)
+    output.push_bytes(b",\"ms\":")
+    s.emit(data, s.field(data, 0, b"ms"), mut output)
+    output.push(125u8)
+    output.push(10u8)
+}
+
+fn Parser.query_entries(s: Parser, data: [u8], mut output: Vec<u8>) -> bool {
+    if s.tape[0].kind != .Array { return false }
+    output.push(123u8)
+    let i = 1u64
+    while i + 1 < s.tape.len() {
+        if i != 1 { output.push(44u8) }
+        let k = s.field(data, i, b"key")
+        if k >= s.tape.len() || (s.tape[k].kind != .Str && s.tape[k].kind != .Esc) { return false }
+        s.emit(data, k, mut output)
+        output.push(58u8)
+        s.emit(data, s.field(data, i, b"value"), mut output)
+        i = s.tape[i].next.to_u64()
+    }
+    output.push(125u8)
     output.push(10u8)
     true
 }
 
 pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {
+    let parsed: Mode = if mode == "compact" { .Compact }
+        else if mode == "name" { .Name }
+        else if mode == "select" { .Select }
+        else if mode == "entries" { .Entries }
+        else { return false }
+
     if input.len() > 0x7fffffff { return false }
     let slots = (input.len() + 3) / 4
     if slots < 8192 { slots = 8192 }
@@ -303,14 +398,46 @@ pub fn run(mode: str, input: [u8], mut output: Vec<u8>) -> bool {
         tape: Vec.with_capacity<Token>(4096), arena: Vec.with_capacity<u8>(4096),
         tape_hint: slots,
     }
-    let projection = mode == "name" || mode == "select"
+    s.init_luts()
+    let projection = parsed == .Name || parsed == .Select
     output.reserve(if projection { input.len() / 8 } else { input.len() })
     s.ws(input)
-    while s.pos < input.len() {
-        if !s.parse_value(input) || !s.query(input, mode, mut output) { return false }
-        let end = s.pos
-        s.ws(input)
-        if end == s.pos && s.pos < input.len() { return false }
+    match parsed {
+        .Compact => {
+            while s.pos < input.len() {
+                if !s.parse_value(input) { return false }
+                s.query_compact(input, mut output)
+                let end = s.pos
+                s.ws(input)
+                if end == s.pos && s.pos < input.len() { return false }
+            }
+        },
+        .Name => {
+            while s.pos < input.len() {
+                if !s.parse_value(input) { return false }
+                s.query_name(input, mut output)
+                let end = s.pos
+                s.ws(input)
+                if end == s.pos && s.pos < input.len() { return false }
+            }
+        },
+        .Select => {
+            while s.pos < input.len() {
+                if !s.parse_value(input) { return false }
+                s.query_select(input, mut output)
+                let end = s.pos
+                s.ws(input)
+                if end == s.pos && s.pos < input.len() { return false }
+            }
+        },
+        .Entries => {
+            while s.pos < input.len() {
+                if !s.parse_value(input) || !s.query_entries(input, mut output) { return false }
+                let end = s.pos
+                s.ws(input)
+                if end == s.pos && s.pos < input.len() { return false }
+            }
+        },
     }
     true
 }

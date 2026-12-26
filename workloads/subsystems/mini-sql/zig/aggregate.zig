@@ -16,8 +16,25 @@ const Group = struct {
 pub const Groups = struct {
     slots: List(u32) = .{},
     rows: List(Group) = .{},
+    sum_fields: [cat.max_fields]usize = undefined,
+    sum_len: usize = 0,
+    count_fields: [cat.max_fields]usize = undefined,
+    count_len: usize = 0,
 
-    pub fn init(g: *Groups, a: A, p: *const Plan) !void {
+    pub fn init(g: *Groups, a: A, p: *const Plan, q: *const parser.Query) !void {
+        for (q.fields.items, 0..) |*f, k| {
+            switch (f.agg) {
+                .count => {
+                    g.count_fields[g.count_len] = k;
+                    g.count_len += 1;
+                },
+                .key => {},
+                .sum, .avg => {
+                    g.sum_fields[g.sum_len] = k;
+                    g.sum_len += 1;
+                },
+            }
+        }
         try g.slots.resize(a, 16);
         @memset(g.slots.items, 0);
         if (p.keys.items.len == 0) {
@@ -42,42 +59,112 @@ pub const Groups = struct {
         }
     }
 
-    fn lookup(g: *Groups, a: A, p: *const Plan, b: *const vec.Batch, i: usize) !*Group {
-        if (g.rows.items.len * 2 >= g.slots.items.len) try g.grow(a);
-        var hash: u32 = 0;
-        for (p.keys.items) |k| hash = vec.hashNext(hash, @truncate(@as(u64, @bitCast(b.results[k][i]))));
-        const mask = g.slots.items.len - 1;
-        var pos = vec.bucket(hash, mask);
-        while (g.slots.items[pos] != 0) {
-            const row = &g.rows.items[g.slots.items[pos] - 1];
-            var equal = true;
-            for (p.keys.items) |k| {
-                if (row.values[k] != b.results[k][i]) {
-                    equal = false;
-                    break;
-                }
-            }
-            if (equal) return row;
-            pos = (pos + 1) & mask;
+    fn insertGroup(g: *Groups, a: A, p: *const Plan, b: *const vec.Batch, row_i: usize, hash: u32, pos_in: usize) !u32 {
+        var pos = pos_in;
+        if (g.rows.items.len * 2 >= g.slots.items.len) {
+            try g.grow(a);
+            const mask = g.slots.items.len - 1;
+            pos = vec.bucket(hash, mask);
+            while (g.slots.items[pos] != 0) pos = (pos + 1) & mask;
         }
+        const idx: u32 = @intCast(g.rows.items.len);
         const row = try g.rows.addOne(a);
         row.* = .{ .hash = hash };
-        for (p.keys.items) |k| row.values[k] = b.results[k][i];
-        g.slots.items[pos] = @intCast(g.rows.items.len);
-        return row;
+        for (p.keys.items) |k| row.values[k] = b.results[k][row_i];
+        g.slots.items[pos] = idx + 1;
+        return idx;
     }
 
-    pub fn sql_aggregate(g: *Groups, a: A, p: *const Plan, q: *const parser.Query, b: *const vec.Batch) !void {
+    fn resolveKeys(g: *Groups, comptime arity: usize, a: A, p: *const Plan, b: *const vec.Batch, group_ids: []u32) !void {
+        const k0 = p.keys.items[0];
+        const k1 = if (arity >= 2) p.keys.items[1] else k0;
+        const k2 = if (arity >= 3) p.keys.items[2] else k0;
+        const r0 = &b.results[k0];
+        const r1 = if (arity >= 2) &b.results[k1] else r0;
+        const r2 = if (arity >= 3) &b.results[k2] else r0;
         for (0..b.n) |i| {
-            const row = try g.lookup(a, p, b, i);
-            row.count += 1;
-            for (q.fields.items, 0..) |*field, k| {
-                switch (field.agg) {
-                    .key => {},
-                    .count => row.values[k] = row.count,
-                    else => row.values[k] += b.results[k][i],
+            const v0 = r0[i];
+            const v1 = if (arity >= 2) r1[i] else 0;
+            const v2 = if (arity >= 3) r2[i] else 0;
+            var hash: u32 = @truncate(@as(u64, @bitCast(v0)));
+            if (arity >= 2) hash = vec.hashNext(hash, @truncate(@as(u64, @bitCast(v1))));
+            if (arity >= 3) hash = vec.hashNext(hash, @truncate(@as(u64, @bitCast(v2))));
+            const mask = g.slots.items.len - 1;
+            var pos = vec.bucket(hash, mask);
+            const idx: u32 = while (g.slots.items[pos] != 0) {
+                const cand = g.slots.items[pos] - 1;
+                const row = &g.rows.items[cand];
+                if (row.values[k0] == v0 and
+                    (arity < 2 or row.values[k1] == v1) and
+                    (arity < 3 or row.values[k2] == v2))
+                {
+                    break cand;
                 }
+                pos = (pos + 1) & mask;
+            } else try g.insertGroup(a, p, b, i, hash, pos);
+            g.rows.items[idx].count += 1;
+            group_ids[i] = idx;
+        }
+    }
+
+    pub fn sql_aggregate(g: *Groups, a: A, p: *const Plan, b: *const vec.Batch) !void {
+        const n = b.n;
+        if (p.keys.items.len == 0) {
+            const row = &g.rows.items[0];
+            row.count += @intCast(n);
+            for (g.sum_fields[0..g.sum_len]) |k| {
+                var acc: Cell = 0;
+                for (b.results[k][0..n]) |val| acc += val;
+                row.values[k] += acc;
             }
+            return;
+        }
+
+        var group_ids: [cat.width]u32 = undefined;
+        switch (p.keys.items.len) {
+            1 => try g.resolveKeys(1, a, p, b, &group_ids),
+            2 => try g.resolveKeys(2, a, p, b, &group_ids),
+            3 => try g.resolveKeys(3, a, p, b, &group_ids),
+            else => {
+                for (0..n) |i| {
+                    var hash: u32 = 0;
+                    for (p.keys.items) |k| {
+                        hash = vec.hashNext(hash, @truncate(@as(u64, @bitCast(b.results[k][i]))));
+                    }
+                    const mask = g.slots.items.len - 1;
+                    var pos = vec.bucket(hash, mask);
+                    const idx: u32 = while (g.slots.items[pos] != 0) {
+                        const cand = g.slots.items[pos] - 1;
+                        const row = &g.rows.items[cand];
+                        var equal = true;
+                        for (p.keys.items) |k| {
+                            if (row.values[k] != b.results[k][i]) {
+                                equal = false;
+                                break;
+                            }
+                        }
+                        if (equal) break cand;
+                        pos = (pos + 1) & mask;
+                    } else try g.insertGroup(a, p, b, i, hash, pos);
+                    g.rows.items[idx].count += 1;
+                    group_ids[i] = idx;
+                }
+            },
+        }
+
+        const gids = group_ids[0..n];
+        for (g.sum_fields[0..g.sum_len]) |k| {
+            for (gids, b.results[k][0..n]) |gid, val| {
+                g.rows.items[gid].values[k] += val;
+            }
+        }
+    }
+
+    fn materializeCounts(g: *Groups) void {
+        if (g.count_len == 0) return;
+        for (g.rows.items) |*row| {
+            const c: Cell = row.count;
+            for (g.count_fields[0..g.count_len]) |k| row.values[k] = c;
         }
     }
 
@@ -124,7 +211,8 @@ pub const Groups = struct {
         }
     }
 
-    pub fn render(g: *const Groups, a: A, db: *const cat.Catalog, p: *const Plan, q: *const parser.Query, out: *List(u8)) !void {
+    pub fn render(g: *Groups, a: A, db: *const cat.Catalog, p: *const Plan, q: *const parser.Query, out: *List(u8)) !void {
+        g.materializeCounts();
         var heap = List(u32){};
         defer heap.deinit(a);
         try g.topN(a, p, q.limit, &heap);

@@ -77,10 +77,10 @@ fn open_block(mut c: Checker, mut s: Store, kind: u64, result: u64) {
     let label_id: u64 = s.labels.len()
     let target: u64 = s.code.len()
     let height: u64 = c.types.len()
-    s.labels.push(Label { dest: target, height, result: (if kind == 3 { 0 } else { result }) })
+    s.labels.push(Label { dest: target.to_u32(), height: height.to_u32(), result: (if kind == 3 { 0u64 } else { result }).to_u8() })
     c.control.push(Control { kind, label_id, branch: target, result, height, dead: false })
     if kind == 4 {
-        s.code.push(Instruction { opcode: 4, arg: 0, aux: 0 })
+        s.code.push(Instruction { arg: 0, aux: 0, opcode: 4u8 })
     }
 }
 
@@ -99,7 +99,7 @@ fn close_block(mut c: Checker, mut s: Store, opcode: u64) -> bool {
             return false
         }
         s.code[frame.branch].arg = (pos + 1)
-        s.code.push(Instruction { opcode: 5, arg: 0, aux: 0 })
+        s.code.push(Instruction { arg: 0, aux: 0, opcode: 5u8 })
         c.control[idx] = Control { kind: 5, label_id: frame.label_id, branch: pos, result: frame.result, height: frame.height, dead: false }
         return true
     }
@@ -110,10 +110,10 @@ fn close_block(mut c: Checker, mut s: Store, opcode: u64) -> bool {
         s.code[frame.branch].arg = pos
     }
     if frame.kind != 3 {
-        s.labels[frame.label_id].dest = pos
+        s.labels[frame.label_id].dest = pos.to_u32()
     }
     if frame.kind == 0 {
-        s.code.push(Instruction { opcode: 15, arg: 0, aux: 0 })
+        s.code.push(Instruction { arg: 0, aux: 0, opcode: 15u8 })
     }
     c.control.truncate(idx)
     if frame.result != 0 {
@@ -152,10 +152,11 @@ fn branch(src: [u8], mut rd: Reader, mut s: Store, mut c: Checker, opcode: u64) 
             return false
         }
         label_id = c.control[((c.control.len() - 1) - depth)].label_id
-        if (i != 0 && result != s.labels[label_id].result) {
+        let label_res = s.labels[label_id].result.to_u64()
+        if (i != 0 && result != label_res) {
             return false
         }
-        result = s.labels[label_id].result
+        result = label_res
         if opcode == 14 {
             s.jumps.push(label_id)
         }
@@ -170,7 +171,7 @@ fn branch(src: [u8], mut rd: Reader, mut s: Store, mut c: Checker, opcode: u64) 
     } else {
         diverge(mut c)
     }
-    s.code.push(Instruction { opcode, arg: (if opcode == 14 { first } else { label_id }), aux: n })
+    s.code.push(Instruction { arg: (if opcode == 14 { first } else { label_id }), aux: n.to_u32(), opcode: opcode.to_u8() })
     return true
 }
 
@@ -179,7 +180,7 @@ fn lower_body(src: [u8], mut rd: Reader, mut s: Store, mut c: Checker, m: Module
     c.types.clear()
     c.control.clear()
     c.locals.clear()
-    let sig: Signature = s.signatures[s.funcs[fid].signature]
+    let sig: Signature = s.signatures[s.funcs[fid].signature.to_u64()]
     for i in 0u64 .. sig.argc {
         c.locals.push(s.params[(sig.params + i)])
     }
@@ -197,8 +198,8 @@ fn lower_body(src: [u8], mut rd: Reader, mut s: Store, mut c: Checker, m: Module
             c.locals.push(ty)
         }
     }
-    s.funcs[fid].nlocals = c.locals.len()
-    s.funcs[fid].entry = s.code.len()
+    s.funcs[fid].nlocals = c.locals.len().to_u32()
+    s.funcs[fid].entry = s.code.len().to_u32()
     open_block(mut c, mut s, 0, sig.result)
     while c.control.len() > 0 {
         let opcode: u64 = next_byte(src, mut rd)
@@ -242,7 +243,7 @@ fn lower_body(src: [u8], mut rd: Reader, mut s: Store, mut c: Checker, m: Module
                 return false
             }
             arg = s.fnmap[ref_id]
-            if !check_call(s, mut c, s.funcs[arg].signature) {
+            if !check_call(s, mut c, s.funcs[arg].signature.to_u64()) {
                 return false
             }
         } else if opcode == 17 {
@@ -331,7 +332,7 @@ fn lower_body(src: [u8], mut rd: Reader, mut s: Store, mut c: Checker, m: Module
             }
             c.types.push((shape & 255))
         }
-        s.code.push(Instruction { opcode, arg, aux })
+        s.code.push(Instruction { arg, aux: aux.to_u32(), opcode: opcode.to_u8() })
     }
     return complete(rd)
 }

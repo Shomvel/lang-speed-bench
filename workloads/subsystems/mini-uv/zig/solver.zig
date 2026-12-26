@@ -2,72 +2,71 @@ const std = @import("std");
 const idx = @import("index.zig");
 const tr = @import("trail.zig");
 const Allocator = std.mem.Allocator;
-const List = std.ArrayList;
+const List = std.ArrayListUnmanaged;
 const none = tr.none;
 const Term = tr.Term;
-const Link = struct { clause: usize, previous: usize };
+const Link = struct { clause: u32, previous: u32 };
 
 pub const Solver = struct {
     a: Allocator,
     db: *const idx.Index,
     trail: tr.Trail,
-    clauses: List(idx.Span),
-    terms: List(Term),
-    links: List(Link),
-    heads: []usize,
-    pending: List(usize),
+    clauses: List(idx.Span) = .{},
+    terms: List(Term) = .{},
+    links: List(Link) = .{},
+    heads: []u32,
+    pending: List(u32) = .{},
+    conflict: List(Term) = .{},
 
     pub fn init(a: Allocator, db: *const idx.Index) !Solver {
-        const heads = try tr.filled(usize, a, db.packages.items.len, none);
+        const heads = try tr.filled(u32, a, db.packages.items.len, none);
         errdefer a.free(heads);
         return .{
             .a = a,
             .db = db,
             .trail = try tr.Trail.init(a, db),
-            .clauses = List(idx.Span).init(a),
-            .terms = List(Term).init(a),
-            .links = List(Link).init(a),
             .heads = heads,
-            .pending = List(usize).init(a),
         };
     }
     pub fn deinit(s: *Solver) void {
-        s.trail.deinit();
-        s.clauses.deinit();
-        s.terms.deinit();
-        s.links.deinit();
+        s.trail.deinit(s.a);
+        s.clauses.deinit(s.a);
+        s.terms.deinit(s.a);
+        s.links.deinit(s.a);
         s.a.free(s.heads);
-        s.pending.deinit();
+        s.pending.deinit(s.a);
+        s.conflict.deinit(s.a);
     }
     fn add(s: *Solver, src: []const Term) !void {
-        const id = s.clauses.items.len;
-        const start = s.terms.items.len;
+        const id: u32 = @intCast(s.clauses.items.len);
+        const start: u32 = @intCast(s.terms.items.len);
         for (src) |t| {
-            if (t.mask == s.db.packages.items[t.pkg].universe()) continue;
-            try s.links.append(.{ .clause = id, .previous = s.heads[t.pkg] });
-            s.heads[t.pkg] = s.terms.items.len;
-            try s.terms.append(t);
+            if (t.mask == s.db.packages.items[t.pkg].universe) continue;
+            try s.links.append(s.a, .{ .clause = id, .previous = s.heads[t.pkg] });
+            s.heads[t.pkg] = @intCast(s.terms.items.len);
+            try s.terms.append(s.a, t);
         }
-        try s.clauses.append(.{ .start = start, .end = s.terms.items.len });
-        try s.pending.append(id);
+        try s.clauses.append(s.a, .{ .start = start, .end = @intCast(s.terms.items.len) });
+        try s.pending.append(s.a, id);
     }
-    fn assign(s: *Solver, p: usize, mask: u64, cause: usize) !void {
-        try s.trail.assign(p, mask, cause);
+    fn assign(s: *Solver, p: u32, mask: u64, cause: u32) !void {
+        try s.trail.assign(s.a, p, mask, cause);
         var cursor = s.heads[p];
         while (cursor != none) {
             const link = s.links.items[cursor];
-            try s.pending.append(link.clause);
+            try s.pending.append(s.a, link.clause);
             cursor = link.previous;
         }
     }
 
     // Incompatibilities are forbidden conjunctions: a single unknown term
     // must be made false if all the other terms are already true.
-    fn propagate(s: *Solver, id: usize) !bool {
+    fn propagate(s: *Solver, id: u32) !bool {
         const span = s.clauses.items[id];
+        const domains = s.trail.domains;
         var unit: ?Term = null;
         for (s.terms.items[span.start..span.end]) |t| {
-            const m = s.trail.domains[t.pkg];
+            const m = domains[t.pkg];
             if (m & t.mask == 0) return true;
             if (m & ~t.mask != 0) {
                 if (unit != null) return true;
@@ -75,7 +74,7 @@ pub const Solver = struct {
             }
         }
         if (unit) |t| {
-            try s.assign(t.pkg, s.trail.domains[t.pkg] & ~t.mask, id);
+            try s.assign(t.pkg, domains[t.pkg] & ~t.mask, id);
             return true;
         }
         return false;
@@ -83,37 +82,45 @@ pub const Solver = struct {
 
     // Preserve the residual pivot whenever the two terms do not cover
     // its entire universe. Other repeated package terms intersect.
-    fn derive(s: *const Solver, conflict: *List(Term), pivot: usize, cause: usize) !void {
+    fn derive(s: *Solver, pivot: u32, cause: u32) !void {
         const span = s.clauses.items[cause];
         var found = false;
         for (s.terms.items[span.start..span.end]) |t| {
-            if (t.pkg == pivot) found = true;
-            for (conflict.items) |*old| {
+            if (t.pkg == pivot) {
+                found = true;
+                var matched = false;
+                for (s.conflict.items, 0..) |*old, pos| {
+                    if (old.pkg != pivot) continue;
+                    old.mask |= t.mask;
+                    if (old.mask == s.db.packages.items[pivot].universe) {
+                        _ = s.conflict.orderedRemove(pos);
+                    }
+                    matched = true;
+                    break;
+                }
+                if (!matched and t.mask != s.db.packages.items[pivot].universe) {
+                    try s.conflict.append(s.a, t);
+                }
+                continue;
+            }
+            for (s.conflict.items) |*old| {
                 if (old.pkg != t.pkg) continue;
-                if (t.pkg == pivot) old.mask |= t.mask else old.mask &= t.mask;
+                old.mask &= t.mask;
                 break;
-            } else try conflict.append(t);
+            } else try s.conflict.append(s.a, t);
         }
         if (!found) return error.BadProof;
-        var end: usize = 0;
-        for (conflict.items) |t| {
-            if (t.mask == s.db.packages.items[t.pkg].universe()) continue;
-            conflict.items[end] = t;
-            end += 1;
-        }
-        conflict.shrinkRetainingCapacity(end);
     }
-    fn resolveConflict(s: *Solver, id: usize) !bool {
+    fn resolveConflict(s: *Solver, id: u32) !bool {
         const span = s.clauses.items[id];
-        var conflict = List(Term).init(s.a);
-        defer conflict.deinit();
-        try conflict.appendSlice(s.terms.items[span.start..span.end]);
+        s.conflict.clearRetainingCapacity();
+        try s.conflict.appendSlice(s.a, s.terms.items[span.start..span.end]);
         var derived = false;
-        while (conflict.items.len != 0) {
-            var latest: usize = 0;
-            var previous: usize = 0;
-            var pivot: usize = none;
-            for (conflict.items) |term| {
+        while (s.conflict.items.len != 0) {
+            var latest: u32 = 0;
+            var previous: u32 = 0;
+            var pivot: u32 = none;
+            for (s.conflict.items) |term| {
                 const i = try s.trail.satisfier(term);
                 if (pivot == none or i > latest) {
                     if (pivot != none) previous = @max(previous, s.trail.history.items[latest].level);
@@ -124,19 +131,20 @@ pub const Solver = struct {
             const last = s.trail.history.items[latest];
             if (previous < last.level) {
                 s.trail.backtrack(previous);
+                const nclauses = s.clauses.items.len;
                 s.pending.clearRetainingCapacity();
-                try s.pending.ensureTotalCapacity(s.clauses.items.len);
-                for (0..s.clauses.items.len) |i| s.pending.appendAssumeCapacity(i);
-                if (derived) try s.add(conflict.items);
+                try s.pending.ensureTotalCapacity(s.a, nclauses + @intFromBool(derived));
+                for (0..nclauses) |i| s.pending.appendAssumeCapacity(@intCast(i));
+                if (derived) try s.add(s.conflict.items);
                 return true;
             }
             if (last.cause == none) return error.BadProof;
-            try s.derive(&conflict, pivot, last.cause);
+            try s.derive(pivot, last.cause);
             derived = true;
         }
         return false;
     }
-    fn decide(s: *Solver, p: usize) !void {
+    fn decide(s: *Solver, p: u32) !void {
         const version = s.trail.highest(p);
         const bit = @as(u64, 2) << @intCast(version);
         if (s.trail.domains[p] != bit) {
@@ -150,13 +158,13 @@ pub const Solver = struct {
         for (s.db.edges.items[deps.start..deps.end]) |e| {
             try s.add(&.{
                 .{ .pkg = p, .mask = bit },
-                .{ .pkg = e.pkg, .mask = s.db.packages.items[e.pkg].universe() ^ e.allowed },
+                .{ .pkg = e.pkg, .mask = s.db.packages.items[e.pkg].universe ^ e.allowed },
             });
         }
     }
     pub fn solve(s: *Solver, project: idx.Project) !bool {
         for (s.db.edges.items[project.edges.start..project.edges.end]) |e| {
-            try s.add(&.{.{ .pkg = e.pkg, .mask = s.db.packages.items[e.pkg].universe() ^ e.allowed }});
+            try s.add(&.{.{ .pkg = e.pkg, .mask = s.db.packages.items[e.pkg].universe ^ e.allowed }});
         }
         while (true) {
             while (s.pending.pop()) |id| {

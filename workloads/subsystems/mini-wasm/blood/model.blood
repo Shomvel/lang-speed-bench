@@ -22,11 +22,11 @@ struct Signature {
 
 @derive(Copy)
 struct Function {
-    signature: u64,
-    entry: u64,
-    nlocals: u64,
-    mem: u64,
-    table: u64,
+    signature: u32,
+    entry: u32,
+    nlocals: u32,
+    mem: u32,
+    table: u32,
 }
 
 @derive(Copy)
@@ -67,16 +67,16 @@ struct Chunk {
 
 @derive(Copy)
 struct Instruction {
-    opcode: u64,
     arg: u64,
-    aux: u64,
+    aux: u32,
+    opcode: u8,
 }
 
 @derive(Copy)
 struct Label {
-    dest: u64,
-    height: u64,
-    result: u64,
+    dest: u32,
+    height: u32,
+    result: u8,
 }
 
 @derive(Copy)
@@ -91,9 +91,9 @@ struct Control {
 
 @derive(Copy)
 struct Frame {
-    pc: u64,
-    base: u64,
-    fid: u64,
+    pc: u32,
+    base: u32,
+    fid: u32,
 }
 
 @derive(Copy)

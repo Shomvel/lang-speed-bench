@@ -6,7 +6,7 @@ const Cell = cat.Cell;
 const List = cat.List;
 const bad = cat.bad;
 
-pub const Filter = struct { column: usize, op: parser.Test, value: Cell = 0, part: cat.Text = "" };
+pub const Filter = struct { column: usize, op: parser.Test, value: u32 = 0, part: cat.Text = "" };
 pub const Scan = struct {
     table: usize = 0,
     first: usize = 0,
@@ -114,9 +114,16 @@ pub const Plan = struct {
                     continue;
                 }
                 if (op != .eq) return bad;
-                var i: usize = 0;
-                while (i < db.dict.items.len and !std.mem.eql(u8, db.dict.items[i], text)) i += 1;
-                value = @intCast(i);
+                var lo: usize = 0;
+                var hi: usize = db.dict.items.len;
+                while (lo < hi) {
+                    const mid = lo + (hi - lo) / 2;
+                    if (std.mem.order(u8, db.dict.items[mid], text) == .lt) lo = mid + 1 else hi = mid;
+                }
+                value = if (lo < db.dict.items.len and std.mem.eql(u8, db.dict.items[lo], text))
+                    @intCast(lo)
+                else
+                    @intCast(db.dict.items.len);
             } else if (op == .contains) return bad;
             if (c.kind == 2 and (s.index == null or s.index.? == id)) {
                 s.index = id;
@@ -124,7 +131,7 @@ pub const Plan = struct {
                     s.first = @max(s.first, c.index.seek(c.cells, value + @as(Cell, @intFromBool(op == .gt))));
                 if (op == .eq or op == .lt or op == .le)
                     s.after = @min(s.after, c.index.seek(c.cells, value + @as(Cell, @intFromBool(op != .lt))));
-            } else try s.filters.append(a, .{ .column = id, .op = op, .value = value });
+            } else try s.filters.append(a, .{ .column = id, .op = op, .value = @intCast(value) });
         }
         for (q.fields.items) |*f| try p.bindField(db, f);
         var grouped = [_]bool{false} ** cat.max_fields;

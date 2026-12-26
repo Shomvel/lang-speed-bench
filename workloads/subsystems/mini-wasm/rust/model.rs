@@ -20,18 +20,18 @@ pub(super) struct Signature {
 
 #[derive(Clone, Copy)]
 pub(super) struct Function {
-    pub(super) signature: usize,
-    pub(super) entry: usize,
-    pub(super) nlocals: usize,
-    pub(super) mem: usize,
-    pub(super) table: usize,
+    pub(super) signature: u32,
+    pub(super) entry: u32,
+    pub(super) nlocals: u32,
+    pub(super) mem: u32,
+    pub(super) table: u32,
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct GlobalSlot {
     pub(super) ty: usize,
     pub(super) writable: usize,
-    pub(super) bits: usize,
+    pub(super) bits: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -65,16 +65,16 @@ pub(super) struct Chunk {
 
 #[derive(Clone, Copy)]
 pub(super) struct Instruction {
-    pub(super) opcode: usize,
-    pub(super) arg: usize,
-    pub(super) aux: usize,
+    pub(super) arg: u64,
+    pub(super) aux: u32,
+    pub(super) opcode: u8,
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct Label {
-    pub(super) dest: usize,
-    pub(super) height: usize,
-    pub(super) result: usize,
+    pub(super) dest: u32,
+    pub(super) height: u32,
+    pub(super) result: u8,
 }
 
 #[derive(Clone, Copy)]
@@ -89,15 +89,15 @@ pub(super) struct Control {
 
 #[derive(Clone, Copy)]
 pub(super) struct Frame {
-    pub(super) pc: usize,
-    pub(super) base: usize,
-    pub(super) fid: usize,
+    pub(super) pc: u32,
+    pub(super) base: u32,
+    pub(super) fid: u32,
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct Value {
     pub(super) ty: usize,
-    pub(super) bits: usize,
+    pub(super) bits: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -144,7 +144,7 @@ pub(super) struct Checker {
 }
 
 pub(super) struct Machine {
-    pub(super) stack: Vec<usize>,
+    pub(super) stack: Vec<u64>,
     pub(super) frames: Vec<Frame>,
     pub(super) result: Value,
 }

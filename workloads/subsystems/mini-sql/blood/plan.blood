@@ -1,7 +1,7 @@
 namespace bench.mini_sql
 
 @derive(Copy)
-struct Filter { column: u64, op: Test, value: u64 = 0, part: Span = Span {} }
+struct Filter { column: u64, op: Test, value: u32 = 0u32, part: Span = Span {} }
 
 struct Scan {
     table: u64,
@@ -75,8 +75,13 @@ fn Plan.bind_filter(mut p: Plan, db: Catalog, src: [u8], pred: Predicate) -> boo
             return true
         }
         if op != .Eq { return false }
-        value = 0
-        while value < db.dict.len() && !std.bytes.eq(db.dict[value].data(src), text.data(src)) { value += 1 }
+        let lo = 0u64
+        let hi = db.dict.len()
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2
+            if std.bytes.cmp(db.dict[mid].data(src), text.data(src)) is .Less { lo = mid + 1 } else { hi = mid }
+        }
+        value = if lo < db.dict.len() && std.bytes.eq(db.dict[lo].data(src), text.data(src)) { lo } else { db.dict.len() }
     } else if op == .Contains { return false }
 
     // Predicate intersection becomes a half-open leaf interval.
@@ -91,7 +96,7 @@ fn Plan.bind_filter(mut p: Plan, db: Catalog, src: [u8], pred: Predicate) -> boo
             if hi < p.scans[t].after { p.scans[t].after = hi }
         }
     } else {
-        p.scans[t].filters.push(Filter { column: id, op, value })
+        p.scans[t].filters.push(Filter { column: id, op, value: value.to_u32() })
     }
     true
 }

@@ -14,6 +14,56 @@ enum Route {
     Stop,
 }
 
+const CHAR_TOKEN: u8 = 1;
+const CHAR_TARGET: u8 = 2;
+const CHAR_VALUE: u8 = 4;
+
+const fn build_char_class() -> [u8; 256] {
+    let mut table = [0u8; 256];
+    table[b'\t' as usize] = CHAR_VALUE;
+    table[b' ' as usize] = CHAR_VALUE;
+    let mut c = 33usize;
+    while c <= 126 {
+        let b = c as u8;
+        let mut mask = CHAR_VALUE;
+        if b != b'#' {
+            mask |= CHAR_TARGET;
+        }
+        if b.is_ascii_alphanumeric()
+            || matches!(
+                b,
+                b'!' | b'#'
+                    | b'$'
+                    | b'%'
+                    | b'&'
+                    | b'\''
+                    | b'*'
+                    | b'+'
+                    | b'-'
+                    | b'.'
+                    | b'^'
+                    | b'_'
+                    | b'`'
+                    | b'|'
+                    | b'~'
+            )
+        {
+            mask |= CHAR_TOKEN;
+        }
+        table[c] = mask;
+        c += 1;
+    }
+    let mut c = 128usize;
+    while c < 256 {
+        table[c] = CHAR_VALUE;
+        c += 1;
+    }
+    table
+}
+
+const CHAR_CLASS: [u8; 256] = build_char_class();
+
+#[inline]
 fn trim(mut b: &[u8]) -> &[u8] {
     while matches!(b.first(), Some(b' ' | b'\t')) {
         b = &b[1..];
@@ -25,84 +75,84 @@ fn trim(mut b: &[u8]) -> &[u8] {
 }
 
 fn header_len(input: &[u8], scan: usize) -> Result<usize, ()> {
-    for i in scan..input.len() {
-        if input[i] == b'\r' && i + 1 < input.len() && input[i + 1] != b'\n' {
-            return Err(());
-        }
-        if input[i] == b'\n' {
-            if i == 0 || input[i - 1] != b'\r' {
-                return Err(());
-            }
-            if i >= 3 && input[i - 2] == b'\n' && input[i - 3] == b'\r' {
-                return Ok(i + 1);
+    for (off, &c) in input[scan..].iter().enumerate() {
+        if c <= b'\r' {
+            let i = scan + off;
+            if c == b'\r' {
+                if i + 1 < input.len() && input[i + 1] != b'\n' {
+                    return Err(());
+                }
+            } else if c == b'\n' {
+                if i == 0 || input[i - 1] != b'\r' {
+                    return Err(());
+                }
+                if i >= 3 && input[i - 2] == b'\n' && input[i - 3] == b'\r' {
+                    return Ok(i + 1);
+                }
             }
         }
     }
     Ok(0)
 }
 
-fn token(c: u8) -> bool {
-    c.is_ascii_alphanumeric() || b"!#$%&'*+-.^_\x60|~".contains(&c)
-}
-
 // header_len has already checked CRLF framing, including the final blank line.
 fn parse_request(header: &[u8]) -> Option<(Route, bool)> {
-    if !header.starts_with(b"GET /") {
+    let rest = header.strip_prefix(b"GET /")?;
+    let target_end = rest
+        .iter()
+        .position(|&c| (CHAR_CLASS[c as usize] & CHAR_TARGET) == 0)
+        .unwrap_or(rest.len());
+    let target = &header[4..5 + target_end];
+    let after_target = &rest[target_end..];
+    if after_target.len() < 13 {
         return None;
     }
-    let mut pos = 5;
-    while pos < header.len() && header[pos] != b' ' {
-        let c = header[pos];
-        if !c.is_ascii_graphic() || c == b'#' {
-            return None;
-        }
-        pos += 1;
-    }
-    let target = &header[4..pos];
-    if header.len() - pos < 13 || !header[pos..].starts_with(b" HTTP/1.1\r\n") {
-        return None;
-    }
-    pos += 11;
+    let mut rest = after_target.strip_prefix(b" HTTP/1.1\r\n")?;
     let (mut host, mut length, mut close) = (false, false, false);
-    while pos < header.len() - 2 {
-        let start = pos;
-        while pos < header.len() && token(header[pos]) {
-            pos += 1;
-        }
-        if pos == start || header.get(pos) != Some(&b':') {
+    while rest.len() > 2 {
+        let name_len = rest
+            .iter()
+            .position(|&c| (CHAR_CLASS[c as usize] & CHAR_TOKEN) == 0)
+            .unwrap_or(rest.len());
+        if name_len == 0 || rest.get(name_len) != Some(&b':') {
             return None;
         }
-        let key = &header[start..pos];
-        pos += 1;
-        let first = pos;
-        while pos < header.len() && header[pos] != b'\r' {
-            let c = header[pos];
-            if (c < 32 && c != 9) || c == 127 {
-                return None;
-            }
-            pos += 1;
-        }
-        let value = trim(&header[first..pos]);
-        pos += 2;
-        if key.eq_ignore_ascii_case(b"host") {
-            if host || value.is_empty() {
-                return None;
-            }
-            host = true;
-        } else if key.eq_ignore_ascii_case(b"transfer-encoding") {
+        let key = &rest[..name_len];
+        rest = &rest[name_len + 1..];
+        let val_len = rest
+            .iter()
+            .position(|&c| (CHAR_CLASS[c as usize] & CHAR_VALUE) == 0)
+            .unwrap_or(rest.len());
+        if rest.get(val_len) != Some(&b'\r') {
             return None;
-        } else if key.eq_ignore_ascii_case(b"content-length") {
-            if length || value.is_empty() || value.iter().any(|&c| c != b'0') {
-                return None;
+        }
+        let value = trim(&rest[..val_len]);
+        rest = rest.get(val_len + 2..)?;
+        match key.len() {
+            4 if key.eq_ignore_ascii_case(b"host") => {
+                if host || value.is_empty() {
+                    return None;
+                }
+                host = true;
             }
-            length = true;
-        } else if key.eq_ignore_ascii_case(b"connection") && !close {
-            close = value
-                .split(|&c| c == b',')
-                .any(|v| trim(v).eq_ignore_ascii_case(b"close"));
+            10 if key.eq_ignore_ascii_case(b"connection") => {
+                if !close {
+                    close = value
+                        .split(|&c| c == b',')
+                        .any(|v| trim(v).eq_ignore_ascii_case(b"close"));
+                }
+            }
+            14 if key.eq_ignore_ascii_case(b"content-length") => {
+                if length || value.is_empty() || value.iter().any(|&c| c != b'0') {
+                    return None;
+                }
+                length = true;
+            }
+            17 if key.eq_ignore_ascii_case(b"transfer-encoding") => return None,
+            _ => {}
         }
     }
-    if !host || pos != header.len() - 2 {
+    if !host || rest.len() != 2 {
         return None;
     }
     let route = match target {
@@ -116,44 +166,24 @@ fn parse_request(header: &[u8]) -> Option<(Route, bool)> {
     Some((route, close))
 }
 
-struct Client {
-    peer: Option<TcpStream>,
-    input: [u8; 8192],
-    output: [u8; 4096],
-    queued: usize,
-    used: usize,
-    scan: usize,
-    sent: usize,
-    close: bool,
-    stop: bool,
-    writing: bool,
+struct Out<'a> {
+    buf: &'a mut [u8; 256],
+    pos: usize,
 }
 
-impl Client {
-    fn new() -> Self {
-        Self {
-            peer: None,
-            input: [0; 8192],
-            output: [0; 4096],
-            queued: 0,
-            used: 0,
-            scan: 0,
-            sent: 0,
-            close: false,
-            stop: false,
-            writing: false,
-        }
-    }
+impl Out<'_> {
+    #[inline(always)]
     fn append(&mut self, bytes: &[u8]) {
-        let end = self.queued + bytes.len();
-        self.output[self.queued..end].copy_from_slice(bytes);
-        self.queued = end;
+        let end = self.pos + bytes.len();
+        self.buf[self.pos..end].copy_from_slice(bytes);
+        self.pos = end;
     }
+    #[inline(always)]
     fn byte(&mut self, c: u8) {
-        self.output[self.queued] = c;
-        self.queued += 1;
+        self.buf[self.pos] = c;
+        self.pos += 1;
     }
-    #[inline]
+    #[inline(always)]
     fn quoted<const N: usize>(&mut self, value: &[u8; N]) {
         self.byte(b'"');
         for &c in value {
@@ -164,46 +194,81 @@ impl Client {
         }
         self.byte(b'"');
     }
+}
+
+struct Client {
+    peer: Option<TcpStream>,
+    used: usize,
+    queued: usize,
+    sent: usize,
+    scan: usize,
+    close: bool,
+    stop: bool,
+    writing: bool,
+    input: [u8; 8192],
+    output: [u8; 4096],
+}
+
+impl Client {
+    fn new() -> Self {
+        Self {
+            peer: None,
+            used: 0,
+            queued: 0,
+            sent: 0,
+            scan: 0,
+            close: false,
+            stop: false,
+            writing: false,
+            input: [0; 8192],
+            output: [0; 4096],
+        }
+    }
     fn response(&mut self, route: Route, close: bool) {
         self.close = close;
         self.stop = route == Route::Stop;
-        self.append(match route {
+        let buf: &mut [u8; 256] = (&mut self.output[self.queued..self.queued + 256])
+            .try_into()
+            .unwrap();
+        let mut out = Out { buf, pos: 0 };
+        out.append(match route {
             Route::Bad => b"HTTP/1.1 400 Bad Request\r\n",
             Route::Missing => b"HTTP/1.1 404 Not Found\r\n",
             _ => b"HTTP/1.1 200 OK\r\n",
         });
-        self.append(if route == Route::Json {
+        out.append(if route == Route::Json {
             b"Content-Type: application/json\r\n"
         } else {
             b"Content-Type: text/plain\r\n"
         });
-        self.append(b"Content-Length: ");
-        self.append(match route {
+        out.append(b"Content-Length: ");
+        out.append(match route {
             Route::Json => b"27",
             Route::Plain => b"13",
             Route::Bad => b"11",
             Route::Missing => b"9",
             _ => b"2",
         });
-        self.append(if close {
+        out.append(if close {
             b"\r\nConnection: close\r\n\r\n"
         } else {
             b"\r\nConnection: keep-alive\r\n\r\n"
         });
         if route == Route::Json {
-            self.byte(b'{');
-            self.quoted(b"message");
-            self.byte(b':');
-            self.quoted(b"Hello, World!");
-            self.byte(b'}');
+            out.byte(b'{');
+            out.quoted(b"message");
+            out.byte(b':');
+            out.quoted(b"Hello, World!");
+            out.byte(b'}');
         } else {
-            self.append(match route {
+            out.append(match route {
                 Route::Bad => b"Bad Request",
                 Route::Missing => b"Not Found",
                 Route::Plain => b"Hello, World!",
                 _ => b"OK",
             });
         }
+        self.queued += out.pos;
     }
     fn batch(&mut self) {
         let mut consumed = 0;
@@ -259,7 +324,12 @@ impl Client {
                 return true;
             }
             while self.sent < self.queued {
-                match self.peer.as_mut().unwrap().write(&self.output[self.sent..self.queued]) {
+                match self
+                    .peer
+                    .as_mut()
+                    .unwrap()
+                    .write(&self.output[self.sent..self.queued])
+                {
                     Ok(0) => return false,
                     Ok(n) => self.sent += n,
                     Err(e) if e.kind() == ErrorKind::Interrupted => continue,
