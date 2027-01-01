@@ -1,0 +1,254 @@
+{
+  "baseline_revision": "f6b38035eaccad16c71e55a88b5f27d99df919eb",
+  "sides": {
+    "A": "original",
+    "B": "candidate"
+  },
+  "samples": {
+    "file": "samples.csv",
+    "scope": "Measured commands only; two warmups per side and case excluded.",
+    "order": "Zero-based ordinal within each experiment. Each (experiment, case, round) has positions 0 and 1.",
+    "probes": "Nanoseconds per worker CPU; unused CPUs are blank. probe_ns is the median across active CPUs.",
+    "sha256": "60f3c522777b788b6ddc4f8aa1d87017c50ad573bb647c1ae136d0eb3a3e6364"
+  },
+  "environment": {
+    "guest": "Separate offline BBox guest for each experiment",
+    "sdk": "e2b 2.67.1",
+    "cpu": "AMD EPYC",
+    "cpus": 8,
+    "memory_mib": 16384,
+    "os": "Ubuntu 24.04.5 LTS",
+    "kernel": "6.18.59",
+    "target": "x86-64-v3",
+    "single_thread_cpu": 2,
+    "four_thread_cpus": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "tools": {
+      "clang": {
+        "sha256": "2451bd5e44d0fe575e3088eb29725b4b0820e5c335a3fdb889ae036f55b57f56",
+        "version": "Ubuntu clang version 21.1.8 (++20251221032922+2078da43e25a-1~exp1~20251221153059.70)"
+      },
+      "clang++": {
+        "sha256": "2451bd5e44d0fe575e3088eb29725b4b0820e5c335a3fdb889ae036f55b57f56",
+        "version": "Ubuntu clang version 21.1.8 (++20251221032922+2078da43e25a-1~exp1~20251221153059.70)"
+      },
+      "ld.lld": {
+        "sha256": "dbf1a9db834a83954221bff446c35f5b39dd04f09aede3f963a095dd2b718f73",
+        "version": "Ubuntu LLD 21.1.8 (compatible with GNU linkers)"
+      },
+      "blood": {
+        "sha256": "a5a0475d74991e6fc4cfb894c31dd27d889379f473bc45d64a0d91bfc8a7a493",
+        "version": "blood 0.0.21 (#ecd70744, store vintage #84dcf744)"
+      },
+      "blood-std": {
+        "sha256": "0620bda5244eea02cf24e58e9f4aee5a9d247ca33f19bb7e4a875da15019e541"
+      },
+      "python3": {
+        "sha256": "665275d9e92ca17f6d04903b20c235ff1071d121c0a920ce1e08b6f234c7091a",
+        "version": "Python 3.12.3"
+      }
+    },
+    "account_binary_sha256": "8e4e399dbbd7cd1bc897a32e2fef607806e3562a6322b9a8b1e273ab938985f9"
+  },
+  "harness_sha256": {
+    "harness/account.c": "b413aa93ddf1d3fcf7f8a0fb159262ae203005e10f027d947f52763ea2c5baf3",
+    "harness/measure.py": "1d2b16cf8a0747915d659db64aacc9f877a05d4599d8a87cf4aceb8f6111a98d",
+    "harness/report.py": "91cf8d0be1af8d77e12831e962abc526440da3b08966c112983e0b3958fd0662"
+  },
+  "plugins_sha256": {
+    "harness/plugins/cpp.py": "aaaf0b528640a09f9a00c7b8946e2ce4ee2a66f58ad2628d02a0f006c14bbb72",
+    "harness/plugins/driver.cpp.in": "0f3f01d6e993f6950b576058fd15918b0be21da430b4ca32a71321da6aa0cdaf",
+    "harness/plugins/blood.py": "d96da87a923b229b06aff8dc5b6ca7bae61dfc4ff4307f323f0c4d88f8980141",
+    "harness/plugins/driver.blood.in": "79322d66a56c4369cd9e282d73a8b78c1c360fa9905086982c85b5ae518ccc8d"
+  },
+  "input_sha256": {
+    "mini-sql/scan-agg.sql1": "197e2d42cdf1599542114ff4709ac0b3ce182f5ad23393e33ec328cf08570154",
+    "mini-sql/hash-join.sql1": "0a7493cfed520887db31d71c787f30dcb668514413889192ad47f7fb9a4fd147",
+    "mini-sql/string-join.sql1": "5aa03d01762d0e671ede3b7169a64a763ba11f8f5d746aca4a4b3c13a079fe45",
+    "mini-sql/operators.sql1": "e044123b2059cb2028e45b8b82e92f638bf00dd64b2e63fd0ea3d8cb996d4b15",
+    "bfs/rmat20.csr": "ead3c195bad9e4d9dcd99a1d3ebafdc140eae1b0ca30aaf27589f983eecd4c3a",
+    "bfs/road-grid.csr": "7abc16268124b6a7c0ac2650e61dd364a194b42b480f2011a4c00fb2f466be79"
+  },
+  "output_sha256": {
+    "mini-sql/scan-agg": "04b97e859312794f639a17bd43db996645a5aaa319bfc7699395b8a7610f7896",
+    "mini-sql/hash-join": "40499edb175a52a8858139d380ca4e8b9f78003e79208d8ca1f89ba7266e84f6",
+    "mini-sql/string-join": "0905bdc64c3a079f99e7fe2f61a6d853a6d81b8710d5257d9d1188af3f918a6c",
+    "mini-sql/operators": "b63c81c0dd85bd02dfcc84afa3e519e0f4b71da3df98705b2448a19120caa3f1",
+    "bfs/rmat20-1t": "5b4cd30ef82bb59d9dff9da53bf921be03e3808f4234318d7310736fe236306f",
+    "bfs/rmat20-decode": "f6b2eb4b6cbc08e44361be73f4728e003d55aba59d904d7f435820630bbae534",
+    "bfs/road-grid-1t": "73202d1c9c84bd13c484cf8ab94c948996ded0a1796a0f1bbba806e7e394f098",
+    "bfs/rmat20-4t": "5b4cd30ef82bb59d9dff9da53bf921be03e3808f4234318d7310736fe236306f",
+    "bfs/rmat20-4tx8": "50b5427026aee46b3791370dfe19fecfdea78fbf5470500c4f81dffd3b4d6b9d"
+  },
+  "experiments": {
+    "cpp-sql": {
+      "language": "cpp",
+      "candidate": "make_unique_for_overwrite for fixed-length columns",
+      "changed_source_sha256": {
+        "workloads/subsystems/mini-sql/cpp/catalog.hpp": {
+          "A": "b95cee48972a0d58092badae2927ffd53903c4456ce527ffd6581674a4fd0902",
+          "B": "0d784b38a2c99e73a59bc53b0a5eb158b1a462172718d6fd44ab4941b9be4c7b"
+        },
+        "workloads/subsystems/mini-sql/cpp/plan.hpp": {
+          "A": "a9cce2124bd01b792953abe766ef5341c816cd30fd810dddbf1939b047356eab",
+          "B": "c03721d03b82ddf5051040e40ffc01b4f931736d7bdb68cfef852f87be3ec1a4"
+        }
+      },
+      "binary_sha256": {
+        "A": "6fe19470b9a3c56612358c6fcb50c38099acf035ad1d59344b2a9843e4b62387",
+        "B": "425b71f76650733a566953298c4f947b9bb05d279d3ab322617bc5a5d255abff"
+      },
+      "validation": {
+        "output_match_both": [
+          "mini-sql/hash-join",
+          "mini-sql/operators",
+          "mini-sql/scan-agg",
+          "mini-sql/string-join"
+        ],
+        "oracle": "SQLite",
+        "queries_per_side": 144,
+        "rejections_per_side": 16,
+        "seed": 9403,
+        "check_sha256": "48f8c404cc807fe9945cf54e9a4885d8177bad5327265cc816df9c4aae9587b0"
+      },
+      "pairs_per_case": 14,
+      "flags": {
+        "mini-sql/hash-join": [],
+        "mini-sql/scan-agg": [],
+        "mini-sql/string-join": []
+      },
+      "measured_samples": 84
+    },
+    "blood-bfs-decode": {
+      "language": "blood",
+      "candidate": "with_capacity and push for CSR offsets and neighbors",
+      "changed_source_sha256": {
+        "workloads/atomic/bfs/blood/main.blood": {
+          "A": "ee6b0cce1becf37873b0af47c6a518a52705989919daec5110470bed2630cb78",
+          "B": "18eb38611b7cce1a5ccdf0af0d172bd93c4e9c556fc6e262e0ed535f4d22463b"
+        }
+      },
+      "binary_sha256": {
+        "A": "476f530234cf2504e6aecd5310889abce35da23444808215d2ee88ec584f8558",
+        "B": "b05429dee8acf1373976ad67f24d8262adfccebf26faa09d65fa645a65ebeb78"
+      },
+      "validation": {
+        "output_match_both": [
+          "bfs/rmat20-1t",
+          "bfs/rmat20-decode",
+          "bfs/road-grid-1t"
+        ],
+        "oracle": "BFS reference and paired-v4 digests",
+        "verify_py_both": "passed",
+        "verify_sha256": "fbe04ca1c8c3d5e7fa8e1ec69f9e8fa6bbe18190f43a60ae7a335cb6aaae538d"
+      },
+      "pairs_per_case": 12,
+      "flags": {
+        "bfs/rmat20-1t": [],
+        "bfs/rmat20-decode": [],
+        "bfs/road-grid-1t": []
+      },
+      "measured_samples": 72
+    },
+    "blood-sql": {
+      "language": "blood",
+      "candidate": "with_capacity and push for fixed-length columns",
+      "changed_source_sha256": {
+        "workloads/subsystems/mini-sql/blood/catalog.blood": {
+          "A": "ac49afe74462c2db559e44b2a4d30f15aabf27da79a584b74e5ae21ad7d4aa60",
+          "B": "7875668d6b390e52e48bf23148bcad31f51636f9a4b83e2a70a8a542d7030a0f"
+        }
+      },
+      "binary_sha256": {
+        "A": "3e68e2e7dc3478912d4f28b30c4263c8b67042efeabdffc5408ce46614925c2a",
+        "B": "0b557aad12fa2210f25a410f02f8f6e7c2d33cc3118e50c407e64b1b26bc7ced"
+      },
+      "validation": {
+        "output_match_both": [
+          "mini-sql/hash-join",
+          "mini-sql/operators",
+          "mini-sql/scan-agg",
+          "mini-sql/string-join"
+        ],
+        "oracle": "SQLite",
+        "queries_per_side": 144,
+        "rejections_per_side": 16,
+        "seed": 9403,
+        "check_sha256": "48f8c404cc807fe9945cf54e9a4885d8177bad5327265cc816df9c4aae9587b0"
+      },
+      "pairs_per_case": 32,
+      "flags": {
+        "mini-sql/scan-agg": [],
+        "mini-sql/hash-join": [],
+        "mini-sql/string-join": []
+      },
+      "measured_samples": 192
+    },
+    "cpp-bfs": {
+      "language": "cpp",
+      "candidate": "make_unique_for_overwrite and bulk CSR copies",
+      "changed_source_sha256": {
+        "workloads/atomic/bfs/cpp/main.cpp": {
+          "A": "480e000ea42826d449bbbda934ed698150f10735c1ea806307b749d1bc6cfa65",
+          "B": "af9f8f1676cc82fb254c6126451145c92a999739ea22797af8c3c03819f181e2"
+        }
+      },
+      "binary_sha256": {
+        "A": "b1ae36c382981862f3caa728765ab674733fe498036cc0a17046528d1028dc94",
+        "B": "c779b5d5ff7659ea8b62b0b1f9e71c61b3a6ec30b2e98ced9bf9dd9593b785ac"
+      },
+      "validation": {
+        "output_match_both": [
+          "bfs/rmat20-1t",
+          "bfs/rmat20-4t",
+          "bfs/rmat20-decode",
+          "bfs/road-grid-1t"
+        ],
+        "oracle": "BFS reference and paired-v4 digests",
+        "verify_py_both": "passed",
+        "verify_sha256": "fbe04ca1c8c3d5e7fa8e1ec69f9e8fa6bbe18190f43a60ae7a335cb6aaae538d"
+      },
+      "pairs_per_case": 16,
+      "flags": {
+        "bfs/rmat20-1t": [],
+        "bfs/rmat20-4t": [],
+        "bfs/rmat20-decode": [],
+        "bfs/road-grid-1t": []
+      },
+      "measured_samples": 128
+    },
+    "blood-bfs-queues": {
+      "language": "blood",
+      "candidate": "Reuse queues in four-thread traversal",
+      "changed_source_sha256": {
+        "workloads/atomic/bfs/blood/main.blood": {
+          "A": "ee6b0cce1becf37873b0af47c6a518a52705989919daec5110470bed2630cb78",
+          "B": "4bb6563f4de59ad389aba1cdcea6802eb6959ff8cc277d92e6c14009ff2820e0"
+        }
+      },
+      "binary_sha256": {
+        "A": "476f530234cf2504e6aecd5310889abce35da23444808215d2ee88ec584f8558",
+        "B": "a0f6694c49ccdfe33736a0f302f116512ab694b96999406e8f5ab206cb2073a5"
+      },
+      "validation": {
+        "output_match_both": [
+          "bfs/rmat20-4t",
+          "bfs/rmat20-4tx8"
+        ],
+        "oracle": "BFS reference and paired-v4 digests",
+        "verify_py_both": "passed",
+        "verify_sha256": "fbe04ca1c8c3d5e7fa8e1ec69f9e8fa6bbe18190f43a60ae7a335cb6aaae538d"
+      },
+      "pairs_per_case": 16,
+      "flags": {
+        "bfs/rmat20-4t": [],
+        "bfs/rmat20-4tx8": []
+      },
+      "measured_samples": 64
+    }
+  }
+}

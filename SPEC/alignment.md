@@ -1,8 +1,8 @@
 # Alignment of the ten implementations
 
-Scope: the **paired-v4** suite (built on the `paired-v3` idiomatic
-implementations, with one symmetric 1-line row-cap increase to `2,000,000` in
-`mini-sql` catalog validation to support TPC-H SF 0.25). See also the
+Scope: the [measured **paired-v4** revision](https://github.com/Shomvel/lang-speed-bench/tree/d89f5ced65896f945ddbefd5c0030bb067f42cb1),
+including the `2,000,000` row limit in `mini-sql` for TPC-H SF 0.25.
+[Later decoder changes](#fixed-size-input-buffers) are described separately. See also the
 [paired-v3 receipt](../results/20261225-linux-x86_64-v3-paired-v3/report.md),
 [paired-v2 notes](https://github.com/Shomvel/lang-speed-bench/blob/10a4969/SPEC/alignment.md)
 and [paired-v1 notes](https://github.com/Shomvel/lang-speed-bench/blob/e4a77dbfbab0a2c6fed03d8b00a4c2a6f1bd8525/SPEC/alignment.md).
@@ -93,7 +93,7 @@ intrinsics, inline assembly, PGO, or non-portable compiler hacks:
 | **jq** | `serde_json`, `yyjson`, Zig `std.json` | Compile-time 256-byte escape LUT with chunk-copy fast path in `quote()`; 256-byte character-classification LUTs with slice scanning in `ws()` and `string_token()`; up-front `enum Mode` parsing and per-mode specialized NDJSON loop; single-byte `switch`/`match` dispatch + `starts_with` literals; `field()` decoded-length pre-check parity across all four ports; C++ `out.insert(...)` avoiding `resize()` zero-fill and ISO C++20 `[[unlikely]]` on document reservation. |
 | **http** | `httparse`, `picohttpparser`, `nginx`, `uWebSockets` | Compile-time 256-byte character classification LUT (`TOKEN \| TARGET \| VALUE`); header-name dispatch by distinct length (`4`, `10`, `14`, `17`) and route dispatch by path length; single-test `c <= '\r'` fast path in incremental CRLF framing; hot connection metadata grouped in the first cache line before the 8 KiB + 4 KiB buffers; local 256-byte output write cursor (still executing `quote()` per request with zero response caching); unzeroed idle slot buffers in C++/Zig. |
 | **btree** | `absl::btree`, `tlx::btree` | Separate compact `BranchPage` (`u32` child IDs, no `next`) and naturally packed `LeafPage` (`520B` / `776B`, avoiding 64B tail-padding DRAM bloat); branch-free 16-byte key comparison (native `u128` in Rust/Zig, 2-word branchless compare in C++/Blood); compile-time `Branch` vs `Leaf` binary-search specialization with slice-clamped bounds (`&keys[..count.min(32)]`); hoisted `i == 0` min-key update before `split()`; Zig `addOneAssumeCapacity()` skipping redundant zero-fills; Blood half-page copies in `split`/`rebalance` (fixing full-page stack copies). |
-| **bfs** | Beamer's GAPBS | Compile-time `Parallel` specialization (`1t` vs `4t`) and separated `top_down` / `bottom_up` passes; skip redundant second `marks[v].load()` in bottom-up (preserving relaxed CAS in `4t` and relaxed store in `1t`) with sequential `offsets[v]` carry-over; per-root reusable lane `Batch` queues (capacity 256, cleared between levels, eliminating glibc `brk` `systrim` fault storms in C++); bulk CSR decode (C++ chunked stack array + `insert`, Rust `chunks_exact(4).collect()`, Zig `.little` `@memcpy`) and `degree(v)` (`offsets[v+1] - offsets[v]`); 64-byte alignment on C++/Rust/Zig worker structs. |
+| **bfs** | Beamer's GAPBS | Separate serial and parallel top-down / bottom-up passes; skip a second mark load in bottom-up (relaxed CAS in `4t`, relaxed store in `1t`) and carry the previous edge end forward. Private lane queues start with capacity 256; see the lifetime differences below. Owned CSR decode (C++ chunked stack array + `insert`, Rust `chunks_exact(4)` + `collect()`, Zig little-endian `@memcpy`, Blood checked word loads); 64-byte alignment on C++/Rust/Zig worker structs. |
 | **raster2d** | `tiny-skia`, `raqote`, `AGG` | Tile-row contiguous `+4` fill in `span()` (splitting left/right partial pixels from tile-clamped interior runs for auto-vectorization and bounds-check hoisting); `opacity == 255` specialization with all-zero 16-byte row skip and `hits == 16` direct RGBA write; bit-exact `div255(n) = ((n + 128) + ((n + 128) >> 8)) >> 8` (`SkMulDiv255Round`); unsigned crossing division; pre-converted `f32` cubic control points outside the 8-step loop (exact `a + (b - a) * t` order preserved). |
 | **cdcl-sat** | Kissat, CaDiCaL, MiniSat, Varisat | Literal-indexed 1-byte `vals[lit]` (`2n` bytes) and 1-byte `phase[v]`; cached `other_val` in `propagate()` across all four ports + `length > 2` fast path for binary clauses; 64-bit packed VSIDS heap key `(score[v] << 32) \| ~v` preserving exact tie-breaking; pre-reserved `trail`/`limits`/`learned`/`arena` and bulk compaction (`dst != src`); hoisted `cur_level`/`cur_conflict` in `analyze()`; Rust split-borrows + clause slices and Zig infallible `assign()`/`propagate()` via `appendAssumeCapacity`. |
 | **mini-wasm** | WAMR classic, WABT, `tinywasm`, `zware` | Compact hot structs (`Instruction` 16B, `Frame` 12B, `Label` 12B, `Function` 20B); active frame and memory bounds cached in locals of `wasm_execute` (synced only on `call`/`call_indirect`/`return`/`memory.grow`); single-level main-switch dispatch for non-trapping integer ALU/cmp/bitwise ops with trapping/FP helpers kept out-of-line in `wasm_numeric`; opcode-specialized typed loads/stores with in-place top-of-stack writeback on loads (single-bounds-check `mem.get(ea..ea+N)?` in Rust, scalar dispatch in Blood eliminating 24B stack spills); native integer/bit ops (`<bit>`, `leading_zeros`, `@clz`, Zig `@truncate(u5/u6)`), bulk memory output in `script.*`, and Zig `ArrayListUnmanaged`. |
@@ -148,7 +148,10 @@ intrinsics, inline assembly, PGO, or non-portable compiler hacks:
   In the [separate R-MAT allocation check](../results/diagnostics/paired-v2/bfs/),
   C++ incurred about 3,050 minor faults per additional serial pass in
   the per-level step. The glibc arena contracted after large batches.
-  Each lane still starts a level with 256 entries in all four ports.
+  C++, Rust and Zig clear each lane's queue between levels of a root,
+  retaining capacity. Blood does this in `1t`; in `4t`, `run_workers`
+  reuses the pool but each lane returns a new queue per level. All queues
+  start empty with space for 256 vertices and can grow.
 - **Raster:** nonnegative span endpoints, tile indexes and compositing
   arithmetic use unsigned integers. Edge deltas, signed winding and
   crossing arithmetic retain their signs. C++ uses native-width tile and
@@ -179,6 +182,25 @@ intrinsics, inline assembly, PGO, or non-portable compiler hacks:
   `slice::split`, `std.mem.splitScalar`). Reserve pending clause space
   on backjump. Keep fresh solver state per project,
   with one selected version per package.
+
+## Fixed-size input buffers
+
+After paired v4, C++ uses `std::make_unique_for_overwrite<uint32_t[]>`
+for [CSR arrays](../workloads/atomic/bfs/cpp/main.cpp) and
+[SQL columns](../workloads/subsystems/mini-sql/cpp/catalog.hpp).
+On the little-endian target, each validated byte range can be copied
+directly into its own aligned array with `memcpy`. The copy initializes
+every element before any read. The owners outlive the read-only spans.
+This removes the BFS staging array and the SQL vector's initial zero
+fill. Vertex checks, column maxima and index construction still run.
+
+Rust collects decoded four-byte chunks; Zig copies into allocated slices.
+Blood uses `Vec.filled` and writes through a mutable view while validating
+vertices or finding column maxima. Reserving capacity and pushing one
+word at a time avoids explicit initialization but adds work per element.
+See the [same-guest comparisons](../results/diagnostics/owned-buffers/).
+Zero still has a meaning for marks, bitmaps and counters; these buffers
+keep their initialization.
 
 ## Toolchain and library boundaries
 
