@@ -1,0 +1,31 @@
+--- a/workloads/atomic/bfs/blood/main.blood
++++ b/workloads/atomic/bfs/blood/main.blood
+@@ -199,10 +199,8 @@
+     for i in 0..k {
+         if word(input, 4 + i).to_u64() >= n { return false }
+     }
+-    let offsets: Vec<u32> = Vec.filled<u32>(n + 1, 0u32)
+-    let neighbors: Vec<u32> = Vec.filled<u32>(m, 0u32)
+-    let off_dst = offsets.view_of_mut()
+-    let nbr_dst = neighbors.view_of_mut()
++    let offsets: Vec<u32> = Vec.with_capacity(n + 1)
++    let neighbors: Vec<u32> = Vec.with_capacity(m)
+     let off_bytes = input[4 * (4 + k)..4 * (5 + k + n)]
+     let nbr_bytes = input[4 * (5 + k + n)..4 * (5 + k + n + m)]
+     let prev = 0u32
+@@ -210,13 +208,13 @@
+         let p = std.bytes.load_u32_le(off_bytes, i * 4)
+         if p.to_u64() > m || (i == 0 && p != 0) || (i > 0 && p < prev) { return false }
+         prev = p
+-        off_dst[i] = p
++        offsets.push(p)
+     }
+     if prev.to_u64() != m { return false }
+     for i in 0..m {
+         let v = std.bytes.load_u32_le(nbr_bytes, i * 4)
+         if v.to_u64() >= n { return false }
+-        nbr_dst[i] = v
++        neighbors.push(v)
+     }
+     if mode == "decode" {
+         output.push_bytes(input[0..16])

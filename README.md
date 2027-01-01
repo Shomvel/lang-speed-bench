@@ -13,6 +13,8 @@ Zig runs the same source with safety checks both on and off.
 ## Results · paired v4
 
 One offline guest built [the measured revision](https://github.com/Shomvel/lang-speed-bench/tree/d89f5ced65896f945ddbefd5c0030bb067f42cb1).
+The [subsequent C++ decoder changes](SPEC/alignment.md#fixed-size-input-buffers)
+are not included in these scores.
 Every build passed **111 independent checks**, including 26 expected
 rejections. For each of **33 balanced cases** (spanning **400+ real public
 samples**: 105 SVGs, 101 Wasm 1.0 MVP modules, 100 verbatim SAT Competition
@@ -134,9 +136,11 @@ HTTP CPU use in cores (median server / client). Server CPU includes setup and te
 
 The [thread traces](results/diagnostics/bfs/) show that the four-lane
 implementations reuse their helpers. Blood also starts a runtime rescue
-thread within the same four-CPU budget. All four ports reuse
-per-lane frontier buffers within each root (avoiding the glibc `brk`
-`systrim` faults identified in [results/diagnostics/paired-v2/bfs/](results/diagnostics/paired-v2/bfs/)).
+thread within the same four-CPU budget. In paired v4, C++, Rust and Zig
+reuse each lane's discovery queue across levels of a root. Blood reuses
+the queue in `1t`; in `4t` each lane returns a fresh queue per level.
+The [allocation diagnostic](results/diagnostics/paired-v2/bfs/) explains
+why queue lifetimes can affect traversal time.
 
 The unscored block runs next to the scored BFS block with
 two warmups and 15 diagnostic rounds (375 invocations, 825 CPU probes).

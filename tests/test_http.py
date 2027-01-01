@@ -18,10 +18,11 @@ class NativeReceipts(unittest.TestCase):
     def test_independent_throughput_and_latency_payloads(self):
         with tempfile.TemporaryDirectory() as directory:
             scratch = Path(directory)
-            cases = [case.copy() for case in http.CASES]
+            cases = [case.copy() for case in http.ALL_CASES]
             (scratch / "latency").touch()
             with patch.object(http.subprocess, "run"):
                 client = http.prepare(scratch, cases)
+            self.assertIn("http/health/1w", client["cases"])
             for case in cases:
                 route = case["route"]
                 cfg = client["cases"][case["name"]]
@@ -51,7 +52,7 @@ class LiveLatencyClient(unittest.TestCase):
     def setUpClass(cls):
         scratch = tempfile.TemporaryDirectory()
         cls.addClassCleanup(scratch.cleanup)
-        cls.cases = {case["name"]: case.copy() for case in http.CASES}
+        cls.cases = {case["name"]: case.copy() for case in http.ALL_CASES}
         http.prepare(Path(scratch.name), cls.cases.values())
 
     def exercise(self, case, corrupt=False):

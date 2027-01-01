@@ -1,0 +1,85 @@
+--- a/workloads/atomic/bfs/blood/main.blood
++++ b/workloads/atomic/bfs/blood/main.blood
+@@ -60,12 +60,18 @@
+     }
+ }
+
++// Only queue ownership crosses the lock. Return before discovering vertices.
++fn take_queue(slot: Mutex<Vec<u32>>) -> Vec<u32> {
++    let queue = slot.with(|mut saved: Vec<u32>| -> Vec<u32> { std.mem.take(mut saved) })
++    queue.clear()
++    queue
++}
++
+ fn top_down_parallel(offsets: [u32], neighbors: [u32], marks: [std.sync.Atomic<u32>],
+-                     frontier: [u32], depth: u32, lane: u64) -> Batch {
++                     frontier: [u32], depth: u32, lane: u64, move found: Vec<u32>) -> Batch {
+     let count = frontier.len()
+     let start = count * lane / 4
+     let end = count * (lane + 1) / 4
+-    let found: Vec<u32> = Vec.with_capacity(256)
+     let work = 0u64
+     for i in start..end {
+         let u = frontier[i].to_u64()
+@@ -82,11 +88,10 @@
+ }
+
+ fn bottom_up_parallel(offsets: [u32], neighbors: [u32], marks: [std.sync.Atomic<u32>],
+-                      bits: [u64], depth: u32, lane: u64) -> Batch {
++                      bits: [u64], depth: u32, lane: u64, move found: Vec<u32>) -> Batch {
+     let count = offsets.len() - 1
+     let start = count * lane / 4
+     let end = count * (lane + 1) / 4
+-    let found: Vec<u32> = Vec.with_capacity(256)
+     if start < end {
+         let edge_start = offsets[start].to_u64()
+         for v in start..end {
+@@ -125,7 +130,12 @@
+     marks[root.to_u64()].store(1u32, .Relaxed)
+     let frontier: Vec<u32> = Vec.with_capacity(n)
+     frontier.push(root)
+-    let found: Vec<u32> = Vec.with_capacity(256)
++    let found: Vec<u32> = Vec.with_capacity(if threads == 1 { 256u64 } else { 0u64 })
++    let slots: Vec<Mutex<Vec<u32>>> = Vec.new()
++    if threads == 4 {
++        slots.reserve(4)
++        for _ in 0u64..4u64 { slots.push(Mutex.new(Vec.with_capacity<u32>(256))) }
++    }
+     let histogram: Vec<u32> = Vec.new()
+     let bits = Vec.filled((n + 63) / 64, 0u64)
+     let used_bits = false
+@@ -156,21 +166,23 @@
+             frontier.append_copy(found)
+         } else {
+             // For four lanes the caller executes lane zero and the native pool serves the other three.
++            let queues = slots.view_linear()
+             let batches: Vec<Batch> = if bottom {
+                 std.tasks.run_workers(4u64, |lane: u64| -> Batch {
+-                    bottom_up_parallel(offsets, neighbors, marks, bits, depth, lane)
++                    bottom_up_parallel(offsets, neighbors, marks, bits, depth, lane, take_queue(queues[lane]))
+                 })
+             } else {
+                 std.tasks.run_workers(4u64, |lane: u64| -> Batch {
+-                    top_down_parallel(offsets, neighbors, marks, frontier, depth, lane)
++                    top_down_parallel(offsets, neighbors, marks, frontier, depth, lane, take_queue(queues[lane]))
+                 })
+             }
+-            let ready = batches.view_of()
++            let ready = batches.view_of_mut()
+             frontier.clear()
+             scout = 0
+             for i in 0u64..4u64 {
+                 frontier.append_copy(ready[i].found)
+                 scout += ready[i].work
++                queues[i].with { mut saved => std.mem.swap(mut saved, mut ready[i].found) }
+             }
+         }
+         if bottom && frontier.len() < previous && frontier.len() <= n / 18 {
+@@ -178,6 +190,7 @@
+             scout = 1
+         }
+     }
++    for slot in move slots { let _ = Mutex.into_inner(move slot) }
+     output.push_u32_le(root)
+     output.push_u32_le((n - visited).to_u32())
+     output.push_u32_le(histogram.len().to_u32())
