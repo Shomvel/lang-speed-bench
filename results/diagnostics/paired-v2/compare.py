@@ -8,8 +8,8 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2]))
-from harness.oracles.http import CASES, parse_throughput, percentile, request, response
-from harness.report import POLICY, at_least
+from harness.oracles.http import ALL_CASES, parse_throughput, percentile, request, response
+from harness.report import V2, at_least
 from harness.verify_results import verify_sample
 
 
@@ -20,7 +20,7 @@ def require(ok, detail):
 
 def inputs(meta):
     """Check file identities and reconstruct both HTTP message sizes."""
-    web = {item["name"]: item for item in CASES}
+    web = {item["name"]: item for item in ALL_CASES}
     for case, item in meta["matched_inputs"].items():
         if case not in web:
             slug = case.split("/")[0]
@@ -85,7 +85,7 @@ def changes(meta, rows, profiles):
                 row = block[phase]
                 key = (case, variant, phase, side)
                 require(tuple(row[k] for k in ("case", "variant", "phase", "side")) == key, key)
-                verify_sample(row, item["cores"], POLICY)
+                verify_sample(row, item["cores"], V2)
                 require(sum(row["worker_peaks_kib"]) == row["peak_rss_kib"], key)
                 if web:
                     require(percentile(row["latency_100ns"]) == row["p99_us"], key)
