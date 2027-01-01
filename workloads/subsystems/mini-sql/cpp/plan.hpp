@@ -91,10 +91,11 @@ struct Plan {
         } else if (p.op == Test::contains) return false;
         if (c.kind == 2 && (s.index < 0 || s.index == int(id))) {
             s.index = int(id);
+            std::span<const Id> values{c.cells.get(), db.tables[c.table].count};
             if (p.op == Test::eq || p.op == Test::gt || p.op == Test::ge)
-                s.first = std::max(s.first, c.index.seek(c.cells, value + (p.op == Test::gt)));
+                s.first = std::max(s.first, c.index.seek(values, value + (p.op == Test::gt)));
             if (p.op == Test::eq || p.op == Test::lt || p.op == Test::le)
-                s.after = std::min(s.after, c.index.seek(c.cells, value + (p.op != Test::lt)));
+                s.after = std::min(s.after, c.index.seek(values, value + (p.op != Test::lt)));
         } else {
             s.filters.push_back({id, p.op, Id(value), {}});
         }

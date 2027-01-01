@@ -68,6 +68,9 @@ def invalid(path, tables):
     bench.write_database(path, tables, [count])
     valid = path.read_bytes()
     yield "truncated", valid[:-1]
+    # Leave the final u32 of the first column one byte short.
+    first_column_end = valid.index(bench.field("store"))
+    yield "truncated column", valid[:first_column_end - 1]
     yield "trailing", valid + b"\0"
     yield "dictionary order", valid.replace(b"Boston", b"Zurich", 1)
     yield "duplicate text", valid.replace(b"Oxford", b"Pomona", 1)

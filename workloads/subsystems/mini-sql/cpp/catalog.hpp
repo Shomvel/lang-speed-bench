@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -63,7 +64,7 @@ struct BPlus {
     std::vector<Fence> nodes;
     Id leaves = 0;
 
-    bool build(const std::vector<Id> &values, Id high) {
+    bool build(std::span<const Id> values, Id high) {
         Id low = *std::min_element(values.begin(), values.end());
         if (high - low > 1'000'000) return false;
         std::vector<Id> offsets(high - low + 1, 0);
@@ -95,7 +96,7 @@ struct BPlus {
         return true;
     }
 
-    Id seek(const std::vector<Id> &values, Cell lower) const {
+    Id seek(std::span<const Id> values, Cell lower) const {
         Id at = nodes.size() - 1;
         if (nodes[at].high < lower) return rows.size();
         while (at >= leaves) {
@@ -111,7 +112,7 @@ struct BPlus {
 struct Column {
     Text name;
     Id table, kind, high = 0;
-    std::vector<Id> cells;
+    std::unique_ptr<const Id[]> cells;
     BPlus index;
 };
 
@@ -153,14 +154,16 @@ struct Catalog {
                 for (auto &prev : columns) if (same(prev.name, c.name)) return false;
                 // The whole column is in bounds. The input need not be aligned.
                 static_assert(std::endian::native == std::endian::little);
-                c.cells.resize(rows);
-                std::memcpy(c.cells.data(), r.data.data(), rows * sizeof(Id));
+                auto cells = std::make_unique_for_overwrite<Id[]>(rows);
+                std::memcpy(cells.get(), r.data.data(), rows * sizeof(Id));
+                std::span<const Id> values{cells.get(), rows};
                 Id high = 0;
-                for (Id value : c.cells) high = std::max(high, value);
+                for (Id value : values) high = std::max(high, value);
                 c.high = high;
                 r.data = r.data.subspan(rows * sizeof(Id));
                 if (c.kind == 1 && c.high >= nd) return false;
-                if (c.kind == 2 && !c.index.build(c.cells, c.high)) return false;
+                if (c.kind == 2 && !c.index.build(values, c.high)) return false;
+                c.cells = std::move(cells);
                 columns.push_back(std::move(c));
             }
         }

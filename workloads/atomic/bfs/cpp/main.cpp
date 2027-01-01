@@ -1,8 +1,11 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <cstdint>
+#include <bit>
 #include <condition_variable>
+#include <cstdint>
+#include <cstring>
+#include <memory>
 #include <mutex>
 #include <span>
 #include <string_view>
@@ -26,7 +29,7 @@ void emit(std::vector<uint8_t>& out, uint32_t value) {
 }
 
 struct Graph {
-    std::vector<uint32_t> offsets, neighbors;
+    std::span<const uint32_t> offsets, neighbors;
 
     size_t size() const { return offsets.size() - 1; }
     size_t degree(uint32_t v) const { return offsets[v + 1] - offsets[v]; }
@@ -241,31 +244,25 @@ bool bench_bfs(std::string_view mode, std::span<const uint8_t> input, std::vecto
     for (size_t i = 0; i < k; ++i)
         if (word(input, 4 + i) >= n) return false;
 
-    Graph g;
-    g.offsets.reserve(n + 1);
-    g.neighbors.reserve(m);
-    std::array<uint32_t, 1024> buf;
+    // The byte count is exact, but the input need not be aligned for uint32_t.
+    static_assert(std::endian::native == std::endian::little);
+    auto csr = input.subspan(4 * (4 + k));
+    auto offsets = std::make_unique_for_overwrite<uint32_t[]>(n + 1);
+    std::memcpy(offsets.get(), csr.data(), sizeof(uint32_t) * (n + 1));
     uint32_t prev = 0;
-    for (size_t base = 0; base <= n; base += buf.size()) {
-        const size_t count = std::min(buf.size(), n + 1 - base);
-        for (size_t j = 0; j < count; ++j) {
-            const uint32_t p = word(input, 4 + k + base + j);
-            if (p > m || (base + j == 0 ? p != 0 : p < prev)) return false;
-            prev = p;
-            buf[j] = p;
-        }
-        g.offsets.insert(g.offsets.end(), buf.begin(), buf.begin() + count);
+    for (size_t i = 0; i <= n; ++i) {
+        const uint32_t p = offsets[i];
+        if (p > m || (i == 0 ? p != 0 : p < prev)) return false;
+        prev = p;
     }
-    if (g.offsets.back() != m) return false;
-    for (size_t base = 0; base < m; base += buf.size()) {
-        const size_t count = std::min(buf.size(), m - base);
-        for (size_t j = 0; j < count; ++j) {
-            const uint32_t v = word(input, 5 + k + n + base + j);
-            if (v >= n) return false;
-            buf[j] = v;
-        }
-        g.neighbors.insert(g.neighbors.end(), buf.begin(), buf.begin() + count);
-    }
+    if (prev != m) return false;
+
+    csr = csr.subspan(sizeof(uint32_t) * (n + 1));
+    auto neighbors = std::make_unique_for_overwrite<uint32_t[]>(m);
+    if (m != 0) std::memcpy(neighbors.get(), csr.data(), csr.size());
+    const Graph g{{offsets.get(), n + 1}, {neighbors.get(), m}};
+    for (uint32_t v : g.neighbors)
+        if (v >= n) return false;
     if (mode == "decode") {
         out.insert(out.end(), input.begin(), input.begin() + 16);
         return true;
