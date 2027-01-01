@@ -1,10 +1,12 @@
 # 05 · Direction-optimizing BFS
 
+[Implementation references](../workloads/atomic/bfs/REFERENCES.md)
+
 The comparison unit is one process reading one CSR file, decoding the graph
-and traversing it from each of four roots. Compare `1t` with `4t` separately.
+and traversing it from each listed root. Compare `1t` with `4t` separately.
 Both modes emit identical distance histograms. This is a kernel based on
 [Beamer et al.'s direction-optimizing BFS](https://doi.org/10.1109/SC.2012.50)
-and the [GAP Benchmark Suite](https://github.com/sbeamer/gapbs/blob/master/src/bfs.cc),
+and the [GAP Benchmark Suite](https://github.com/sbeamer/gapbs/blob/b5e3e19c2845f22fb338f4a4bc4b1ccee861d026/src/bfs.cc#L122-L178),
 not a run of the GAPBS executable.
 
 ## Graph
@@ -21,7 +23,9 @@ No sort or graph construction runs inside the workload.
 
 The resulting `rmat20.csr` has **1,048,576 vertices**, 31,403,494 directed
 arcs, sorted neighbor lists and roots 1, 2, 3, 5 (first four vertices with
-degree at least two). The second file `islands.csr` is correctness-only.
+degree at least two). Paired v4 times this input with one and four lanes.
+The other timed input, `road-grid.csr`, uses eight roots on a shuffled
+720 × 720 grid with one lane. `islands.csr` is correctness-only.
 The file digests are checked in `bench.py`.
 
 Input, all words little-endian u32: ASCII `BFS1`, vertex count n, arc count
@@ -85,7 +89,7 @@ subtract a one-core decode sample from a four-core run.
 In paired-v2, warm up each mode and build twice. Rotate modes and builds
 for 15 rounds immediately before scored BFS. Keep all 375 measurements
 and probe every worker CPU after each invocation. Withhold estimates if
-a contributing series fails the [probe rules](rules.md#paired-comparisons-paired-v2),
+a contributing series fails the [probe rules](rules.md#paired-comparisons-paired-v4--paired-v3--paired-v2),
 or the times or differences have a central 8% split, P80/P20 − 1 ≥ 20%,
 IQR/median ≥ 10%, or a nonpositive difference. Flag drift when the median
 one-pass time differs by ≥ 8% from its scored median, or when the median
@@ -101,7 +105,7 @@ copy and unmodified controls; none of its observations enter the main run.
 For each root emit little-endian u32 root, unreachable count, number of
 nonempty levels, and one count for every level starting at distance zero.
 The independent Python oracle uses a plain FIFO and an integer distance array;
-it has no bitmap, direction heuristic, or CAS. Full output: 148 bytes, SHA-256
+it has no bitmap, direction heuristic, or CAS. R-MAT output: 148 bytes, SHA-256
 `5b4cd30ef82bb59d9dff9da53bf921be03e3808f4234318d7310736fe236306f`.
 Each root has 403,211 unreachable vertices. Use
 `python3 workloads/atomic/bfs/verify.py BIN ...` to additionally exercise

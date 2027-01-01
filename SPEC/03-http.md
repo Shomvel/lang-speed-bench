@@ -1,5 +1,7 @@
 # 03 · HTTP/1.1 over loopback
 
+[Implementation references](../workloads/atomic/http/REFERENCES.md)
+
 Start one process per worker with `http serve PORT`. Bind 127.0.0.1 with
 SO_REUSEADDR and SO_REUSEPORT and backlog 128; no other interfaces. One level
 triggered epoll loop per process. Each has 128 connection slots, each with
@@ -54,7 +56,8 @@ servers individually to 0–3. The [native client](../harness/latency.cpp)
 pins thread i to CPU 4+i for both measurements. A placement error fails
 the run. Plaintext and JSON use four client threads, 64 connections
 and 32 requests per client burst at both worker counts. A server still
-handles at most 16 requests per output batch. Health uses one thread and one
+handles at most 16 requests per output batch. Health is a protocol check
+in paired v4. Its historical diagnostic uses one thread and one
 connection with one outstanding request, including with four listeners:
 it does not measure aggregate four-worker capacity.
 

@@ -1,5 +1,7 @@
 # 04 · In-memory B+ tree
 
+[Implementation references](../workloads/atomic/btree/REFERENCES.md)
+
 Each timed case runs the entire trace in a new process on one CPU, once
 with 8-byte unsigned keys (`u64`) and once with 16-byte composite keys
 (`key16`). All tree operations, including loading, are measured. This is a
@@ -23,20 +25,20 @@ n permuted ranks followed by C+A+E+mixed little-endian u32 operations.
 The upper nibble identifies GET=0, PUT=1, SCAN=2 or ERASE=3. The remaining
 28 bits are the rank. Reject a zero or over-10M initial population, E above
 1M, wrong length, duplicate/out-of-domain build ranks, out-of-domain
-operations (rank ≥ n+E) or unknown codes. The canonical trace is
-62,200,024 bytes. Its SHA-256 is pinned in the generator.
+operations (rank ≥ n+E) or unknown codes. The paired-v4 trace
+`ycsb4m.bin` is 24,880,024 bytes. Its SHA-256 is pinned in the generator.
 
-1. Build 10,000,000 keys in order with value rank + 1. Scan all leaves to
+1. Build 4,000,000 keys in order with value rank + 1. Scan all leaves to
    checksum, reset the same arena, then build the full random permutation
    and checksum again.
-2. C: 1,000,000 Zipf point reads.
-3. A: 1,000,000 Zipf operations, 50% reads and 50% updates. Draw the order
+2. C: 400,000 Zipf point reads.
+3. A: 400,000 Zipf operations, 50% reads and 50% updates. Draw the order
    of each pair, then draw the two ranks independently.
-4. E: 50,000 operations, 95% 100-key forward scans and 5% inserts. One
+4. E: 20,000 operations, 95% 100-key forward scans and 5% inserts. One
    uniformly located insertion per 20 operations. Inserts extend the
    domain at the right edge; scans begin at the first key ≥ the requested
    rank and stop after 100 values or at end of tree.
-5. Mixed: delete the first million randomized keys, probing each removed
+5. Mixed: delete the first 400,000 randomized keys, probing each removed
    key after deletion, reinserting every second key, and making one uniform
    point probe per deletion. Checksum the final ordered contents.
 
@@ -81,7 +83,7 @@ and the final ordered fold.
 
 The independent Python oracle uses direct addressing and linear scans over
 ranks, without a tree. Both widths produce 56 bytes, full-output SHA-256
-`21a6c4f2194d387d64f7154282353d84ded1d7b56554bd1b3e842777c95dcab5`.
+`403660bc2747b5df5feea763e617ebbee2ea9982a640329984d098020b256fee`.
 The untimed 8,192-key trace deletes every key and rebuilds one third of
 the tree. Run `python3 workloads/atomic/btree/verify.py BIN ...` for extra
 split boundaries, random interleavings of deletion, update and scans, and

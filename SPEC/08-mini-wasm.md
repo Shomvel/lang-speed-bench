@@ -1,5 +1,7 @@
 # 08 · WebAssembly 1.0 interpreter
 
+[Implementation references](../workloads/subsystems/mini-wasm/REFERENCES.md)
+
 Each implementation reads the same binary script. It decodes and validates
 modules, lowers function bodies to instructions, links imports and interprets
 the result. No engine, assembler, JIT or host function runs in the benchmark.
@@ -42,6 +44,13 @@ observable Wasm result; this does not permit fast math, reassociation or FMA.
   to fix the work performed. Compare both module loads, the f32 result and
   every byte of exported memory (65,570 bytes of output) with an independent
   Node/V8 run. Report interpreter elapsed time only, never a CoreMark® score.
+* **polybench-30**, **algorithms-45** and **systems-25** (timed separately):
+  30 PolyBench/C kernels, 45 LLVM test-suite algorithms and 25 systems kernels
+  from Sightglass and the LLVM test suite, including MiBench. Each bundle
+  resets the store between modules. For each of the 100 import-free MVP
+  modules, compare the load status and the `run()` result against the expected
+  records (20 bytes per module). Node 22/V8 supplies the 32-bit checksum;
+  these cases do not export a memory snapshot.
 
 ## Script format
 
@@ -65,12 +74,22 @@ records them. Malformed envelopes fail in either mode.
 
 ## Reproduction and attribution
 
-Offline preparation decompresses and verifies the four files against the
+Offline preparation decompresses and verifies five script/answer pairs against the
 SHA-256 locks in [bench.py](../workloads/subsystems/mini-wasm/bench.py).
-To regenerate them, put WABT 1.0.41 and Node.js 22 on PATH and run
-`python3 workloads/subsystems/mini-wasm/rebuild.py` with network access.
-It checks both upstream downloads and normalizes legacy NaN assertion syntax
-before conversion. Compare the printed uncompressed hashes with the locks.
+To regenerate fixtures, put WABT 1.0.41 and Node.js 22 on PATH and run the
+following from the repository root with network access:
+
+* `python3 workloads/subsystems/mini-wasm/rebuild.py` rebuilds `spec` and
+  `coremark`. It checks both upstream downloads and normalizes legacy NaN
+  assertion syntax before conversion.
+* `python3 workloads/subsystems/mini-wasm/build_corpus.py --src-cache CACHE --clang CLANG --wasi-sdk-bin SDK_BIN`
+  rebuilds the three bundles. Supply a source cache directory, a Clang
+  executable with wasm32 support and a WASI SDK bin directory with `wasm-ld`.
+  The [builder](../workloads/subsystems/mini-wasm/build_corpus.py) pins the
+  source revisions, sets kernel sizes, links a deterministic C runtime and
+  runs `wasm-validate` before collecting V8 results.
+
+Compare the printed uncompressed hashes with the locks.
 
 For a separate, untimed regression, install WABT 1.0.41 and run
 [`python3 -B tests/wasm_edges.py BIN [BIN ...]`](../tests/wasm_edges.py)
@@ -81,7 +100,7 @@ and the 1,024-frame boundary. The Python reference constructs the expected
 249 calls and four whole-memory snapshots independently. The test checks
 the locked fixture digests, compares every output byte in `spec` mode and
 requires an empty output and exit status 2 on the first trap in `run` mode.
-It is separate from the two checks per build in the measured suite.
+It is separate from the five cases per build in the measured suite.
 
 The [untimed CoreMark trace](../results/diagnostics/paired-v2/traces/)
 compares decoded opcodes, program counters, stack heights and frame depths

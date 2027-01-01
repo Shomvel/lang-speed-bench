@@ -1,7 +1,9 @@
 # 09 · Column-store SQL engine
 
+[Implementation references](../workloads/subsystems/mini-sql/REFERENCES.md)
+
 Run `EXE mini-sql query FILE.sql1`. One timed invocation loads the projected
-database, builds its index, parses and binds **all four SQL statements**,
+database, builds its index, parses and binds all SQL statements in that file,
 executes them in order, and emits every row. This is a single-core,
 TPC-H-derived workload, not an audited TPC-H result. Database generation and
 the independent SQLite run are outside the timing window. No engine may use
@@ -12,28 +14,37 @@ prebuilt indexes, precompiled plans, reference output or query-specific paths.
 [bench.py](../workloads/subsystems/mini-sql/bench.py) pins
 [DBGen 2.14](https://github.com/electrum/tpch-dbgen/tree/32f1c1b92d1664dba542e927d23d86ffa57aa253)
 by commit and archive SHA-256. During preparation, Linux GCC and make build
-the generator, then `dbgen -f -s 0.1` runs in a fresh temporary directory.
+the generator, then `dbgen -f -s 0.25` runs in a fresh temporary directory.
 Set `LANGBENCH_DBGEN_ARCHIVE` to a local copy of the pinned tarball for
 offline preparation. Check the raw SHA-256 of each projected table before
 encoding. No DBGen source or raw dataset is included in the timed executable.
 
-| Case | Scope | Input SHA-256 | Output SHA-256 |
-| --- | --- | --- | --- |
-| `tpch.sql1` | Timed, SF 0.1 | `facbad737a1e899765c39075f775fad93cfc8aade4da34674b0022dc7f5a248c` | `79d78b19c24a57f7995d6e112a28b1febcf6af6edd51998dc68f197e7abebeb4` |
-| `operators.sql1` | Correctness only | `e044123b2059cb2028e45b8b82e92f638bf00dd64b2e63fd0ea3d8cb996d4b15` | `b63c81c0dd85bd02dfcc84afa3e519e0f4b71da3df98705b2448a19120caa3f1` |
+Paired v4 splits SF 0.25 by operator family. Each file contains only the
+tables its queries need. See `SPLITS` and `LOCK` in the fixture builder and
+the [recorded inputs and output digests](../results/20261225-linux-x86_64-v3-paired-v4/env.json).
 
-The timed input contains 600,572 line items, 150,000 orders, 15,000 customers,
-20,000 parts, 80,000 part/supplier pairs, 1,000 suppliers and 25 nations.
-The projection retains 25 source columns. Dates use YYYYMMDD, money uses
-cents, and rates use integer percentage points. Keep integer numerators:
+| Case | Statements | Scope |
+|---|---|---|
+| `scan-agg.sql1` | Q1, Q6 | Timed |
+| `hash-join.sql1` | Q3, Q5 | Timed |
+| `string-join.sql1` | Q9 | Timed |
+| `operators.sql1` | Five independent queries | Correctness only |
+
+The [earlier SF 0.1 workload](../results/20261225-linux-x86_64-v3-paired-v3/report.md)
+ran four queries in one `tpch.sql1` file (190 rows, 5,059 output bytes).
+Those counts apply only to that historical input.
+
+Dates use YYYYMMDD, money uses cents, and rates use integer percentage
+points. Keep integer numerators:
 discounted revenue and profit are in 1/100 cent units and the tax-inclusive
 charge in 1/10,000 cent units. The SQL text in the generator defines the
 precise expressions, projections and sort tie-breakers:
 
-- Q1: return flag and status aggregates through 1998-09-02 (4 rows).
+- Q1: return flag and status aggregates through 1998-09-02.
 - Q3: BUILDING orders before 1995-03-15 with later shipments (top 10).
-- Q6: 1994 shipments, 5–7% discount and quantity below 24 (1 row).
-- Q9: profits by nation and order year for parts containing “green” (175 rows).
+- Q5: 1994 revenue by nation for matching customers and suppliers in ASIA.
+- Q6: 1994 shipments, 5–7% discount and quantity below 24.
+- Q9: profits by nation and order year for parts containing “green”.
 
 The independent oracle decodes the same file into SQLite `:memory:` tables,
 enables case-sensitive LIKE, and executes the supplied SQL directly. Compare
@@ -43,9 +54,9 @@ and an additional LF per statement, even when no rows match. Fields use
 and raw text. For nonnegative AVG, use binary64 and print
 `floor(mean * 10000 + 0.5)` scaled by 10,000 with exactly four fractional
 digits. A scalar aggregate over zero rows yields COUNT 0 and NULL for SUM
-and AVG; grouped queries over zero rows yield no rows. The timed output has
-190 rows and 5,059 bytes. The independent sales/shop/stock fixture exercises
-five different statements, including both empty-result rules.
+and AVG; grouped queries over zero rows yield no rows. The independent
+sales/shop/stock fixture exercises five different statements, including
+both empty-result rules.
 
 ## SQL1 format and supported SQL
 
@@ -54,7 +65,7 @@ and a string is a byte count followed by that many ASCII bytes (at most 65,536).
 There is no padding. The sections are:
 
 1. Dictionary count (at most 100,000), then strictly increasing text strings.
-2. Table count (1–8), then each table's name, row count (1–1,000,000),
+2. Table count (1–8), then each table's name, row count (1–2,000,000),
    column count (1–32) and columns. Each column has a name, kind, and one
    integer per row: 0 = numeric, 1 = zero-based dictionary ID, 2 = indexed
    numeric with a maximum value span of 1,000,000. At most 64 columns total;

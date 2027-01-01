@@ -1,9 +1,11 @@
 # 06 · CPU vector rasterization
 
-Run `raster2d fill FILE` on one core. The measured implementation decodes
-control points, subdivides cubics, sorts active edge crossings, accumulates
-sample coverage and composites premultiplied RGBA tiles. It returns the
-complete frame, without a header, padding, compression or digest.
+[Implementation references](../workloads/atomic/raster2d/REFERENCES.md)
+
+Run `raster2d fill FILE [FILE ...]` on one core. The measured implementation
+decodes control points, subdivides cubics, sorts active edge crossings,
+accumulates sample coverage and composites premultiplied RGBA tiles. It returns
+complete frames in input order, without headers, padding, compression or digests.
 
 ## Inputs
 
@@ -18,12 +20,19 @@ complete frame, without a header, padding, compression or digest.
   960 pixels, adds 32 pixels of margin on each side, and rounds each coordinate
   to the nearest sixteenth of a pixel (ties to even). This keeps off-view-box
   control points intact on a 1024 × 1024 canvas. No curve is flattened in setup.
+* **noto-emoji-50** and **resvg-alpha-50** (timed): two batches of 50 SVGs
+  each, converted to 512 × 512 scenes from Noto Emoji and the resvg test suite.
+* **vgcpu-dense** (timed): four 1024 × 1024 scenes from VGCPU-Benchmark
+  (`boston`, `car`, `hawaii` and `paris`).
 * **cross** (correctness only): a 32 × 32 scene with translucent layers, cubics,
   a self-intersection and vertices on sample rows.
 
-The builder downloads only during setup. For offline preparation, supply
-`Ghostscript_Tiger.svg` in the workload data directory. Both binary inputs
-have pinned SHA-256 hashes checked at preparation and by the oracle.
+The [SVG converter](../workloads/atomic/raster2d/svg_to_r2d1.py) prepares
+the three batches before timing. Setup and the oracle check the SHA-256 of
+each binary input. For offline setup, provide the pinned `.bin` files or
+the source SVGs: `Ghostscript_Tiger.svg` in the workload data directory and
+the batch files under `sources/<batch>/<upstream path>` as listed in
+[`CORPORA`](../workloads/atomic/raster2d/bench.py).
 
 ### R2D1 stream
 
@@ -74,7 +83,9 @@ Reject invalid tags, truncated records, out-of-range coordinates and extra bytes
 
 The Python oracle uses integer Bernstein polynomials, intersects each edge
 directly with its sample rows, sorts crossings with Python's sort and counts
-individual samples into sparse pixels without tiles. Expected RGBA SHA-256:
+individual samples into sparse pixels without tiles. It concatenates complete
+frames in manifest order for each batch. Expected RGBA SHA-256 for the
+two single-file cases:
 
 | Scene | SHA-256 |
 |---|---|

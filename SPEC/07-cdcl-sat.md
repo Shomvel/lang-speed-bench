@@ -1,16 +1,25 @@
 # 07 · CDCL SAT
 
-Run `cdcl-sat solve FILE` on one core. Time input decoding, clause construction,
-search and model serialization. No external solver, preprocessing,
+[Implementation references](../workloads/atomic/cdcl-sat/REFERENCES.md)
+
+Run `cdcl-sat solve FILE [FILE ...]` on one core. Time input decoding, clause
+construction, search and model serialization. No external solver, preprocessing,
 problem-specific simplification, randomness or time-based stopping condition.
 
 ## Workload
 
-Three shuffled graph-coloring instances from the SAT Competition, distributed
-by the [Global Benchmark Database](https://benchmark-database.de/?query=family%3Dcoloring&context=cnf).
+The timed suite uses 100 SAT Competition formulas distributed by the
+[Global Benchmark Database](https://benchmark-database.de/): 40 crafted
+SAT instances (`crafted-40`), 40 industrial SAT instances (`industrial-40`)
+and 20 UNSAT instances (`unsat-20`). Solve each file independently and
+concatenate answers in batch order. An extra UNSAT instance,
+`3col60_5_9.cnf`, is checked outside timing.
+
 The [fixture manifest and oracle](../workloads/atomic/cdcl-sat/bench.py)
 pin the SHA-256 of each decompressed DIMACS file. `prepare` can use a directory
 prepopulated with those exact files. Downloads occur only during setup.
+
+Historical single-file cases from the graph-coloring suite:
 
 | File | Competition tracks | Variables | Clauses | Expected |
 |---|---|---:|---:|---|
@@ -52,9 +61,11 @@ duplicate or missing literals, a missing terminator, and extra clauses.
 
 A solution is `SAT\n`, exactly N ASCII bits in variable order (1 = true)
 and a newline. The frozen witness fixes tie-breaking and is checked against
-**every original clause**. For `UNSAT\n`, the Python checker validates the
-[788-step RUP certificate](../workloads/atomic/cdcl-sat/3col60_5_9.rup)
-obtained by logging learned clauses followed by an empty clause. It negates
+**every original clause**. For `UNSAT\n`, the Python checker validates a
+stored reverse unit propagation (RUP) certificate from the
+[20-proof archive](../workloads/atomic/cdcl-sat/unsat_proofs.tar.xz)
+or the [788-step proof for the untimed case](../workloads/atomic/cdcl-sat/3col60_5_9.rup).
+The timed solvers do not emit proofs. The checker negates
 each proposed lemma and requires a contradiction by unit propagation using
 only earlier clauses. No solver or oracle runs inside another implementation.
 

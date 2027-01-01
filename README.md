@@ -3,12 +3,12 @@
 **Aligned Native** compares four languages across ten workloads on Linux
 x86-64-v3. The algorithm, inputs, operations and required output are fixed.
 Each language can use its own types, standard containers and control flow.
-C++ is the reference. Rust and Blood each have one release configuration;
+C++ is the timing baseline. Rust and Blood each have one release configuration;
 Zig runs the same source with safety checks both on and off.
 
 [Paired v4 report](results/20261225-linux-x86_64-v3-paired-v4/report.md) · [Raw data](results/20261225-linux-x86_64-v3-paired-v4/) · [Reproduce](#reproduce) ·
 [Rules](SPEC/rules.md) · [Fairness](SPEC/fairness.md) ·
-[Implementation & reference patterns](SPEC/alignment.md) · [All runs](results/README.md)
+[Implementation references](SPEC/alignment.md#implementation-references) · [All runs](results/README.md)
 
 ## Results · paired v4
 
@@ -18,7 +18,7 @@ are not included in these scores.
 Every build passed **111 independent checks**, including 26 expected
 rejections. For each of **33 balanced cases** (spanning **400+ real public
 samples**: 105 SVGs, 101 Wasm 1.0 MVP modules, 100 verbatim SAT Competition
-formulas, 300 Crates/PyPI dependency resolution projects, TPC-H SF 0.25,
+formulas, 300 dependency resolution roots, TPC-H SF 0.25,
 high-diameter road + RMAT-20 graphs, and 4M-key B+ trees) the harness
 discarded two warmups per build, then collected 25 rounds with balanced
 execution order. All **4,125 samples**, **6,000 worker-CPU probes**,
@@ -212,18 +212,22 @@ ties the returned files to the uploaded revision.
 
 ## Workloads
 
-| ID | What is measured | Independent check |
-|---|---|---|
-| [zlib](SPEC/01-zlib.md) | gzip inflate, Silesia and synthetic | Raw files and Python gzip |
-| [jq](SPEC/02-jq.md) | Tape parser, four filters, single process and four shards | Image-pinned jq on the unsplit input |
-| [http](SPEC/03-http.md) | Loopback epoll HTTP/1.1 with one or four workers | Byte oracle, slow readers, malformed requests and pipelining |
-| [btree](SPEC/04-btree.md) | Build, read, update, scan and delete 4M keys at two widths (`u64`, `key16`) | Direct-address trace replay + root collapse check |
-| [bfs](SPEC/05-bfs.md) | RMAT-20 (1t/4t push/pull) + 720×720 planar `road-grid` (pure top-down) | FIFO traversal, full level histograms |
-| [raster2d](SPEC/06-raster2d.md) | Cubic paths, fill coverage and RGBA compositing across 105 real SVGs (4 suites) | Integer Bernstein reference, full RGBA frames |
-| [cdcl-sat](SPEC/07-cdcl-sat.md) | Parse and solve 100 verbatim SAT Competition CNFs (`crafted-40`, `industrial-40`, `unsat-20`) | Original clauses for 80 SAT, RUP proofs for 20 UNSAT |
-| [mini-wasm](SPEC/08-mini-wasm.md) | Validate, lower and interpret 101 Wasm 1.0 MVP modules (`coremark`, `polybench-30`, `algorithms-45`, `systems-25`) | Binary spec assertions + Node 22 / V8 checksums & memory |
-| [mini-sql](SPEC/09-mini-sql.md) | Build column indexes, parse and run TPC-H SF 0.25 split (`scan-agg`, `hash-join`, `string-join`) | SQLite over the same databases and SQL text |
-| [mini-uv](SPEC/10-mini-uv.md) | Parse and solve 300 real projects across 10K crates + 764 real PyPI pkgs + high-backtrack conflicts | Independent Rust `pubgrub` crate and boundary cases |
+The ID links to the algorithm and input contract. **Sources** compares
+specific upstream functions with the four ports and explains where they
+differ. The independent check determines whether the output is correct.
+
+| ID | What is measured | Independent check | Implementation notes |
+|---|---|---|---|
+| [zlib](SPEC/01-zlib.md) | gzip inflate, Silesia and synthetic | Raw files and Python gzip | [Sources](workloads/atomic/zlib/REFERENCES.md) |
+| [jq](SPEC/02-jq.md) | Tape parser, `name` and `compact` timed with one or four processes | All four filters checked against image-pinned jq on unsplit inputs | [Sources](workloads/atomic/jq/REFERENCES.md) |
+| [http](SPEC/03-http.md) | Loopback epoll HTTP/1.1 with one or four workers | Byte oracle, slow readers, malformed requests and pipelining | [Sources](workloads/atomic/http/REFERENCES.md) |
+| [btree](SPEC/04-btree.md) | Build, read, update, scan and delete 4M keys at two widths (`u64`, `key16`) | Direct-address trace replay + root collapse check | [Sources](workloads/atomic/btree/REFERENCES.md) |
+| [bfs](SPEC/05-bfs.md) | RMAT-20 (1t/4t push/pull) + 720×720 planar `road-grid` (pure top-down) | FIFO traversal, full level histograms | [Sources](workloads/atomic/bfs/REFERENCES.md) |
+| [raster2d](SPEC/06-raster2d.md) | Cubic paths, fill coverage and RGBA compositing across 105 real SVGs (4 suites) | Integer Bernstein reference, full RGBA frames | [Sources](workloads/atomic/raster2d/REFERENCES.md) |
+| [cdcl-sat](SPEC/07-cdcl-sat.md) | Parse and solve 100 verbatim SAT Competition CNFs (`crafted-40`, `industrial-40`, `unsat-20`) | Original clauses for 80 SAT, RUP proofs for 20 UNSAT | [Sources](workloads/atomic/cdcl-sat/REFERENCES.md) |
+| [mini-wasm](SPEC/08-mini-wasm.md) | Validate, lower and interpret 101 Wasm 1.0 MVP modules (`coremark`, `polybench-30`, `algorithms-45`, `systems-25`) | Binary spec assertions + Node 22 / V8 checksums & memory | [Sources](workloads/subsystems/mini-wasm/REFERENCES.md) |
+| [mini-sql](SPEC/09-mini-sql.md) | Build column indexes, parse and run TPC-H SF 0.25 split (`scan-agg`, `hash-join`, `string-join`) | SQLite over the same databases and SQL text | [Sources](workloads/subsystems/mini-sql/REFERENCES.md) |
+| [mini-uv](SPEC/10-mini-uv.md) | Resolve 300 roots across the crates.io, PyPI and backtracking fixtures | Independent Rust `pubgrub` crate and boundary cases | [Sources](workloads/subsystems/mini-uv/REFERENCES.md) |
 
 ## Reproduce
 
