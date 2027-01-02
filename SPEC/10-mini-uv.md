@@ -1,14 +1,22 @@
 # 10 · Package resolution with PubGrub
 
+[Implementation references](../workloads/subsystems/mini-uv/REFERENCES.md)
+
 `mini-uv resolve` parses a compact JSON index, links dependencies, solves
-50 independent projects and writes their lockfiles. One core; the entire
-index is parsed once per invocation. Only the immutable index is shared
-between projects. No registry, cache, network or external solver is used by
-the measured implementations.
+100 independent projects per timed input and writes their lockfiles.
+Each invocation runs on one core and parses the index once. Only the
+immutable index is shared between projects. No registry, cache, network
+or external solver is used by the measured implementations.
 
 ## Workload
 
-The [snapshot](../workloads/subsystems/mini-uv/snapshot.py) projects public
+Paired v4 times three inputs separately. [bench.py](../workloads/subsystems/mini-uv/bench.py)
+builds `crates-100` from the crates.io snapshot and 100 named roots. It
+decompresses two preassembled JSON fixtures, `pypi-100` and
+`pypi-backtrack`, the latter designed for backtracking. Both use the same
+restricted SemVer grammar as the crates.io case, not Python packaging rules.
+
+The [crates.io snapshot](../workloads/subsystems/mini-uv/snapshot.py) projects public
 package names, versions and dependency facts from the
 [crates.io index](https://github.com/rust-lang/crates.io-index/tree/932b633f7ab29a4109a632f406d94c15d8169e57).
 It contains 10,000 packages, 59,437 releases and 264,185 dependency edges.
@@ -20,10 +28,8 @@ unsupported requirement. Retain the newest eligible patch on each of the
 eligible releases, breaking ties by name; greedily include complete transitive
 closures over all retained versions that fit the budget.
 
-The 50 names in [bench.py](../workloads/subsystems/mini-uv/bench.py) select
-the newest retained manifests in name order. Their requirements are solved
-as external roots. The sample mixes large graphs, backtracking and conflicts:
-40 solutions and 10 no-solution results **on this projection**. Each package
+The `crates-100` roots select the newest retained manifests in name order.
+Their requirements are solved as external roots. Each package
 may be installed at just one version. This is not a claim about installability
 with Cargo, which supports additional versions, features and targets.
 
@@ -44,8 +50,8 @@ and request initial capacities of `floor(b/512)` packages, `floor(b/96)`
 releases and `floor(b/24)` edges. This estimates one dependency per 24
 bytes and four dependencies per release. The cap limits the initial
 request to at most 1,048,576 edges; it is **not** a limit on the index.
-Keep the vectors growable and parse the input once. The 50 projects add
-646 root edges to the 264,185 package edges, all in the same vector.
+Keep the vectors growable and parse the input once. Root dependencies and
+package dependencies share the same edge vector.
 
 Versions are unsigned `major.minor.patch` with 1–8 digits per field and no
 leading zeroes. Requirements use Cargo's stable-version semantics: `*`, or
@@ -56,7 +62,7 @@ or build metadata. Binary-search the package table, intersect half-open
 intervals and convert the matching versions to a 64-bit set. Bit 0 means
 absence. An empty matching set is a valid unsatisfiable constraint.
 
-Each solver uses the [PubGrub algorithm](https://github.com/dart-lang/pub/blob/master/doc/solver.md)
+Each solver uses the [PubGrub algorithm](https://github.com/dart-lang/pub/blob/d97d5dca3164fac64dda92bc556992b73289e6bb/doc/solver.md#the-algorithm)
 over finite domains. Root requirements forbid their complements. Expanding a
 version adds an incompatibility for each pair of that version and the
 complement of the dependency's set. Maintain inverted lists by package, a
@@ -80,7 +86,9 @@ End a successful project with `.`. Every line ends in LF.
 
 ## Verification and reproduction
 
-The timed input is 7,143,439 bytes; the expected lockfiles are 89,571 bytes.
+The [historical `crates-10k` case](../results/20261225-linux-x86_64-v3-paired-v3/report.md)
+used 50 projects and one `pubgrub.lock`. Each valid input now has its own
+expected output in [oracle/](../workloads/subsystems/mini-uv/oracle/).
 The untimed `boundary` case covers a 62-release package, a nonchronological
 backjump, empty roots and partial-version comparisons. `invalid` must reject
 a leading zero in `^01`. SHA-256 locks for all fixtures are in `bench.py`.
@@ -88,24 +96,28 @@ For additional untimed checks, run
 `python3 workloads/subsystems/mini-uv/check.py BIN [BIN ...]` from the
 repository root. It resolves both ends of a dense index after the edge
 vector grows and checks rejection of invalid names and comparators.
-Offline preparation needs only Python. To independently verify the two
-successful invocations from `workloads/subsystems/mini-uv`:
+Offline preparation needs only Python. To regenerate and compare the four
+expected outputs from `workloads/subsystems/mini-uv`:
 
 ```sh
-python3 bench.py > /tmp/mini-uv.json
-python3 bench.py boundary > /tmp/mini-uv-boundary.json
-cargo build --locked --release --manifest-path oracle/Cargo.toml
-oracle/target/release/mini-uv-reference < /tmp/mini-uv.json > /tmp/mini-uv.lock
-oracle/target/release/mini-uv-reference < /tmp/mini-uv-boundary.json > /tmp/mini-uv-boundary.lock
-cmp oracle/pubgrub.lock /tmp/mini-uv.lock
-cmp oracle/boundary.lock /tmp/mini-uv-boundary.lock
+(
+    set -eu
+    cargo build --locked --release --manifest-path oracle/Cargo.toml
+    scratch=$(mktemp -d)
+    trap 'rm -r -- "$scratch"' EXIT
+    for case_name in crates-100 pypi-100 pypi-backtrack boundary; do
+        python3 bench.py "$case_name" > "$scratch/input.json"
+        oracle/target/release/mini-uv-reference < "$scratch/input.json" > "$scratch/output.lock"
+        cmp "oracle/$case_name.lock" "$scratch/output.lock"
+    done
+)
 ```
 
 The separate reference uses Rust's `serde_json`, `semver` and `pubgrub` 0.4.0,
 with reverse package-ID priority, highest release first and an ordered scan of
 installable nodes. Its dependencies are pinned by `oracle/Cargo.lock`.
 
-To regenerate the snapshot, download the
+To regenerate the crates.io snapshot only, download the
 [pinned archive](https://codeload.github.com/rust-lang/crates.io-index/tar.gz/932b633f7ab29a4109a632f406d94c15d8169e57)
 and run `python3 snapshot.py /path/to/index.tar.gz`. The generator checks
 the revision prefix and SHA-256 of the uncompressed projection before writing

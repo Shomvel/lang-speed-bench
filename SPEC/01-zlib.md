@@ -1,5 +1,7 @@
 # 01 · DEFLATE inflate
 
+[Implementation references](../workloads/atomic/zlib/REFERENCES.md)
+
 Invocation: `EXE zlib inflate FILE.gz [FILE.gz ...]`. Concatenate the original
 file contents on stdout. Input is a single gzip member per file with a 10-byte
 header (CM=8, FLG=0) and an 8-byte little-endian CRC32/ISIZE trailer. Accept
